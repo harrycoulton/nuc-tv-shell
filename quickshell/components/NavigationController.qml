@@ -74,7 +74,13 @@ Item {
     function switchWorkspace(n) {
         if (n === activeWorkspace) return
         activeWorkspace = n
-        Hyprland.dispatch("workspace " + n)
+        // Confirmed on-hardware: this Hyprland build's Lua config means
+        // dispatch requests need a Lua dispatcher expression (hl.dsp.*),
+        // NOT the classic "workspace N" string — the old format fails
+        // silently (logged as a WARN, doesn't throw) and the workspace
+        // never actually switches. Matches hyprland/config/binds.lua's
+        // own hl.dsp.focus({workspace = i}) pattern.
+        Hyprland.dispatch("hl.dsp.focus({workspace = " + n + "})")
     }
 
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
@@ -153,20 +159,24 @@ Item {
         logTransition("grid", "app_running", "(tile: " + tile.label + ", not actually launched — see T-013)")
     }
 
-    property var ws5TerminalProcess: null
-
+    // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom
+    // quarters). The script itself is idempotent — safe to call every time
+    // workspace 5 is entered, not just once per session.
+    // Path is hardcoded to this machine's known repo location, matching
+    // other absolute-path references throughout this project (not intended
+    // to be portable across machines).
     function spawnWs5TerminalIfNeeded() {
         if (ws5TerminalSpawned) return
         ws5TerminalSpawned = true
-        console.log("Workspace 5: spawning stand-in terminal (foot) — replace with T-008/T-018's real layout")
-        ws5TerminalProcess = ws5TerminalComponent.createObject(nav)
+        console.log("Workspace 5: running terminal-layout.sh (T-008)")
+        ws5TerminalLayoutProcess.running = true
     }
 
-    Component {
-        id: ws5TerminalComponent
-        Process {
-            command: ["foot"]
-            running: true
+    Process {
+        id: ws5TerminalLayoutProcess
+        command: ["bash", "/home/camelandpigeon/nuc-tv-shell/system/terminal-layout.sh"]
+        onExited: (exitCode) => {
+            if (exitCode !== 0) console.log("terminal-layout.sh exited with code", exitCode)
         }
     }
 }
