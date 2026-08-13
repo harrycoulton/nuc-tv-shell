@@ -17,6 +17,12 @@ for i = 1, NUM_WPM do
     hl.bind(mainMod .. " + " .. i, hl.dsp.focus({ workspace = i }))
 end
 
+-- Workspace 7 ("dev") — separate from the T-020-removal loop above; this
+-- one stays until the ws7 scratch workspace itself is removed (see
+-- workspaces.lua). Not reachable via Quickshell nav (Left/Right clamps to
+-- 1-6), so this bind is the only way in/out.
+hl.bind(mainMod .. " + 7", hl.dsp.focus({ workspace = 7 }))
+
 -- Core window management
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())
 
