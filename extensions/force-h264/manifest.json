@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Force H264 Hardware Acceleration",
+  "version": "1.0",
+  "description": "Forces web video players to use H.264 (AVC) for Intel VA-API GPU hardware video decoding.",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

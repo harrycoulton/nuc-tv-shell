@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <rect width="512" height="512" rx="96" fill="#181818" />
+  <rect width="504" height="504" x="4" y="4" rx="92" fill="none" stroke="#333333" stroke-width="4" />
+  <path d="M 436 182 c -4 -16 -17 -28 -33 -32 c -29 -8 -147 -8 -147 -8 s -118 0 -147 8 c -16 4 -29 16 -33 32 c -8 29 -8 90 -8 90 s 0 61 8 90 c 4 16 17 28 33 32 c 29 8 147 8 147 8 s 118 0 147 -8 c 16 -4 29 -16 33 -32 c 8 -29 8 -90 8 -90 s 0 -61 -8 -90 Z" fill="#ff0000" />
+  <polygon points="212,216 324,272 212,328" fill="#ffffff" />
+  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="900" font-size="34" fill="#ffffff" text-anchor="middle" letter-spacing="3">YOUTUBE</text>
+</svg>

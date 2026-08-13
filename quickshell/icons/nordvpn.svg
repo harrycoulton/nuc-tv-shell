@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <radialGradient id="nordBg" cx="50%" cy="30%" r="70%">
+    <stop offset="0%" stop-color="#3b82f6" />
+    <stop offset="100%" stop-color="#1e3a8a" />
+  </radialGradient>
+  <rect width="512" height="512" rx="96" fill="url(#nordBg)" />
+  <rect width="504" height="504" x="4" y="4" rx="92" fill="none" stroke="#60a5fa" stroke-width="4" />
+  <!-- Nord Mountain Logo -->
+  <g transform="translate(136, 120) scale(0.95)">
+    <polygon points="120,30 230,220 10,220" fill="#ffffff" opacity="0.95" />
+    <polygon points="170,90 250,220 90,220" fill="#cbd5e1" opacity="0.7" />
+    <polygon points="120,30 145,80 120,100 95,80" fill="#3b82f6" />
+  </g>
+  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="900" font-size="34" fill="#ffffff" text-anchor="middle" letter-spacing="3">NORDVPN CONFIG</text>
+</svg>

@@ -24,17 +24,27 @@ Rectangle {
     Behavior on scale { NumberAnimation { duration: 120 } }
     Behavior on border.color { ColorAnimation { duration: 120 } }
 
-    // Icon placeholder — real icons come later (T-026)
-    Rectangle {
+    property string icon: ""
+
+    // Real Vector Icon
+    Image {
+        id: tileIcon
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 56
-        width: 120
-        height: 120
-        radius: width / 2
-        color: tile.focused ? "#BDB76B" : "#4ADE80"
-        opacity: 0.6
+        anchors.topMargin: 48
+        width: 144
+        height: 144
+        source: tile.icon ? ("../icons/" + tile.icon + ".svg") : ""
+        sourceSize.width: 288
+        sourceSize.height: 288
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        opacity: tile.focused ? 1.0 : 0.72
+
+        Behavior on opacity { NumberAnimation { duration: 120 } }
     }
+
+    signal clicked()
 
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -43,5 +53,11 @@ Rectangle {
         text: tile.label
         color: "#F5F5F0"
         font.pixelSize: 32
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: tile.clicked()
     }
 }

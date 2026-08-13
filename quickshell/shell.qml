@@ -11,6 +11,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import "components"
 
 Scope {
@@ -18,6 +19,15 @@ Scope {
 
     NavigationController {
         id: nav
+    }
+
+    GlobalShortcut {
+        name: "focusbar"
+        description: "Refocus SelectorBar"
+        onPressed: {
+            console.log("[GlobalShortcut] focusbar triggered!")
+            nav.returnToBar()
+        }
     }
 
     // ---- Bar: always mapped, all workspaces ----
@@ -29,7 +39,9 @@ Scope {
             left: true
             right: true
         }
+        implicitWidth: screen ? screen.width : 3840
         implicitHeight: 300
+        color: "#121210"
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: nav.state === "app_running" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
@@ -44,7 +56,10 @@ Scope {
             id: barKeyCatcher
             anchors.fill: parent
             focus: true
-            Keys.onPressed: (event) => nav.handleKeyEvent(event)
+            Keys.onPressed: (event) => {
+                console.log("[RII-KEY-DETECTED] key:" + event.key + " scanCode:" + event.nativeScanCode + " vk:" + event.nativeVirtualKey + " text:" + JSON.stringify(event.text) + " mod:" + event.modifiers)
+                nav.handleKeyEvent(event)
+            }
         }
 
 
@@ -52,6 +67,9 @@ Scope {
             target: nav
             function onStateChanged() {
                 if (nav.state !== "app_running") barKeyCatcher.forceActiveFocus()
+            }
+            function onRequestBarFocus() {
+                barKeyCatcher.forceActiveFocus()
             }
         }
 

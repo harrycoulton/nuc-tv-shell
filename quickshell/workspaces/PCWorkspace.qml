@@ -3,6 +3,7 @@
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 
 Item {
@@ -113,15 +114,17 @@ Item {
         // confirmed live.
         if (nav) nav.beginAppLaunch()
 
-        try {
-            if (item.entry && typeof item.entry.execute === "function") {
-                item.entry.execute()
-            } else if (item.entry && item.entry.command && item.entry.command.length > 0) {
-                Quickshell.execDetached(item.entry.command)
-            }
-        } catch (e) {
-            console.log("Error launching app:", e)
+        if (item.entry && item.entry.command && item.entry.command.length > 0) {
+            appLaunchProcess.command = item.entry.command
+            appLaunchProcess.running = true
+        } else if (item.entry && item.entry.execString) {
+            appLaunchProcess.command = ["sh", "-c", item.entry.execString]
+            appLaunchProcess.running = true
         }
+    }
+
+    Process {
+        id: appLaunchProcess
     }
 
     // Rich Dark Console Backdrop Surface

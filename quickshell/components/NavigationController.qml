@@ -113,6 +113,8 @@ Item {
                 }
             } else if (event.name === "closewindow" || event.name === "movewindow") {
                 Qt.callLater(refreshOpenApps)
+            } else if (event.name === "custom" && event.data === "focusbar") {
+                returnToBar()
             }
         }
     }
@@ -128,6 +130,7 @@ Item {
     property int appsCount: 0
     property int appCols: 5
     signal requestLaunchApp(int index)
+    signal requestBarFocus()
 
     // ---- Workspace 6 (PC) open-app tracking, for the taskbar ----
     // Windows currently open on workspace 6, as [{ address, title, appClass }].
@@ -183,12 +186,27 @@ Item {
             focusedAppAddress = ""
         }
 
-        // Nothing left open on ws6 while we're sitting in app_running (e.g.
-        // the last app was closed) — fall back to the launcher grid instead
+        // Nothing left open while we're sitting in app_running (e.g.
+        // the last app was closed) — fall back to the grid instead
         // of showing a stuck-blank overlay.
-        if (activeWorkspace === 6 && state === "app_running" && list.length === 0) {
-            state = "grid"
+        if (state === "app_running" && activeWorkspace !== 5 && activeWorkspace !== 7) {
+            const count = (activeWorkspace === 6) ? list.length : countWindowsOnActiveWorkspace()
+            if (count === 0) {
+                state = "grid"
+                logTransition("app_running", "grid", "(no windows left on workspace " + activeWorkspace + ")")
+            }
         }
+    }
+
+    function countWindowsOnActiveWorkspace() {
+        const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+        let count = 0
+        for (let i = 0; i < all.length; i++) {
+            if (all[i] && all[i].workspace && all[i].workspace.id === activeWorkspace) {
+                count++
+            }
+        }
+        return count
     }
 
     // Brings a specific open ws6 window to the front: focuses workspace 6,
@@ -333,7 +351,7 @@ Item {
 
     readonly property bool isGridWorkspace: {
         const ws = currentWorkspaceConfig()
-        return !!(ws && (ws.type === "grid" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6))
+        return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6 || ws.id === 3))
     }
 
     function currentTileCount() {
@@ -355,11 +373,20 @@ Item {
         console.log("STATE:", from, "->", to, extra || "")
     }
 
+    Process {
+        id: killKodiProcess
+        command: ["sh", "-c", "pkill -9 -f kodi 2>/dev/null || true"]
+    }
+
     function returnToBar() {
-        if (state === "selector") return
         const from = state
         state = "selector"
-        logTransition(from, "selector", "(bar clicked)")
+        if (activeWorkspace > 6) {
+            switchWorkspace(1)
+        }
+        killKodiProcess.running = true
+        requestBarFocus()
+        logTransition(from, "selector", "(bar shortcut / focusbar / kill kodi)")
     }
 
     function switchWorkspace(n) {
@@ -386,7 +413,7 @@ Item {
             switchWorkspace(Math.max(1, activeWorkspace - 1))
         } else if (key === Qt.Key_Right) {
             switchWorkspace(Math.min(7, activeWorkspace + 1))
-        } else if (key === Qt.Key_Down) {
+        } else if (key === Qt.Key_Down || key === Qt.Key_Return || key === Qt.Key_Enter) {
             const ws = currentWorkspaceConfig()
             if (activeWorkspace === 5) {
                 state = "app_running"
@@ -407,7 +434,7 @@ Item {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace 6 apps list, tile 0)")
-            } else if (ws && ws.type === "grid") {
+            } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace " + activeWorkspace + ", tile 0)")
@@ -477,19 +504,36 @@ Item {
 
     function handleAppRunningKey(key) {
         if (key === Qt.Key_Escape) {
-            const ws = currentWorkspaceConfig()
-            const backTo = (ws && (ws.type === "grid" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6)) ? "grid" : "selector"
-            state = backTo
-            logTransition("app_running", backTo)
+            returnToBar()
         }
     }
 
-    // ---- Launching ----
+    // ---- Launching (T-013) ----
     function launchFocusedTile() {
         const ws = currentWorkspaceConfig()
         if (!ws || !ws.tiles || !ws.tiles[focusedTile]) return
         const tile = ws.tiles[focusedTile]
-        console.log("WOULD LAUNCH (T-013 not implemented yet):", tile.label, "->", tile.launch.command)
+        if (!tile.launch || !tile.launch.command) return
+        console.log("launchFocusedTile:", tile.label, "->", tile.launch.command, "on ws:", activeWorkspace)
+
+        state = "app_running"
+        logTransition("grid", "app_running", "(" + tile.label + ")")
+
+        const hasWindow = countWindowsOnActiveWorkspace() > 0
+        if (!hasWindow) {
+            tileLaunchProcess.command = ["sh", "-c", tile.launch.command]
+            tileLaunchProcess.running = true
+        } else {
+            Hyprland.dispatch("hl.dsp.focus({ workspace = " + activeWorkspace + " })")
+        }
+    }
+
+    Process {
+        id: tileLaunchProcess
+        onExited: (exitCode) => {
+            console.log("tileLaunchProcess exited with code", exitCode)
+            refreshOpenApps()
+        }
     }
 
     // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom quarters).

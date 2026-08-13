@@ -20,10 +20,10 @@
       "label": "Media",
       "type": "grid",
       "tiles": [
-        { "id": "kodi", "label": "Kodi", "icon": "placeholder", "launch": { "type": "app", "command": "kodi" } },
-        { "id": "youtube", "label": "YouTube", "icon": "placeholder", "launch": { "type": "kiosk", "command": "chromium --kiosk --app=https://www.youtube.com/tv" } },
-        { "id": "channel4", "label": "Channel 4", "icon": "placeholder", "launch": { "type": "kiosk", "command": "chromium --kiosk --app=https://www.channel4.com" } },
-        { "id": "mubi", "label": "Mubi", "icon": "placeholder", "launch": { "type": "kiosk", "command": "chromium --kiosk --app=https://mubi.com" } }
+        { "id": "kodi", "label": "Kodi", "icon": "kodi", "launch": { "type": "app", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-kodi.sh" } },
+        { "id": "youtube", "label": "YouTube", "icon": "youtube", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-youtube.sh" } },
+        { "id": "channel4", "label": "Channel 4", "icon": "channel4", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-channel4.sh" } },
+        { "id": "mubi", "label": "Mubi", "icon": "mubi", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mubi.sh" } }
       ]
     },
     {
@@ -32,8 +32,8 @@
       "label": "DJ",
       "type": "grid",
       "tiles": [
-        { "id": "mixxx", "label": "Mixxx", "icon": "placeholder", "launch": { "type": "app", "command": "mixxx" } },
-        { "id": "soulseek", "label": "Soulseek", "icon": "placeholder", "launch": { "type": "app", "command": "nicotine" } }
+        { "id": "mixxx", "label": "Mixxx", "icon": "audio", "launch": { "type": "app", "command": "mixxx" } },
+        { "id": "soulseek", "label": "Soulseek", "icon": "audio", "launch": { "type": "app", "command": "nicotine" } }
       ]
     },
     {
@@ -49,7 +49,7 @@
       "label": "Gaming",
       "type": "grid",
       "tiles": [
-        { "id": "steam", "label": "Steam", "icon": "placeholder", "launch": { "type": "app", "command": "steam -bigpicture" } }
+        { "id": "steam", "label": "Steam", "icon": "gaming", "launch": { "type": "app", "command": "steam -bigpicture" } }
       ]
     },
     {

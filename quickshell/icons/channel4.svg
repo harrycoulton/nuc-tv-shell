@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <rect width="512" height="512" rx="96" fill="#99ff88" />
+  <g fill="#201c1d" transform="translate(68, 56) scale(0.76)">
+    <!-- 2023 Channel 4 Blocks Logo -->
+    <path d="M 235,108.5 L 265,108.5 L 123.5,285.5 L 93.5,285.5 Z" />
+    <path d="M 265,108.5 L 265,285.5 L 235,285.5 Z" />
+    <path d="M 85,299 L 265,299 L 265,339 L 85,339 Z" />
+    <path d="M 278,92 L 318,92 L 278,162 Z" />
+    <path d="M 278,136 L 318,136 L 318,409 L 278,409 Z" />
+    <path d="M 331,299 L 391,299 L 391,339 L 331,339 Z" />
+    <path d="M 235,352 L 265,352 L 265,459 L 235,459 Z" />
+    <path d="M 175,419 L 222,419 L 222,459 L 175,459 Z" />
+    <path d="M 278,422 L 362,422 L 362,459 L 278,459 Z" />
+  </g>
+</svg>

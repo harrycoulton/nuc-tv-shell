@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <radialGradient id="ukBg" cx="50%" cy="30%" r="70%">
+    <stop offset="0%" stop-color="#1e293b" />
+    <stop offset="100%" stop-color="#0f172a" />
+  </radialGradient>
+  <rect width="512" height="512" rx="96" fill="url(#ukBg)" />
+  <rect width="504" height="504" x="4" y="4" rx="92" fill="none" stroke="#334155" stroke-width="4" />
+  <!-- Shield with Union Jack aesthetic -->
+  <g transform="translate(156, 90) scale(0.8)">
+    <path d="M 125 0 C 180 30 250 30 250 140 C 250 250 125 310 125 310 C 125 310 0 250 0 140 C 0 30 70 30 125 0 Z" fill="#012169" stroke="#ffffff" stroke-width="8" />
+    <clipPath id="shieldClip">
+      <path d="M 125 0 C 180 30 250 30 250 140 C 250 250 125 310 125 310 C 125 310 0 250 0 140 C 0 30 70 30 125 0 Z" />
+    </clipPath>
+    <g clip-path="url(#shieldClip)">
+      <line x1="-50" y1="-50" x2="300" y2="360" stroke="#ffffff" stroke-width="36" />
+      <line x1="300" y1="-50" x2="-50" y2="360" stroke="#ffffff" stroke-width="36" />
+      <line x1="-50" y1="-50" x2="300" y2="360" stroke="#C8102E" stroke-width="18" />
+      <line x1="300" y1="-50" x2="-50" y2="360" stroke="#C8102E" stroke-width="18" />
+      <line x1="125" y1="-50" x2="125" y2="360" stroke="#ffffff" stroke-width="50" />
+      <line x1="-50" y1="140" x2="300" y2="140" stroke="#ffffff" stroke-width="50" />
+      <line x1="125" y1="-50" x2="125" y2="360" stroke="#C8102E" stroke-width="30" />
+      <line x1="-50" y1="140" x2="300" y2="140" stroke="#C8102E" stroke-width="30" />
+    </g>
+  </g>
+  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="900" font-size="34" fill="#ffffff" text-anchor="middle" letter-spacing="3">RANDOM UK VPN</text>
+</svg>

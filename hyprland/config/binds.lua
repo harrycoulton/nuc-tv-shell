@@ -28,3 +28,31 @@ hl.bind(mainMod .. " + Q", hl.dsp.window.close())
 
 -- Launcher
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(TERMINAL))
+
+-- Refocus Quickshell SelectorBar from anywhere (Rii i8 cluster buttons & keyboard shortcuts)
+local focusKeys = {
+    "XF86HomePage",
+    "Home",
+    "XF86WWW",
+    "XF86Explorer",
+    "XF86Search",
+    "XF86Mail",
+    "XF86Tools",
+    "XF86MyComputer",
+    "XF86Favorites",
+    "XF86Back",
+    "XF86Forward",
+    "XF86Shop",
+    "XF86Calculator",
+}
+
+for _, key in ipairs(focusKeys) do
+    hl.bind(key, hl.dsp.global("quickshell:focusbar"), { locked = true })
+    hl.bind(mainMod .. " + " .. key, hl.dsp.global("quickshell:focusbar"), { locked = true })
+end
+
+-- Keyboard combinations:
+hl.bind(mainMod .. " + Space", hl.dsp.global("quickshell:focusbar"))
+hl.bind(mainMod .. " + Escape", hl.dsp.global("quickshell:focusbar"))
+hl.bind(mainMod .. " + H", hl.dsp.global("quickshell:focusbar"))
+hl.bind(mainMod .. " + BackSpace", hl.dsp.global("quickshell:focusbar"))

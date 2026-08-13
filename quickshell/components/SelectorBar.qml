@@ -12,7 +12,7 @@ Rectangle {
 
     required property var nav
 
-    height: 300
+    anchors.fill: parent
     color: "#121210"
 
     // Subtle bottom border line to separate bar from workspace content

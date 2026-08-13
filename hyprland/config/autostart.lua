@@ -5,6 +5,7 @@
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("quickshell")
+    hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/vpn/nord-monitor.sh")
 
     -- Workspace 7 ("dev") — TEMPORARY scratch workspace, see workspaces.lua.
     -- Spawns a single terminal there on every Hyprland start so it survives
