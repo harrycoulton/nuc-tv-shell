@@ -29,4 +29,5 @@ WORKSPACE_NAMES = {
     [4] = "Gaming",
     [5] = "Terminal",
     [6] = "PC",
+    [7] = "Dev",
 }
