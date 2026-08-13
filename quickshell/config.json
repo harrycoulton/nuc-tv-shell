@@ -57,7 +57,7 @@
       "key": "terminal",
       "label": "Terminal",
       "type": "terminal-layout",
-      "layout": "left-half-ai-terminal_right-quarters-user-terminal-and-eye"
+      "layout": "left-half-ai-terminal_right-quarters-user-terminals"
     },
     {
       "id": 6,

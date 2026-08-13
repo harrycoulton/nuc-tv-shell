@@ -1,21 +1,7 @@
-// NavigationController.qml — T-010: core SELECTOR/GRID/APP_RUNNING state machine.
+// NavigationController.qml — Core SELECTOR / GRID / APP_RUNNING state machine.
 //
 // Pure logic + Hyprland IPC + process spawning. No visuals here — SelectorBar
 // and ContentGrid read this controller's properties to render.
-//
-// Spec deviations, flagged (CLAUDE.md rule 8):
-// - T-010 only defines Escape->GRID from APP_RUNNING. Workspaces 5/6 have no
-//   grid (skip it entirely per spec), so Escape there returns to SELECTOR
-//   instead — the sensible extension, not covered explicitly by the ticket.
-// - User asked (2026-08-13) for workspace 5 to be functional at minimum;
-//   this now runs the real T-008 script (system/terminal-layout.sh, kitty
-//   3-pane layout) once per session on entry via Down from SELECTOR — not
-//   a placeholder anymore, but still missing T-018's blinking-eye idle
-//   state and Quickshell-side pane focus switching.
-// - Real app launching (grid Enter -> launch + track process) is T-013,
-//   which depends on T-007 (real window classes) not done yet. Enter in
-//   GRID state logs the command it *would* launch rather than launching it,
-//   except for workspace 5's terminal special-case above.
 
 import QtQuick
 import Quickshell.Io
@@ -36,6 +22,47 @@ Item {
 
     Component.onCompleted: {
         nav.config = JSON.parse(configFile.text())
+        if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
+            nav.activeWorkspace = Hyprland.focusedWorkspace.id
+        }
+    }
+
+    // ---- Hyprland Workspace Sync ----
+    function syncWorkspace(wsId) {
+        if (wsId >= 1 && wsId <= 6 && nav.activeWorkspace !== wsId) {
+            console.log("Syncing activeWorkspace from Hyprland:", wsId)
+            nav.activeWorkspace = wsId
+            nav.focusedTile = 0
+            if (nav.state === "grid" || nav.state === "app_running") {
+                nav.state = "selector"
+            }
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onFocusedWorkspaceChanged() {
+            if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
+                syncWorkspace(Hyprland.focusedWorkspace.id)
+            }
+        }
+        function onRawEvent(event) {
+            if (!event) return
+            if (event.name === "workspace") {
+                const id = parseInt(event.data, 10)
+                if (!isNaN(id) && id > 0) {
+                    syncWorkspace(id)
+                }
+            } else if (event.name === "focusedmon") {
+                const parts = event.data.split(",")
+                if (parts.length >= 2) {
+                    const id = parseInt(parts[1], 10)
+                    if (!isNaN(id) && id > 0) {
+                        syncWorkspace(id)
+                    }
+                }
+            }
+        }
     }
 
     // ---- State (T-010 spec) ----
@@ -43,6 +70,12 @@ Item {
     property int activeWorkspace: 1
     property int focusedTile: 0
     property int gridColumns: columnsForCount(currentTileCount())
+
+    // App Launcher (Workspace 6) live search support
+    property string searchQuery: ""
+    property int appsCount: 0
+    property int appCols: 5
+    signal requestLaunchApp(int index)
 
     // Tracks whether workspace 5's stand-in terminal has been spawned this
     // session — avoids relaunching a second terminal every time you re-enter.
@@ -55,12 +88,21 @@ Item {
         return null
     }
 
+    readonly property bool isGridWorkspace: {
+        const ws = currentWorkspaceConfig()
+        return !!(ws && (ws.type === "grid" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6))
+    }
+
     function currentTileCount() {
         const ws = currentWorkspaceConfig()
+        if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+            return appsCount
+        }
         return (ws && ws.tiles) ? ws.tiles.length : 0
     }
 
     function columnsForCount(n) {
+        if (activeWorkspace === 6) return appCols
         if (n <= 0) return 1
         if (n <= 3) return n        // single row for small counts
         return Math.ceil(Math.sqrt(n)) // squarish grid otherwise
@@ -70,58 +112,93 @@ Item {
         console.log("STATE:", from, "->", to, extra || "")
     }
 
+    function returnToBar() {
+        if (state === "selector") return
+        const from = state
+        state = "selector"
+        logTransition(from, "selector", "(bar clicked)")
+    }
+
     function switchWorkspace(n) {
         if (n === activeWorkspace) return
         activeWorkspace = n
-        // Confirmed on-hardware: this Hyprland build's Lua config means
-        // dispatch requests need a Lua dispatcher expression (hl.dsp.*),
-        // NOT the classic "workspace N" string — the old format fails
-        // silently (logged as a WARN, doesn't throw) and the workspace
-        // never actually switches. Matches hyprland/config/binds.lua's
-        // own hl.dsp.focus({workspace = i}) pattern.
+        focusedTile = 0
+        searchQuery = ""
         Hyprland.dispatch("hl.dsp.focus({workspace = " + n + "})")
     }
 
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
+    function handleKeyEvent(event) {
+        if (state === "selector") handleSelectorKey(event.key)
+        else if (state === "grid") handleGridKeyEvent(event)
+        else if (state === "app_running") handleAppRunningKey(event.key)
+    }
+
     function handleKey(key) {
-        if (state === "selector") handleSelectorKey(key)
-        else if (state === "grid") handleGridKey(key)
-        else if (state === "app_running") handleAppRunningKey(key)
+        handleKeyEvent({ key: key, text: "", modifiers: Qt.NoModifier })
     }
 
     function handleSelectorKey(key) {
         if (key === Qt.Key_Left) {
-            switchWorkspace(Math.max(1, activeWorkspace - 1)) // clamps, doesn't wrap
+            switchWorkspace(Math.max(1, activeWorkspace - 1))
         } else if (key === Qt.Key_Right) {
             switchWorkspace(Math.min(6, activeWorkspace + 1))
         } else if (key === Qt.Key_Down) {
             const ws = currentWorkspaceConfig()
-            if (ws && ws.type === "grid") {
+            if (activeWorkspace === 5) {
+                state = "app_running"
+                logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
+                spawnWs5TerminalIfNeeded()
+                Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-ai-terminal' })")
+            } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+                searchQuery = ""
+                focusedTile = 0
+                state = "grid"
+                logTransition("selector", "grid", "(workspace 6 apps list, tile 0)")
+            } else if (ws && ws.type === "grid") {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace " + activeWorkspace + ", tile 0)")
             } else {
-                // Workspaces 5 (Terminal) and 6 (PC): no grid — release
-                // keyboard straight to Hyprland/whatever's tiled there.
-                state = "app_running"
-                logTransition("selector", "app_running", "(workspace " + activeWorkspace + ", released to Hyprland)")
-                if (activeWorkspace === 5) spawnWs5TerminalIfNeeded()
+                logTransition("selector", "selector", "(workspace " + activeWorkspace + " has no real content yet)")
             }
         }
     }
 
-    function handleGridKey(key) {
+    function handleGridKeyEvent(event) {
+        const key = event.key
         const count = currentTileCount()
-        if (count === 0) return
-        const cols = gridColumns
+        const cols = (activeWorkspace === 6) ? appCols : gridColumns
+
+        // Workspace 6: Live text search input
+        if (activeWorkspace === 6) {
+            if (key === Qt.Key_Backspace) {
+                if (searchQuery.length > 0) {
+                    searchQuery = searchQuery.slice(0, -1)
+                    focusedTile = 0
+                }
+                return
+            }
+
+            // Printable character typing
+            if (event.text && event.text.length > 0 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+                searchQuery += event.text
+                focusedTile = 0
+                return
+            }
+        }
 
         if (key === Qt.Key_Left) {
             focusedTile = Math.max(0, focusedTile - 1)
         } else if (key === Qt.Key_Right) {
-            focusedTile = Math.min(count - 1, focusedTile + 1)
+            focusedTile = Math.min(Math.max(0, count - 1), focusedTile + 1)
         } else if (key === Qt.Key_Down) {
             const next = focusedTile + cols
-            if (next < count) focusedTile = next
+            if (next < count) {
+                focusedTile = next
+            } else if (focusedTile < count - 1) {
+                focusedTile = count - 1
+            }
         } else if (key === Qt.Key_Up) {
             if (focusedTile < cols) {
                 state = "selector"
@@ -130,20 +207,29 @@ Item {
             }
             focusedTile -= cols
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-            launchFocusedTile()
+            if (activeWorkspace === 6) {
+                requestLaunchApp(focusedTile)
+            } else {
+                launchFocusedTile()
+            }
+        } else if (key === Qt.Key_Escape) {
+            if (activeWorkspace === 6 && searchQuery.length > 0) {
+                searchQuery = ""
+                focusedTile = 0
+            } else {
+                state = "selector"
+                logTransition("grid", "selector")
+            }
         }
     }
 
     function handleAppRunningKey(key) {
         if (key === Qt.Key_Escape) {
             const ws = currentWorkspaceConfig()
-            const backTo = (ws && ws.type === "grid") ? "grid" : "selector"
+            const backTo = (ws && (ws.type === "grid" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6)) ? "grid" : "selector"
             state = backTo
             logTransition("app_running", backTo)
         }
-        // All other keys pass through untouched — this controller only
-        // fires on keys shell.qml routes to it, and shell.qml stops routing
-        // once keyboard focus is released (see shell.qml's keyboardFocus binding).
     }
 
     // ---- Launching ----
@@ -151,19 +237,10 @@ Item {
         const ws = currentWorkspaceConfig()
         if (!ws || !ws.tiles || !ws.tiles[focusedTile]) return
         const tile = ws.tiles[focusedTile]
-        // T-013 (real launch + process tracking) needs T-007's window rules
-        // first — not done yet. Log intent only, for now.
         console.log("WOULD LAUNCH (T-013 not implemented yet):", tile.label, "->", tile.launch.command)
-        state = "app_running"
-        logTransition("grid", "app_running", "(tile: " + tile.label + ", not actually launched — see T-013)")
     }
 
-    // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom
-    // quarters). The script itself is idempotent — safe to call every time
-    // workspace 5 is entered, not just once per session.
-    // Path is hardcoded to this machine's known repo location, matching
-    // other absolute-path references throughout this project (not intended
-    // to be portable across machines).
+    // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom quarters).
     function spawnWs5TerminalIfNeeded() {
         if (ws5TerminalSpawned) return
         ws5TerminalSpawned = true
@@ -176,6 +253,7 @@ Item {
         command: ["bash", "/home/camelandpigeon/nuc-tv-shell/system/terminal-layout.sh"]
         onExited: (exitCode) => {
             if (exitCode !== 0) console.log("terminal-layout.sh exited with code", exitCode)
+            Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-ai-terminal' })")
         }
     }
 }

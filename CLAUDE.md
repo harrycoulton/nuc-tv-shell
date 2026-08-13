@@ -152,9 +152,9 @@ This workspace behaves differently from others:
   ```
   +---------------------------+---------------------------+
   |                           |                           |
-  |                           |  Upper quarter: blinking  |
-  |   Terminal                |  eye animation (idle)     |
-  |   HALF SCREEN             |  / user terminal          |
+  |                           |  Upper quarter:           |
+  |   Terminal                |  user terminal            |
+  |   HALF SCREEN             |                           |
   |                           +---------------------------+
   |                           |                           |
   |                           |  Lower quarter:           |
@@ -162,9 +162,10 @@ This workspace behaves differently from others:
   |                           |                           |
   +---------------------------+---------------------------+
   ```
-- The left half is a terminal (for Claude Code or general use)
-- The upper-right quarter displays a **blinking eye animation** when idle — an ambient, alive visual element. When activated, becomes a user terminal.
+- The left half is always Claude Code (not a general-purpose shell — decided 2026-08-13)
+- The upper-right quarter is a plain user terminal
 - The lower-right quarter is a user terminal
+- All three panes are plain kitty terminals — no ambient/idle animation on any pane (a blinking-eye idea was tried and removed 2026-08-13, don't reintroduce unless asked again)
 - These terminals are managed by Hyprland's tiling, launched on workspace entry
 - Arrow keys here would need a modifier or a mode-switch to move between terminal panes (since terminals consume arrow keys). Consider: the selector bar is still accessible, and a specific key (e.g., Super or Fn) switches between terminal panes.
 
@@ -378,20 +379,18 @@ exec-once = quickshell  # launches the TV shell
     GlassSurface.qml           # Reusable glass material component (blur + tint)
     LiquidSlider.qml           # Large TV-friendly slider for Util workspace
     AudioOutputSelector.qml    # Large audio output picker for Util workspace
-    BlinkingEye.qml            # Animated blinking eye for Terminal workspace idle state
   workspaces/
     MediaWorkspace.qml         # Workspace 1: Kodi, YouTube, Ch4, Mubi
     DJWorkspace.qml            # Workspace 2: Mixxx, Soulseek, RekordBox-alt
     GamingWorkspace.qml        # Workspace 3: Steam, game tiles
     UtilWorkspace.qml          # Workspace 4: Volume, Audio Output, VPN
-    TerminalWorkspace.qml      # Workspace 5: tiled terminals + blinking eye
+    TerminalWorkspace.qml      # Workspace 5: tiled terminals (plain, no idle animation)
     AppsWorkspace.qml          # Workspace 6: app list / PC mode
   shaders/
     glass_dissolve.frag        # GLSL: glass dissolve workspace transition
     metaball.frag              # GLSL: liquid bleed focus indicator
     glass.frag                 # GLSL: frosted glass / liquid glass material
     glow.frag                  # GLSL: bloom/glow for focused elements
-    eye.frag                   # GLSL: blinking eye animation
   config.json                  # App definitions, tile layouts, color palette
 ```
 

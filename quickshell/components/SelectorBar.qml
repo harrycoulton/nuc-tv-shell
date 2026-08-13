@@ -1,7 +1,9 @@
-// SelectorBar.qml — T-011: basic workspace selector bar.
-// Embedded region within shell.qml's single root surface (see shell.qml's
-// header comment for why this isn't its own PanelWindow, deviating from the
-// ticket text). No glass material or animation yet (T-024).
+// SelectorBar.qml — T-011 / T-024: workspace selector bar.
+// Top-anchored layer-shell surface with large circular glass icon bubbles
+// for each of the 6 workspaces, sized for 4K TV / couch viewing without text.
+//
+// Keyboard navigation: Left/Right switches workspace, Down enters grid/content.
+// Touchpad/mouse: Clicking any bubble jumps straight to that workspace and refocuses the bar.
 
 import QtQuick
 
@@ -10,34 +12,99 @@ Rectangle {
 
     required property var nav
 
-    height: 70
-    color: "#1A1A18"
+    height: 300
+    color: "#121210"
+
+    // Subtle bottom border line to separate bar from workspace content
+    Rectangle {
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 2
+        color: "#262622"
+    }
+
+    MouseArea {
+        // Catches clicks on the bar background (between/around bubbles)
+        anchors.fill: parent
+        onClicked: nav.returnToBar()
+    }
 
     Row {
         anchors.centerIn: parent
         spacing: 64
 
         Repeater {
-            // nav.workspaces is config.json's list, already in id order (1-6)
             model: nav.workspaces
-            delegate: Column {
-                spacing: 4
+            delegate: Item {
+                id: tabItem
                 readonly property bool active: modelData.id === nav.activeWorkspace
 
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: modelData.label
-                    color: active ? "#BDB76B" : "#F5F5F0"
-                    font.pixelSize: 20
-                    font.bold: active
-                }
+                width: 220
+                height: 220
+
+                // Circular icon bubble (vessel)
                 Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 40
-                    height: 3
-                    radius: 1.5
-                    color: "#BDB76B"
-                    visible: active
+                    id: bubble
+                    anchors.centerIn: parent
+                    width: 200
+                    height: 200
+                    radius: 100
+
+                    // Dune / Liquid Glass palette: active vs inactive
+                    color: tabItem.active ? "#2A2A20" : "#1A1A17"
+                    border.width: tabItem.active ? 3.5 : 2
+                    border.color: tabItem.active ? "#BDB76B" : "#383832"
+                    scale: tabItem.active ? 1.08 : 1.0
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
+                    }
+                    Behavior on color {
+                        ColorAnimation { duration: 180 }
+                    }
+                    Behavior on border.color {
+                        ColorAnimation { duration: 180 }
+                    }
+
+                    // Subtle inner glow for active bubble
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        radius: 96
+                        color: "transparent"
+                        border.width: 2
+                        border.color: tabItem.active ? "#4ADE80" : "transparent"
+                        opacity: tabItem.active ? 0.35 : 0.0
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: 180 }
+                        }
+                    }
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 100
+                        height: 100
+                        source: "../icons/" + modelData.key + ".svg"
+                        sourceSize.width: 200
+                        sourceSize.height: 200
+                        opacity: tabItem.active ? 1.0 : 0.42
+                        smooth: true
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: 180 }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        nav.switchWorkspace(modelData.id)
+                        nav.returnToBar()
+                    }
                 }
             }
         }

@@ -1,94 +1,109 @@
-// shell.qml — Quickshell entry point & layer-shell surface (T-009/T-010/T-011/T-012)
+// shell.qml — Quickshell entry point (T-009/T-010/T-011/T-012/T-024)
 //
-// Single root layer-shell surface. SelectorBar and ContentGrid are embedded
-// regions within it, NOT separate PanelWindows — a deliberate deviation from
-// T-011's literal "PanelWindow" wording. Reasoning: multiple independent
-// layer-shell surfaces each wanting their own keyboard grab risks the exact
-// kind of conflict that bit us in T-009 (WlrKeyboardFocus.Exclusive locking
-// out everything else on screen) — one surface, one grab, is much easier to
-// reason about and debug. Functionally identical from the user's perspective
-// (bar always on top, grid below y:70).
-//
-// Keyboard focus model: WlrLayershell.keyboardFocus toggles between
-// Exclusive (SELECTOR/GRID states — Quickshell owns all keyboard input) and
-// None (APP_RUNNING state — released so Hyprland/whatever's tiled there,
-// e.g. workspace 5/6's terminal, receives keys instead). This is the actual
-// mechanism behind T-010's "release keyboard grab" requirement.
+// Architecture:
+//   - BarWindow: 300px top-anchored bar, always mapped.
+//     Holds exclusive keyboard focus whenever Quickshell is active
+//     (both "selector" and "grid" states), avoiding layer-shell focus
+//     loss or race conditions. Releases focus only in "app_running".
+//   - GridWindow: mapped only when active workspace has content (Media/DJ/Gaming/PC).
+//     Unmapped in "app_running" or on workspace 5 (Terminal).
 
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "components"
 
-PanelWindow {
+Scope {
     id: root
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    color: "#0A0A0A"
-    focusable: true
-
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: nav.state === "app_running" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
-    WlrLayershell.namespace: "nuc-tv-shell"
 
     NavigationController {
         id: nav
     }
 
-    Item {
-        id: keyCatcher
-        anchors.fill: parent
-        focus: true
+    // ---- Bar: always mapped, all workspaces ----
+    PanelWindow {
+        id: barWindow
 
-        Keys.onPressed: (event) => nav.handleKey(event.key)
-    }
+        anchors {
+            top: true
+            left: true
+            right: true
+        }
+        implicitHeight: 300
 
-    SelectorBar {
-        id: selectorBar
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        nav: nav
-    }
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: nav.state === "app_running" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+        WlrLayershell.namespace: "nuc-tv-shell-bar"
 
-    ContentGrid {
-        anchors.top: selectorBar.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        nav: nav
-    }
+        SelectorBar {
+            anchors.fill: parent
+            nav: nav
+        }
 
-    // Small corner debug readout — temporary, remove once T-024+ visual
-    // polish makes state obvious by look alone (e.g. glass focus glow).
-    Text {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 12
-        text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
-        color: "#A0A090"
-        font.pixelSize: 14
-        opacity: 0.6
-    }
+        Item {
+            id: barKeyCatcher
+            anchors.fill: parent
+            focus: true
+            Keys.onPressed: (event) => nav.handleKeyEvent(event)
+        }
 
-    // Re-focus the key catcher whenever we regain exclusive keyboard focus
-    // (leaving app_running) — driven off our own state machine directly
-    // rather than guessing at PanelWindow's window-level focus semantics.
-    Connections {
-        target: nav
-        function onStateChanged() {
-            if (nav.state !== "app_running") keyCatcher.forceActiveFocus()
+
+        Connections {
+            target: nav
+            function onStateChanged() {
+                if (nav.state !== "app_running") barKeyCatcher.forceActiveFocus()
+            }
+        }
+
+        Component.onCompleted: barKeyCatcher.forceActiveFocus()
+
+        // Small debug readout — temporary
+        Text {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.rightMargin: 24
+            text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
+            color: "#A0A090"
+            font.pixelSize: 18
+            opacity: 0.6
         }
     }
 
-    Component.onCompleted: {
-        console.log("nuc-tv-shell: quickshell layer-shell surface up")
-        keyCatcher.forceActiveFocus()
+    // ---- Grid: only mapped for grid-type workspaces (Media/DJ/Gaming/PC) ----
+    PanelWindow {
+        id: gridWindow
+
+        visible: nav.isGridWorkspace && nav.state !== "app_running"
+
+        anchors {
+            top: true
+            left: true
+            right: true
+            bottom: true
+        }
+
+        implicitWidth: screen ? screen.width : 3840
+        implicitHeight: screen ? screen.height : 2160
+
+        color: "transparent"
+
+
+
+
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-grid"
+
+        ContentGrid {
+            width: gridWindow.width
+            height: gridWindow.height
+        }
+
+
     }
+
+    Component.onCompleted: {
+        console.log("nuc-tv-shell: quickshell up (bar + grid surfaces), gridWindow:", gridWindow.width, "x", gridWindow.height)
+    }
+
 }

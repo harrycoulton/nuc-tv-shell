@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # terminal-layout.sh — T-008: spawns the 3-pane terminal layout on workspace 5.
 #
-# Per CLAUDE.md Workspace 5 (Terminal): left half AI terminal, right-top
-# quarter, right-bottom quarter (user terminals; right-top shows a blinking
-# eye animation when idle — that's Quickshell-side, T-018/BlinkingEye.qml,
-# not this script's job).
+# Per CLAUDE.md Workspace 5 (Terminal): left half is ALWAYS Claude Code
+# (not a plain shell — resolved 2026-08-13, was left optional in the
+# original ticket), right-top quarter, right-bottom quarter (both plain
+# user terminals). An idle blinking-eye animation on the right-top pane
+# was tried and then removed 2026-08-13 per user request — all 3 panes
+# are just plain terminals now, no idle/ambient behavior on any of them.
+#
+# Each pane still gets a distinct --title (nuc-ai-terminal /
+# nuc-user-terminal-1 / nuc-user-terminal-2) for clarity in `hyprctl
+# clients`, though nothing currently reads these titles programmatically.
 #
 # Layout mechanism: relies on dwindle's default split-along-longer-axis
 # behaviour, not manual resize math. Workspace 5 fills the full 4K (3840x2160,
@@ -59,16 +65,16 @@ log "Switching to workspace $WS..."
 # the pattern already used in hyprland/config/binds.lua.
 hyprctl dispatch "hl.dsp.focus({workspace = $WS})" >/dev/null
 
-log "Launching left pane (AI terminal)..."
-kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
+log "Launching left pane (Claude Code, always)..."
+kitty --config "$KITTY_CONF" --title "nuc-ai-terminal" --hold -e claude >/dev/null 2>&1 &
 sleep 0.4
 
-log "Launching right pane (splits left/right via dwindle)..."
-kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
+log "Launching top-right pane (splits left/right via dwindle; normal user terminal)..."
+kitty --config "$KITTY_CONF" --title "nuc-user-terminal-1" >/dev/null 2>&1 &
 sleep 0.4
 
-log "Launching bottom-right pane (splits the right pane top/bottom)..."
-kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
+log "Launching bottom-right pane (splits the right pane top/bottom; normal user terminal)..."
+kitty --config "$KITTY_CONF" --title "nuc-user-terminal-2" >/dev/null 2>&1 &
 sleep 0.4
 
 final_count=$(clients_on_ws5 | jq 'length')
@@ -77,3 +83,7 @@ if [ "$final_count" -eq 3 ]; then
 else
     log "WARNING: expected 3 terminals on workspace $WS, found $final_count. Check 'hyprctl clients -j' manually."
 fi
+
+log "Focusing leftmost terminal (Claude Code, nuc-ai-terminal)..."
+hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-ai-terminal' })" >/dev/null 2>&1 || true
+

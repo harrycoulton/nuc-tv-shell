@@ -9,11 +9,15 @@ Rectangle {
     property string label: ""
     property bool focused: false
 
-    width: 250
-    height: 200
-    radius: 16
+    // Sized for this machine's real panel (3840x2160 @ scale 1 — confirmed
+    // via `hyprctl monitors`), not the spec's assumed 1080p. CLAUDE.md's
+    // "200-300px wide on 1080p" guidance means roughly double that in real
+    // pixels here for the same physical/couch-distance size — 2026-08-13.
+    width: 480
+    height: 380
+    radius: 28
     color: "#1A1A18"
-    border.width: focused ? 2 : 1
+    border.width: focused ? 3 : 1
     border.color: focused ? "#BDB76B" : "#333333"
     scale: focused ? 1.05 : 1.0
 
@@ -24,9 +28,9 @@ Rectangle {
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 28
-        width: 64
-        height: 64
+        anchors.topMargin: 56
+        width: 120
+        height: 120
         radius: width / 2
         color: tile.focused ? "#BDB76B" : "#4ADE80"
         opacity: 0.6
@@ -35,9 +39,9 @@ Rectangle {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
+        anchors.bottomMargin: 40
         text: tile.label
         color: "#F5F5F0"
-        font.pixelSize: 18
+        font.pixelSize: 32
     }
 }
