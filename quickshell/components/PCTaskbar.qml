@@ -47,11 +47,23 @@ Rectangle {
                 Behavior on color { ColorAnimation { duration: 140 } }
                 Behavior on border.color { ColorAnimation { duration: 140 } }
 
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.nav.toggleApp(modelData.address)
+                }
+
                 Row {
                     anchors.centerIn: parent
                     spacing: 10
 
-                    // Close (X) — to the left of the title, per spec.
+                    // Close (X) — to the left of the title, per spec. Must be
+                    // declared AFTER the full-pill MouseArea above: in QML,
+                    // later siblings paint on top and win hit-testing for
+                    // overlapping areas, so this is what makes the X actually
+                    // clickable instead of the full-pill area swallowing
+                    // every click first (the bug in the previous version —
+                    // the comment there had this backwards).
                     Rectangle {
                         id: closeButton
                         width: 38
@@ -92,14 +104,6 @@ Rectangle {
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    // Let the close button's own MouseArea (on top, in the
-                    // Row above) claim clicks in its area first.
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.nav.toggleApp(modelData.address)
                 }
             }
         }
