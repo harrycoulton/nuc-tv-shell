@@ -45,8 +45,34 @@ PanelWindow {
         anchors.fill: parent
         focus: true
 
+        property string lastKey: "(none yet)"
+
         Keys.onPressed: (event) => {
+            const label = event.text.length > 0 ? ("'" + event.text + "'") : ("keycode " + event.key)
+            lastKey = label
             console.log("KEY:", event.key, event.text.length > 0 ? ("'" + event.text + "'") : "")
+        }
+
+        // TEMPORARY debug indicator — a plain #0A0A0A fill is visually
+        // indistinguishable from "off" or "crashed" when actually looking at
+        // the TV. Remove once T-011+ builds the real SelectorBar/ContentGrid
+        // UI, which will make surface-is-up obvious on its own.
+        Column {
+            anchors.centerIn: parent
+            spacing: 12
+
+            Text {
+                text: "nuc-tv-shell — quickshell surface active (T-009)"
+                color: "#D4C98A" // khaki light, from CLAUDE.md's palette
+                font.pixelSize: 28
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+            Text {
+                text: "last key: " + keyCatcher.lastKey
+                color: "#A0A090" // white dim, from CLAUDE.md's palette
+                font.pixelSize: 20
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
         }
     }
 
