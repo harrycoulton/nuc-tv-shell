@@ -50,6 +50,7 @@ Rectangle {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
+                    onPressed: console.log("pill MouseArea: pressed,", modelData.title)
                     onClicked: root.nav.toggleApp(modelData.address)
                 }
 
@@ -87,6 +88,7 @@ Rectangle {
                             anchors.margins: -4
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onPressed: console.log("close MouseArea: pressed,", modelData.title)
                             onClicked: (mouse) => {
                                 mouse.accepted = true
                                 root.nav.closeApp(modelData.address)

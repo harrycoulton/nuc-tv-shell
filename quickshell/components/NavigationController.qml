@@ -238,9 +238,14 @@ Item {
     // request, same as terminal-layout.sh already relies on) works
     // regardless of focus.
     function closeApp(address) {
+        console.log("closeApp called with address:", address)
         if (!address) return
         const app = openApps.find(a => a.address === address)
-        if (!app || !app.pid) return
+        if (!app || !app.pid) {
+            console.log("closeApp: no matching app/pid found in openApps for", address)
+            return
+        }
+        console.log("closeApp: killing pid", app.pid)
         closeAppProcess.command = ["kill", String(app.pid)]
         closeAppProcess.running = true
     }
@@ -263,6 +268,7 @@ Item {
     // more reliable minimize/restore implementation has just this one
     // function to change.
     function toggleApp(address) {
+        console.log("toggleApp called with address:", address)
         focusApp(address)
     }
 
