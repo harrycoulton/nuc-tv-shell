@@ -26,6 +26,18 @@ Item {
             nav.activeWorkspace = Hyprland.focusedWorkspace.id
         }
         refreshOpenApps()
+
+        // If quickshell is (re)starting while a real window is already
+        // mapped on the current workspace — an app left running, or ws5's
+        // terminals — start in app_running instead of the "selector"
+        // default. Otherwise the bar would forcibly grab exclusive
+        // keyboard and paint itself over whatever's already on screen
+        // until the user manually navigates back down into it.
+        const toplevels = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+        const hasRealWindow = toplevels.some(t => t && t.workspace && t.workspace.id === nav.activeWorkspace)
+        if (hasRealWindow) {
+            nav.state = "app_running"
+        }
     }
 
     // ---- Hyprland Workspace Sync ----
@@ -160,6 +172,10 @@ Item {
         focusAppTimer.restart()
     }
 
+    // Focuses the launched/clicked window by address — deliberately does NOT
+    // force fullscreen (reverted per user request 2026-08-13). ws6 apps now
+    // stay in normal dwindle tiling; the taskbar (PCTaskbar.qml) is how you
+    // switch between them, matching CLAUDE.md's "desktop mode" description.
     Timer {
         id: focusAppTimer
         interval: 180
@@ -168,7 +184,6 @@ Item {
         onTriggered: {
             if (pendingAddress.length === 0) return
             Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
-            Hyprland.dispatch("hl.dsp.window.fullscreen()")
             pendingAddress = ""
         }
     }
@@ -200,10 +215,6 @@ Item {
             }
         }
     }
-
-    // Tracks whether workspace 5's stand-in terminal has been spawned this
-    // session — avoids relaunching a second terminal every time you re-enter.
-    property bool ws5TerminalSpawned: false
 
     function currentWorkspaceConfig() {
         for (let i = 0; i < workspaces.length; i++) {
@@ -365,9 +376,16 @@ Item {
     }
 
     // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom quarters).
+    //
+    // Deliberately no QML-side "already spawned this session" gate — that
+    // used to be a one-shot boolean, which meant if the terminals ever died
+    // (crash, manual close, machine reboot) while quickshell itself kept
+    // running, re-entering workspace 5 silently did nothing forever (fixed
+    // 2026-08-13). terminal-layout.sh already does the real idempotency
+    // check against live Hyprland state (no-op if all 3 panes exist,
+    // rebuild if 0 or partial) — always deferring to it here means re-entry
+    // is a cheap no-op when everything's healthy, and self-heals otherwise.
     function spawnWs5TerminalIfNeeded() {
-        if (ws5TerminalSpawned) return
-        ws5TerminalSpawned = true
         console.log("Workspace 5: running terminal-layout.sh (T-008)")
         ws5TerminalLayoutProcess.running = true
     }
