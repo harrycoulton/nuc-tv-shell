@@ -15,7 +15,9 @@ hl.config({
 
         touchpad = {
             natural_scroll = false,
-            ["tap-to-click"] = true,
+            tap_to_click   = true, -- confirmed correct key via hyprctl configerrors: hyphenated
+                                    -- "tap-to-click" (native hyprlang string) is NOT valid here,
+                                    -- the Lua binding wants the underscored form.
         },
     },
 })
