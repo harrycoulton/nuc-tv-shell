@@ -25,6 +25,7 @@ Item {
         if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
             nav.activeWorkspace = Hyprland.focusedWorkspace.id
         }
+        refreshOpenApps()
     }
 
     // ---- Hyprland Workspace Sync ----
@@ -61,6 +62,21 @@ Item {
                         syncWorkspace(id)
                     }
                 }
+            } else if (event.name === "openwindow") {
+                // "openwindow>>ADDRESS,WORKSPACENAME,CLASS,TITLE"
+                Qt.callLater(refreshOpenApps)
+                if (pendingWs6Launch) {
+                    const parts = event.data.split(",")
+                    const addr = normalizeAddress(parts[0] || "")
+                    const wsName = parts[1] || ""
+                    if (addr.length > 0 && wsName === "6") {
+                        pendingWs6Launch = false
+                        launchTimeoutTimer.stop()
+                        focusApp(addr)
+                    }
+                }
+            } else if (event.name === "closewindow" || event.name === "movewindow") {
+                Qt.callLater(refreshOpenApps)
             }
         }
     }
@@ -76,6 +92,114 @@ Item {
     property int appsCount: 0
     property int appCols: 5
     signal requestLaunchApp(int index)
+
+    // ---- Workspace 6 (PC) open-app tracking, for the taskbar ----
+    // Windows currently open on workspace 6, as [{ address, title, appClass }].
+    // Rebuilt from Hyprland.toplevels whenever a relevant IPC event fires
+    // (see the rawEvent handler above) rather than tracked incrementally,
+    // so it stays accurate even for windows that ended up on ws6 some
+    // other way (e.g. a stray window left over from earlier testing).
+    property var openApps: []
+    property string focusedAppAddress: ""
+    // Armed right before spawning a new app from the ws6 grid; consumed by
+    // the next "openwindow" event that lands on workspace 6.
+    property bool pendingWs6Launch: false
+
+    function normalizeAddress(addr) {
+        if (!addr) return ""
+        return addr.startsWith("0x") ? addr : "0x" + addr
+    }
+
+    function refreshOpenApps() {
+        const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+        const list = []
+        for (let i = 0; i < all.length; i++) {
+            const t = all[i]
+            if (!t || !t.workspace || t.workspace.id !== 6) continue
+            const ipc = t.lastIpcObject || {}
+            list.push({
+                address: t.address,
+                title: t.title || "",
+                appClass: ipc.class || ""
+            })
+        }
+        openApps = list
+
+        if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
+            focusedAppAddress = ""
+        }
+
+        // Nothing left open on ws6 while we're sitting in app_running (e.g.
+        // the last app was closed) — fall back to the launcher grid instead
+        // of showing a stuck-blank overlay.
+        if (activeWorkspace === 6 && state === "app_running" && list.length === 0) {
+            state = "grid"
+        }
+    }
+
+    // Brings a specific open ws6 window to the front: focuses workspace 6,
+    // releases Quickshell's keyboard grab, then (after a short delay — see
+    // focusAppTimer) focuses and fullscreens the window by address.
+    //
+    // The delay is necessary, not cosmetic: Hyprland's window-targeted
+    // dispatchers (focus-by-selector, fullscreen) only affect the ACTUAL
+    // compositor-focused window, and while Quickshell's bar surface holds
+    // WlrKeyboardFocus.Exclusive (selector/grid states) `hyprctl
+    // activewindow` reports none at all — confirmed live via `hyprctl
+    // repl`/`hyprctl activewindow` while testing. Firing the dispatch in
+    // the same tick as releasing the grab races the Wayland round-trip
+    // that actually hands focus back to a real window, so the dispatch
+    // silently no-ops. Waiting one short timer tick avoids that race.
+    function focusApp(address) {
+        if (!address) return
+        if (activeWorkspace !== 6) activeWorkspace = 6
+        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
+        state = "app_running"
+        focusedAppAddress = address
+        focusAppTimer.pendingAddress = address
+        focusAppTimer.restart()
+    }
+
+    Timer {
+        id: focusAppTimer
+        interval: 180
+        repeat: false
+        property string pendingAddress: ""
+        onTriggered: {
+            if (pendingAddress.length === 0) return
+            Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
+            Hyprland.dispatch("hl.dsp.window.fullscreen()")
+            pendingAddress = ""
+        }
+    }
+
+    // Called by PCWorkspace right before it actually spawns a new app.
+    // Order matters: workspace + keyboard-grab release happen BEFORE the
+    // process is spawned, not after, so the new window doesn't map while
+    // Quickshell is still holding exclusive keyboard focus (the same race
+    // described on focusApp() above, but for a window that doesn't exist
+    // yet — this is why launchApp() used to set state after execute()).
+    function beginAppLaunch() {
+        if (activeWorkspace !== 6) activeWorkspace = 6
+        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
+        state = "app_running"
+        pendingWs6Launch = true
+        launchTimeoutTimer.restart()
+    }
+
+    Timer {
+        id: launchTimeoutTimer
+        interval: 10000
+        repeat: false
+        onTriggered: {
+            if (!pendingWs6Launch) return
+            pendingWs6Launch = false
+            console.log("ws6: timed out waiting for the launched app's window")
+            if (activeWorkspace === 6 && state === "app_running") {
+                state = "grid"
+            }
+        }
+    }
 
     // Tracks whether workspace 5's stand-in terminal has been spawned this
     // session — avoids relaunching a second terminal every time you re-enter.

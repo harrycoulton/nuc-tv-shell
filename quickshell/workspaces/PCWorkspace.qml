@@ -105,6 +105,14 @@ Item {
         const item = filteredAppsList[index]
         console.log("Launching application:", item.name, "| id:", item.id)
 
+        // Focus workspace 6 and release Quickshell's keyboard grab BEFORE
+        // spawning — not after. The new window's own focus request can
+        // otherwise race Quickshell's exclusive-keyboard-grab release,
+        // leaving it mapped but never actually focused by Hyprland. See
+        // NavigationController.beginAppLaunch()'s comment for how this was
+        // confirmed live.
+        if (nav) nav.beginAppLaunch()
+
         try {
             if (item.entry && typeof item.entry.execute === "function") {
                 item.entry.execute()
@@ -114,8 +122,6 @@ Item {
         } catch (e) {
             console.log("Error launching app:", e)
         }
-
-        if (nav) nav.state = "app_running"
     }
 
     // Rich Dark Console Backdrop Surface
