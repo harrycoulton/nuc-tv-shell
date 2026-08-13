@@ -130,7 +130,17 @@ Item {
             if (!t || !t.workspace || t.workspace.id !== 6) continue
             const ipc = t.lastIpcObject || {}
             list.push({
-                address: t.address,
+                // t.address from Hyprland.toplevels doesn't reliably carry the
+                // "0x" prefix hl.dsp.focus({window='address:...'}) requires.
+                // Normalizing here (not just in the openwindow event path)
+                // means PCTaskbar's click handler — which reads straight from
+                // this list — always gets a dispatchable address. Skipping
+                // this was the actual cause of the "navigation broken" issue
+                // earlier: focusApp() set state to app_running and released
+                // Quickshell's keyboard grab BEFORE checking whether the
+                // Hyprland-side focus dispatch actually succeeded, so a
+                // malformed address left nothing holding the keyboard at all.
+                address: normalizeAddress(t.address),
                 title: t.title || "",
                 appClass: ipc.class || ""
             })
