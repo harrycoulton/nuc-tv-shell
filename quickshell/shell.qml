@@ -102,6 +102,37 @@ Scope {
 
     }
 
+    // ---- Taskbar: workspace 6 only, switches between open ws6 apps ----
+    // Overlay layer (above Top, where bar/grid live) so it always paints on
+    // top of gridWindow's opaque background regardless of surface z-order,
+    // and stays visible even while an app is fullscreen on top of it.
+    // Mouse-only — never takes keyboard focus, so it can't interfere with
+    // barWindow's exclusive grab in selector/grid states.
+    PanelWindow {
+        id: taskbarWindow
+
+        visible: nav.activeWorkspace === 6 && nav.openApps.length > 0
+
+        anchors {
+            bottom: true
+            left: true
+            right: true
+        }
+        implicitHeight: 88
+
+        color: "transparent"
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-taskbar"
+        WlrLayershell.exclusiveZone: 0
+
+        PCTaskbar {
+            anchors.fill: parent
+            nav: nav
+        }
+    }
+
     Component.onCompleted: {
         console.log("nuc-tv-shell: quickshell up (bar + grid surfaces), gridWindow:", gridWindow.width, "x", gridWindow.height)
     }
