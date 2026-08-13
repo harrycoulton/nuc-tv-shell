@@ -1,0 +1,7 @@
+-- hyprland.lua — placeholder, implemented in T-006/T-007
+-- NOTE: confirmed on-hardware that Hyprland 0.56.2 on this machine uses the
+-- Lua config format (~/.config/hypr/hyprland.lua + config/*.lua modules),
+-- not the old Hyprlang .conf format CLAUDE.md's examples were written against.
+-- Real config work should follow the modular pattern already present in
+-- ~/.config/hypr/ (config.animations, config.autostart, config.binds, etc.)
+-- and translate CLAUDE.md's windowrulev2 examples into that format.

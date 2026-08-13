@@ -1,0 +1,24 @@
+# Packages for the NUC TV Shell
+# One per line. Lines prefixed "aur:" install via the AUR helper (yay);
+# everything else installs via pacman from official repos.
+#
+# Already present on this machine at scaffold time: hyprland, chromium, kitty, git, base-devel (make/gcc)
+
+hyprland
+kodi
+mixxx
+nicotine+
+steam
+chromium
+foot
+wofi
+pipewire
+wireplumber
+brightnessctl
+playerctl
+aur:quickshell-git
+aur:nordvpn-bin
+aur:hyprglass
+aur:hyprfx
+aur:hyprglaze
+aur:hyprshade
