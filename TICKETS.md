@@ -355,14 +355,25 @@ systemctl is-active nord-monitor
 - Update CLAUDE.md if config format has changed
 
 **Acceptance criteria**:
-- [ ] Hyprland starts without errors on the NUC
-- [ ] TV displays at correct resolution (1080p or native)
-- [ ] Rii i8 keyboard input works (type in a terminal)
-- [ ] Rii i8 touchpad moves the cursor
-- [ ] Can switch between 6 workspaces with Super+1-6
-- [ ] `Super+Return` opens foot terminal
-- [ ] `Super+Q` closes active window
-- [ ] No visual glitches or rendering issues
+- [x] Hyprland starts without errors on the NUC — `hyprctl configerrors` clean
+      (re-confirmed 2026-08-14 after the display change)
+- [x] TV displays at correct resolution (1080p or native) — **native 4K@60**.
+      `hyprctl monitors` committed mode `3840x2160@60.00000` as of 2026-08-14.
+      Sat at @30 for days; root cause was the TV's HDMI 3 being an
+      HDMI-1.4-only input, fixed by moving the cable to HDMI 1. Full write-up
+      in `hyprland/config/monitors.lua`.
+- [x] Rii i8 keyboard input works (type in a terminal) — user-confirmed
+      on-hardware; `hyprctl devices` shows it as `mini-keyboard`, `us` layout
+- [x] Rii i8 touchpad moves the cursor — works; `sensitivity = 1.0` needed.
+      NB: a later "touchpad dead" scare was traced to hardware (battery/RF),
+      not config — see CONTEXT.md before chasing it again
+- [x] Can switch between 6 workspaces with Super+1-6 — user-confirmed; all 6
+      exist and are persistent per `hyprctl workspaces`
+- [x] `Super+Return` opens a terminal — user-confirmed. NB: terminal is now
+      **kitty**, not foot (switched during T-008); `$TERMINAL` in
+      `variables.lua` is the single source of truth
+- [x] `Super+Q` closes active window — user-confirmed
+- [x] No visual glitches or rendering issues — user-confirmed at the TV
 
 **Tests**:
 ```bash
