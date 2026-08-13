@@ -12,6 +12,17 @@
 # to clobber a real (non-symlink) existing config — it backs it up first,
 # since ~/.config/hypr on this machine currently holds live, working config,
 # not a placeholder.
+#
+# Steps 6-8 (config symlinks, autologin, Hyprland-on-tty1) swap out your
+# LIVE desktop config/boot behaviour. They're gated behind --with-configs
+# and skipped by default, because until T-006/T-007 build out the real
+# hyprland/ Lua modules, the repo's copy is just a placeholder — symlinking
+# it in now would blank your working config (recoverably, via backup, but
+# still disruptive). Run with --with-configs once T-006/T-007 are done.
+WITH_CONFIGS=0
+for arg in "$@"; do
+  [ "$arg" = "--with-configs" ] && WITH_CONFIGS=1
+done
 
 set -euo pipefail
 
@@ -73,6 +84,12 @@ for svc in pipewire wireplumber NetworkManager nordvpnd; do
     sudo systemctl enable --now "$svc" || log "  WARNING: could not enable $svc (installed yet?)"
   fi
 done
+
+if [ "$WITH_CONFIGS" -ne 1 ]; then
+  log "Skipping config symlinks / autologin / Hyprland-on-tty1 (pass --with-configs to run them, once T-006/T-007 are done)."
+  log "Done. Re-run any time — every step is idempotent."
+  exit 0
+fi
 
 # --- 6. Config symlinks ---------------------------------------------------
 link_config() {
