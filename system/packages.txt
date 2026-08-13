@@ -3,6 +3,11 @@
 # everything else installs via pacman from official repos.
 #
 # Already present on this machine at scaffold time: hyprland, chromium, kitty, git, base-devel (make/gcc)
+#
+# CONFIRMED on hardware 2026-08-13: hyprglass and hyprfx do NOT exist as AUR
+# packages (`yay -Ss hyprglass` / `yay -Ss hyprfx` both return nothing).
+# They're Hyprland *plugins*, installed via `hyprpm add <git-url>`, not
+# pacman/AUR. See system/setup-hyprpm.sh. Removed from this list.
 
 hyprland
 kodi
@@ -18,7 +23,5 @@ brightnessctl
 playerctl
 aur:quickshell-git
 aur:nordvpn-bin
-aur:hyprglass
-aur:hyprfx
 aur:hyprglaze
 aur:hyprshade

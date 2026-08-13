@@ -75,8 +75,22 @@ if [ "${#aur_pkgs[@]}" -gt 0 ]; then
 fi
 
 # --- 5. Enable services --------------------------------------------------
-log "Enabling services..."
-for svc in pipewire wireplumber NetworkManager nordvpnd; do
+# NOTE: confirmed on hardware — pipewire/wireplumber/pipewire-pulse are USER
+# services (systemctl --user), not system ones. `sudo systemctl enable` on
+# them silently no-ops with "not-found". NetworkManager and nordvpnd are the
+# real system-level services here.
+log "Enabling user services (audio)..."
+for svc in pipewire pipewire-pulse wireplumber; do
+  if systemctl --user is-enabled "$svc" >/dev/null 2>&1; then
+    log "  $svc (user) already enabled."
+  else
+    log "  enabling $svc (user)..."
+    systemctl --user enable --now "$svc" || log "  WARNING: could not enable $svc (installed yet?)"
+  fi
+done
+
+log "Enabling system services..."
+for svc in NetworkManager nordvpnd; do
   if systemctl is-enabled "$svc" >/dev/null 2>&1; then
     log "  $svc already enabled."
   else
