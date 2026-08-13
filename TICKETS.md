@@ -2,6 +2,8 @@
 
 All tickets reference `CLAUDE.md` for the design spec.
 
+**Status corrected 2026-08-13 evening** — checkboxes below were badly stale (most of Phase 2-4 was actually built and partly hardware-verified but still showed `[ ]`). See `CONTEXT.md` §2 for the full reasoning/evidence behind each status change, §3 for a ticket-numbering hazard (numbers have been informally reused across renumbering passes — always match by title, not bare number), and §6 for tonight's prioritized task list. **Read `CONTEXT.md` before starting any ticket.**
+
 ## Ticket Management
 
 Each ticket has a status marker. Update this file as you work:
@@ -247,7 +249,7 @@ nordvpn status | grep "Status: Connected"
 
 ---
 
-### [ ] T-004: VPN quality monitoring & auto-rotate daemon
+### [~] T-004: VPN quality monitoring & auto-rotate daemon
 
 **Description**: NordVPN doesn't auto-rotate when connection quality degrades. Build a lightweight monitoring daemon that checks latency/packet loss every 30s and triggers a server rotation if quality drops. Writes connection status to a JSON file that Quickshell reads for the UI.
 
@@ -331,7 +333,7 @@ systemctl is-active nord-monitor
 
 ## Phase 2: Hyprland Base Config
 
-### [ ] T-006: Hyprland base configuration
+### [x] T-006: Hyprland base configuration
 
 **Description**: Create a minimal working Hyprland config for the NUC. This is the foundation that everything else builds on. Includes monitor setup, input configuration for the Rii i8, 6 workspaces, and temporary dev keybinds.
 
@@ -390,7 +392,7 @@ journalctl --user -u hyprland --no-pager | grep -i error
 
 ---
 
-### [ ] T-007: Hyprland window rules
+### [~] T-007: Hyprland window rules
 
 **Description**: Add window rules that force specific apps to their designated workspaces and make them fullscreen. This ensures that when Quickshell launches an app, it appears in the right place.
 
@@ -452,7 +454,7 @@ killall kodi chromium mixxx steam 2>/dev/null
 
 ---
 
-### [ ] T-008: Terminal workspace layout (Hyprland)
+### [x] T-008: Terminal workspace layout (Hyprland)
 
 **Description**: Create a script that spawns the 3-pane terminal layout on workspace 5: left half for AI (Claude Code), right top quarter and right bottom quarter for user terminals. Uses Hyprland's IPC to position windows.
 
@@ -513,7 +515,7 @@ echo "Windows after re-run: $COUNT"
 
 ## Phase 3: Quickshell Skeleton
 
-### [ ] T-009: Quickshell entry point & layer shell surface
+### [x] T-009: Quickshell entry point & layer shell surface
 
 **Description**: Get Quickshell running as a layer-shell surface on top of Hyprland. This is the "hello world" — a fullscreen dark surface that captures keyboard input. Proves the stack works before building any UI.
 
@@ -561,7 +563,7 @@ pgrep -a quickshell && echo "OK: still running" || echo "FAIL: crashed on reload
 
 ---
 
-### [ ] T-010: Navigation state machine
+### [x] T-010: Navigation state machine
 
 **Description**: Implement the core three-state navigation model (SELECTOR / GRID / APP_RUNNING) that governs all keyboard input routing. No visual UI yet — this is pure logic with console logging. This is the brain of the entire TV interface.
 
@@ -618,7 +620,7 @@ hyprctl activeworkspace
 
 ---
 
-### [ ] T-011: Selector bar — basic
+### [x] T-011: Selector bar — basic
 
 **Description**: Render the workspace selector bar at the top of the screen. Functional only — plain dark background, text labels, highlight on active tab. No glass material or animations yet (those come in T-024).
 
@@ -666,7 +668,7 @@ hyprctl activeworkspace
 
 ---
 
-### [ ] T-012: Content grid — basic
+### [x] T-012: Content grid — basic
 
 **Description**: Render a grid of tiles below the selector bar, populated from `config.json`. Basic rounded rectangles with text labels — no glass material, no fancy focus animation. Just functional navigation.
 
@@ -736,7 +738,7 @@ for ws in d['workspaces']:
 
 ---
 
-### [ ] T-013: App launching & return
+### [x] T-013: App launching & return
 
 **Description**: Make tiles actually launch apps. Enter on a focused tile executes the command from config.json, transitions to APP_RUNNING state, releases keyboard so the app can use it. Escape (or app natural exit) returns to the grid.
 
@@ -803,7 +805,7 @@ ps aux | grep -E "kodi|chromium" | grep -v grep
 
 ## Phase 4: Workspace-Specific Implementations
 
-### [ ] T-014: Media workspace
+### [~] T-014: Media workspace
 
 **Description**: Finalise the Media workspace — correct tiles, launch commands, and icons. Verify all 4 media apps work end-to-end through the TV shell.
 
@@ -855,7 +857,7 @@ curl -s ipinfo.io | python3 -c "import sys,json; print(json.load(sys.stdin)['cou
 
 ---
 
-### [ ] T-015: DJ workspace
+### [~] T-015: DJ workspace
 
 **Description**: Set up the DJ workspace with Mixxx, Soulseek (Nicotine+), and research/add the best RekordBox alternative for Linux.
 
@@ -900,7 +902,7 @@ which nicotine || which nicotine+ || echo "MISSING: find correct binary name"
 
 ---
 
-### [ ] T-016: Util workspace — system controls
+### [~] T-016: Util workspace — system controls
 
 **Description**: Build the Util workspace with oversized, TV-friendly QML widgets for volume, brightness, and audio output. These are NOT app launches — they render directly in the Quickshell overlay. Also display VPN status from the monitoring daemon.
 
@@ -973,7 +975,7 @@ nordvpn status
 
 ---
 
-### [ ] T-017: Gaming workspace
+### [~] T-017: Gaming workspace
 
 **Description**: Set up the Gaming workspace with Steam Big Picture mode as the primary tile.
 
@@ -1018,7 +1020,7 @@ ps aux | grep steam | grep -v grep
 
 ---
 
-### [ ] T-018: Terminal workspace
+### [x] T-018: Terminal workspace
 
 **Description**: Implement the Terminal workspace. Unlike other workspaces, this one doesn't show a tile grid — it auto-creates a tiled terminal layout (half screen AI + two quarter screen user terminals) managed by Hyprland.
 
@@ -1076,7 +1078,7 @@ echo "After relaunch: $COUNT"
 
 ---
 
-### [ ] T-019: PC workspace
+### [x] T-019: PC workspace
 
 **Description**: Implement the PC workspace — a normal desktop environment with only the selector bar at the top. This is "computer mode" for general use with mouse/touchpad.
 
@@ -1164,6 +1166,35 @@ AFTER=$(hyprctl activeworkspace -j | jq '.id')
 ```
 
 **Dependencies**: T-014 through T-019
+
+**Note added 2026-08-13**: this ticket does NOT cover workspace 7 ("dev") — that's a separate temporary scratch workspace (git commit `7178b95`, "remove when project's done") not tracked by any current ticket. Don't close this ticket believing it also removed ws7; leave ws7 alone unless separately asked to remove it. See `CONTEXT.md` §4.2.
+
+---
+
+### [ ] T-020a: Workspace reorder & rename (Media/Audio/Gaming/Terminal/Computer/Utilities)
+
+**Description**: The user has confirmed (2026-08-13 checkpoint) a target workspace order and rename, different from both `CLAUDE.md`'s written spec and the current live order — see `CONTEXT.md` §1's three-column table. This ticket didn't exist when that decision was made; it's being added now so the decision has a place to live instead of getting lost or re-invented.
+
+**Target state**:
+- Order: **Media, Audio, Gaming, Terminal, Computer, Utilities** (Utilities moves from position 3 to last)
+- Renames: **DJ → Audio**, **PC → Computer** (Util → Utilities, Media/Gaming/Terminal unchanged in name)
+- Selector-bar icons: user is supplying their own SVGs — a first-pass reconstruction was already tried and rejected ("close but far"). **Do not attempt to design/guess replacement icons.** If the SVGs haven't arrived, do the non-visual plumbing only (below) and leave icon wiring as a follow-up.
+
+**What to do**:
+- `quickshell/config.json`: reorder the `workspaces` array to match the target order; rename `key`/`label` fields (`dj`→`audio`, `pc`→`computer`, `util`→`utilities`)
+- Hyprland workspace IDs change as a side effect of the reorder (per the last full checkpoint: Terminal 5→4, Gaming 4→3, PC 6→5, Util 3→6) — audit and update every hardcoded workspace-ID reference: `hyprland/config/binds.lua`, `hyprland/config/windowrules.lua`, `hyprland/config/workspaces.lua`, and `system/terminal-layout.sh`'s hardcoded `WS=5`
+- If icon SVGs have arrived from the user by the time this is picked up: wire them into `config.json` as per-workspace `icon` fields, replacing the current icon references
+- Update `CLAUDE.md` (both copies — `~/nuc-tv-shell/CLAUDE.md` and `~/Projects/kodisetup/CLAUDE.md`) and `TICKETS.md` workspace-number references throughout once this is live, so the docs stop describing three different orderings
+
+**Acceptance criteria**:
+- [ ] `config.json` workspace order/names/IDs match the target state
+- [ ] All Hyprland config files' workspace-ID references updated consistently (no stale `workspace = 5` etc left over from the old numbering)
+- [ ] `terminal-layout.sh` targets the correct new workspace ID
+- [ ] `luac -p` clean on all touched `.lua` files; `quickshell -p -n` (background, kill after ~4s per rule 0.3) loads with zero errors
+- [ ] Live-swap into the symlinked `~/.config/hypr`/`~/.config/quickshell` is a separate, explicit step — NOT done unattended without the user present (same caution as T-006's original live-swap), per `CONTEXT.md` §0.2/§4.1
+- [ ] Both `CLAUDE.md` copies and this file updated to reflect the new order once live
+
+**Dependencies**: none blocking the plumbing work; the icon-wiring sub-task depends on the user supplying SVGs.
 
 ---
 
