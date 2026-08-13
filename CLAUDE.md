@@ -355,7 +355,7 @@ windowrulev2 = fullscreen, title:^(MUBI)$
 
 ### Key Principles
 - NO modifier+arrow keybindings — arrows are always bare and handled by Quickshell or the active app
-- Hyprland workspace switching is triggered by Quickshell via `hyprctl dispatch workspace X`, not by user keybinds
+- Hyprland workspace switching is triggered by Quickshell, not by user keybinds. Use the Lua dispatcher expression — `hl.dsp.focus({workspace = X})`. The classic `hyprctl dispatch workspace X` / `Hyprland.dispatch("workspace", "X")` string form silently no-ops on this Lua-configured build (returns "ok", logs a WARN, does nothing).
 - Quickshell grabs keyboard input at the layer-shell level when in SELECTOR or GRID state
 - When an app is fullscreen (APP RUNNING state), Quickshell releases keyboard grab so the app receives input
 

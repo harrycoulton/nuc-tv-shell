@@ -10,9 +10,16 @@
 -- Workspace 1: Media
 ------------------------------------------
 -- Kodi
+-- Class confirmed live on-hardware 2026-08-14 via `hyprctl clients`:
+-- class == initialClass == "Kodi" (exact, native Wayland, not XWayland).
+-- fullscreen_state added because Kodi's own `-fs` flag is racy here: observed
+-- tiling at 3838x1858 under the Quickshell bar on one launch and correctly
+-- fullscreen on the next. The rule makes it deterministic rather than relying
+-- on Kodi winning the race against the compositor mapping the window.
 hl.window_rule({
     match = { class = "^([Kk]odi.*)$" },
     workspace = "1",
+    fullscreen_state = 2,
 })
 
 -- Chromium kiosk web apps (YouTube TV, Channel 4, Mubi)
@@ -36,9 +43,20 @@ hl.window_rule({
 -- Workspace 2: DJ
 ------------------------------------------
 -- Mixxx (DJ mixing software)
+-- Class inferred from /usr/share/applications/org.mixxx.Mixxx.desktop, NOT yet
+-- confirmed against a live window — needs `hyprctl clients` while Mixxx runs.
 hl.window_rule({
     match = { class = "^(org\\.mixxx\\.Mixxx|mixxx)$" },
     workspace = "2",
+})
+
+-- Fullscreen only the Mixxx *main* window. Scoped by title on purpose: Mixxx's
+-- Preferences/dialog windows share the same app_id, and a fullscreened
+-- preferences pane would be unusable from the couch.
+hl.window_rule({
+    match = { class = "^(org\\.mixxx\\.Mixxx|mixxx)$", title = "^([Mm]ixxx.*)$" },
+    workspace = "2",
+    fullscreen_state = 2,
 })
 
 -- Nicotine+ (Soulseek client)
@@ -56,6 +74,22 @@ local gamingApps = "^(steam|steamwebhelper|steam_app.*|gamescope)$"
 hl.window_rule({
     match = { class = gamingApps },
     workspace = "4",
+})
+
+-- Fullscreen Big Picture and actual games, but deliberately NOT the broad
+-- `gamingApps` set: that also matches `steamwebhelper`, which backs Steam's
+-- popups/overlays. Fullscreening those would fight the float rule below and
+-- leave a floating-but-fullscreen window. Targeted matches only.
+hl.window_rule({
+    match = { class = "^(steam)$", title = "^(Steam Big Picture Mode)$" },
+    workspace = "4",
+    fullscreen_state = 2,
+})
+
+hl.window_rule({
+    match = { class = "^(steam_app.*|gamescope)$" },
+    workspace = "4",
+    fullscreen_state = 2,
 })
 
 -- Float Steam auxiliary popups / friends / settings

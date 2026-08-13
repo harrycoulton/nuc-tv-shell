@@ -409,11 +409,29 @@ journalctl --user -u hyprland --no-pager | grep -i error
   - Write rules that match accurately
 - Document the actual class/title values found in a comment in the config
 
+**Class discovery status** (2026-08-14):
+- **Kodi — CONFIRMED live** via `hyprctl clients` with Kodi actually running:
+  `class == initialClass == "Kodi"`, native Wayland (`xwayland: false`).
+  Existing `^([Kk]odi.*)$` pattern matches correctly.
+- **Mixxx / Nicotine+ / Steam — INFERRED, NOT confirmed.** Taken from the
+  desktop-entry filenames (`org.mixxx.Mixxx.desktop`,
+  `org.nicotine_plus.Nicotine.desktop`, `steam.desktop`), which usually but not
+  always equal the Wayland app_id. Each still needs one live launch +
+  `hyprctl clients` to confirm before this ticket can close.
+- **Chromium kiosk — INFERRED.** `--app=URL` produces `chrome-<host>-Default`;
+  the existing patterns match that shape but are unverified on this build.
+
 **Acceptance criteria**:
-- [ ] Kodi launched from any workspace appears on workspace 1 fullscreen
+- [~] Kodi launched from any workspace appears on workspace 1 fullscreen —
+      workspace rule verified live; `fullscreen_state = 2` added 2026-08-14
+      because Kodi's own `-fs` was observed losing the race and tiling at
+      3838x1858. Rule written but NOT yet applied (needs `hyprctl reload`).
 - [ ] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1 fullscreen
-- [ ] Mixxx appears on workspace 2 fullscreen
-- [ ] Steam appears on workspace 4 fullscreen
+- [ ] Mixxx appears on workspace 2 fullscreen — rule written (title-scoped so
+      the Preferences dialog isn't fullscreened), unverified
+- [ ] Steam appears on workspace 4 fullscreen — rule written for Big Picture +
+      `steam_app.*`/`gamescope` only, deliberately excluding `steamwebhelper`
+      so Steam popups can still float. Unverified.
 - [ ] Apps stay fullscreen (no title bars, no gaps)
 - [ ] Rules don't interfere with each other or catch wrong windows
 
@@ -422,7 +440,9 @@ journalctl --user -u hyprland --no-pager | grep -i error
 # For each app, launch and verify placement:
 
 # Kodi
-hyprctl dispatch workspace 3  # start on wrong workspace
+# NOTE: this build's Lua config needs the `hl.dsp.*` expression form.
+# Plain `hyprctl dispatch workspace 3` returns "ok" and does NOTHING.
+hyprctl dispatch "hl.dsp.focus({workspace = 3})"  # start on wrong workspace
 kodi &
 sleep 3
 hyprctl clients | grep -A5 "kodi"
@@ -482,10 +502,13 @@ killall kodi chromium mixxx steam 2>/dev/null
 **Tests**:
 ```bash
 # Clean slate
-hyprctl dispatch workspace 5
-# Kill any existing terminals on ws5
-for addr in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .address'); do
-  hyprctl dispatch closewindow address:$addr
+hyprctl dispatch "hl.dsp.focus({workspace = 5})"
+# Kill any existing terminals on ws5.
+# NOTE: do NOT use `hyprctl dispatch closewindow address:$addr` here — on this
+# build the address-targeted close silently closes only the FOCUSED window and
+# returns "ok" regardless. Kill by pid instead.
+for pid in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .pid'); do
+  kill "$pid"
 done
 
 # Run the script
@@ -577,7 +600,11 @@ pgrep -a quickshell && echo "OK: still running" || echo "FAIL: crashed on reload
     - **SELECTOR**: Left/Right changes `activeWorkspace`, dispatches Hyprland workspace switch. Down -> GRID (set focusedTile to 0).
     - **GRID**: Left/Right/Up/Down navigates `focusedTile`. Up from top row (focusedTile < gridColumns) -> SELECTOR. Enter -> APP_RUNNING.
     - **APP_RUNNING**: Escape -> GRID. All other keys pass through.
-  - Workspace switch uses Hyprland IPC: verify the correct Quickshell API for `hyprctl dispatch workspace N`
+  - Workspace switch uses Hyprland IPC. RESOLVED on-hardware: the classic
+    string form (`Hyprland.dispatch("workspace", "N")` / `hyprctl dispatch
+    workspace N`) silently fails on this Lua-configured build — it logs a WARN
+    in Quickshell's Hyprland IPC log and never throws. Use the Lua dispatcher
+    expression instead: `hl.dsp.focus({workspace = N})`.
   - Special cases: workspaces 5 (Terminal) and 6 (PC) skip GRID state — Down from SELECTOR goes directly to Hyprland windows (release keyboard grab)
   - Console log every state transition: `"STATE: selector -> grid (workspace 1, tile 0)"`
 - Wire into `shell.qml` key handler
@@ -1064,9 +1091,10 @@ COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
 echo "After re-entry: $COUNT"
 [ "$COUNT" -eq 3 ] && echo "OK: no duplicates" || echo "FAIL"
 
-# Close all terminals
-for addr in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .address'); do
-  hyprctl dispatch closewindow address:$addr
+# Close all terminals (kill by pid — address-targeted closewindow is broken
+# on this build, see T-008 tests)
+for pid in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .pid'); do
+  kill "$pid"
 done
 # Navigate away and back
 COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
