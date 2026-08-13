@@ -1,7 +1,15 @@
--- hyprland.lua — placeholder, implemented in T-006/T-007
--- NOTE: confirmed on-hardware that Hyprland 0.56.2 on this machine uses the
--- Lua config format (~/.config/hypr/hyprland.lua + config/*.lua modules),
--- not the old Hyprlang .conf format CLAUDE.md's examples were written against.
--- Real config work should follow the modular pattern already present in
--- ~/.config/hypr/ (config.animations, config.autostart, config.binds, etc.)
--- and translate CLAUDE.md's windowrulev2 examples into that format.
+-- nuc-tv-shell — Hyprland entrypoint
+-- Confirmed on-hardware: Hyprland 0.56.2 on this machine uses native Lua
+-- config, not the old Hyprlang .conf format CLAUDE.md's examples were
+-- written against. Modular pattern follows CachyOS's default
+-- ~/.config/hypr/ layout.
+
+require("config.variables")
+require("config.monitors")
+require("config.inputs")
+require("config.decorations")
+require("config.animations")
+require("config.binds")
+require("config.autostart")
+require("config.workspaces")
+require("config.windowrules")

@@ -1,0 +1,21 @@
+-- nuc-tv-shell input config — T-006
+-- Primary input device is the Rii i8 mini wireless keyboard (QWERTY + built-in touchpad),
+-- used from the couch. See CLAUDE.md's input section.
+
+hl.config({
+    input = {
+        kb_layout      = "us", -- matches this machine's system locale (localectl: us); CLAUDE.md floated
+                                -- UK as a maybe, but there's no UK hardware/locale reason to override the
+                                -- system default here — revisit if a UK keyboard actually shows up.
+        sensitivity    = 1.0,  -- max libinput normalized sensitivity. Confirmed on-hardware the Rii i8's
+                                -- touchpad felt unusably slow at the default (0) — even a mid value (0.3)
+                                -- wasn't enough. If 1.0 still isn't enough for someone, next lever is a
+                                -- per-device raw multiplier override, not this global knob.
+        accel_profile  = "flat",
+
+        touchpad = {
+            natural_scroll = false,
+            ["tap-to-click"] = true,
+        },
+    },
+})
