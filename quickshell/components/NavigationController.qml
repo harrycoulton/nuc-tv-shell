@@ -38,6 +38,30 @@ Item {
         if (hasRealWindow) {
             nav.state = "app_running"
         }
+
+        // Hyprland.toplevels/focusedWorkspace aren't guaranteed populated at
+        // this exact synchronous tick — confirmed via logging: this whole
+        // block can see 0 windows even when real ones are already open,
+        // because Quickshell's Hyprland IPC connection needs an async
+        // round-trip to sync its initial state. activeWorkspace self-heals
+        // moments later via the focusedWorkspace-changed event, but nothing
+        // re-triggers refreshOpenApps() the same way — a real open/close/
+        // move event does, but pre-existing windows never fire one — so the
+        // ws6 taskbar could get stuck reporting zero apps forever. Retrying
+        // once, shortly after startup, catches up once the IPC data lands.
+        startupRefreshTimer.start()
+    }
+
+    Timer {
+        id: startupRefreshTimer
+        interval: 700
+        repeat: false
+        onTriggered: {
+            if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
+                nav.activeWorkspace = Hyprland.focusedWorkspace.id
+            }
+            refreshOpenApps()
+        }
     }
 
     // ---- Hyprland Workspace Sync ----
@@ -153,6 +177,7 @@ Item {
         // and the physical left/right tile order in sync.
         list.sort((a, b) => a.tileX - b.tileX)
         openApps = list
+        console.log("refreshOpenApps: ws6 window count =", list.length, "activeWorkspace =", activeWorkspace)
 
         if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
             focusedAppAddress = ""
