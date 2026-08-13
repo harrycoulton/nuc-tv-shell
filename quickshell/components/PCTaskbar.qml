@@ -54,9 +54,9 @@ Rectangle {
                     // Close (X) — to the left of the title, per spec.
                     Rectangle {
                         id: closeButton
-                        width: 26
-                        height: 26
-                        radius: 13
+                        width: 38
+                        height: 38
+                        radius: 19
                         anchors.verticalCenter: parent.verticalCenter
                         color: closeArea.containsMouse ? "#4A2323" : "transparent"
 
@@ -66,13 +66,13 @@ Rectangle {
                             anchors.centerIn: parent
                             text: "✕"
                             color: closeArea.containsMouse ? "#F5A0A0" : "#8E8E82"
-                            font.pixelSize: 14
+                            font.pixelSize: 19
                         }
 
                         MouseArea {
                             id: closeArea
                             anchors.fill: parent
-                            anchors.margins: -6
+                            anchors.margins: -4
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: (mouse) => {
