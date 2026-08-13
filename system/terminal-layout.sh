@@ -69,8 +69,8 @@ log "Launching left pane (Claude Code, always)..."
 kitty --config "$KITTY_CONF" --title "nuc-ai-terminal" --hold -e claude >/dev/null 2>&1 &
 sleep 0.4
 
-log "Launching top-right pane (splits left/right via dwindle; normal user terminal)..."
-kitty --config "$KITTY_CONF" --title "nuc-user-terminal-1" >/dev/null 2>&1 &
+log "Launching top-right pane (splits left/right via dwindle; 3D rotating cube app)..."
+kitty --config "$KITTY_CONF" --title "nuc-user-terminal-1" --hold -e "$SCRIPT_DIR/run-ccube.sh" >/dev/null 2>&1 &
 sleep 0.4
 
 log "Launching bottom-right pane (splits the right pane top/bottom; normal user terminal)..."
