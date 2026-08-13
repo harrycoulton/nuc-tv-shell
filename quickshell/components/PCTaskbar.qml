@@ -36,7 +36,6 @@ Rectangle {
                 readonly property bool isFocused: root.nav
                     && root.nav.state === "app_running"
                     && root.nav.focusedAppAddress === modelData.address
-                readonly property bool isMinimized: !!modelData.minimized
 
                 width: Math.min(320, label.implicitWidth + closeButton.width + 64)
                 height: 60
@@ -44,11 +43,9 @@ Rectangle {
                 color: isFocused ? "#2A2A20" : "#1A1A17"
                 border.width: isFocused ? 2.5 : 1.5
                 border.color: isFocused ? "#BDB76B" : "#383832"
-                opacity: isMinimized ? 0.55 : 1.0
 
                 Behavior on color { ColorAnimation { duration: 140 } }
                 Behavior on border.color { ColorAnimation { duration: 140 } }
-                Behavior on opacity { NumberAnimation { duration: 140 } }
 
                 Row {
                     anchors.centerIn: parent

@@ -122,12 +122,6 @@ Item {
         return addr.startsWith("0x") ? addr : "0x" + addr
     }
 
-    // A window counts as "minimized" purely from live Hyprland state (its
-    // own floating flag) rather than a separate tracked list — see
-    // minimizeApp()/restoring in focusAppTimer below, which are the only
-    // things that ever float a ws6 window. Ground-truth-driven the same way
-    // spawnWs5TerminalIfNeeded() is: nothing to get out of sync on a
-    // quickshell restart, a crash, or a window someone floated by hand.
     function refreshOpenApps() {
         const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
         const list = []
@@ -150,19 +144,14 @@ Item {
                 title: t.title || "",
                 appClass: ipc.class || "",
                 pid: ipc.pid || 0,
-                minimized: !!ipc.floating,
                 tileX: (ipc.at && ipc.at.length > 0) ? ipc.at[0] : 999999
             })
         }
-        // Taskbar order follows actual on-screen tile order (left to right),
-        // minimized windows last — not raw Hyprland IPC list order, which
-        // doesn't necessarily match the tile layout. This is what keeps the
-        // taskbar pill order and the physical left/right tile order in sync
-        // regardless of what order windows were opened/restored in.
-        list.sort((a, b) => {
-            if (a.minimized !== b.minimized) return a.minimized ? 1 : -1
-            return a.tileX - b.tileX
-        })
+        // Taskbar order follows actual on-screen tile order (left to right)
+        // rather than raw Hyprland IPC list order, which doesn't necessarily
+        // match the tile layout. This is what keeps the taskbar pill order
+        // and the physical left/right tile order in sync.
+        list.sort((a, b) => a.tileX - b.tileX)
         openApps = list
 
         if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
@@ -204,10 +193,6 @@ Item {
     // force fullscreen (reverted per user request 2026-08-13). ws6 apps now
     // stay in normal dwindle tiling; the taskbar (PCTaskbar.qml) is how you
     // switch between them, matching CLAUDE.md's "desktop mode" description.
-    //
-    // If the target was minimized (parked off-screen, floating — see
-    // minimizeApp()), focusing it also un-floats it, which is what actually
-    // rejoins it to the dwindle tile ("restore"/"maximize").
     Timer {
         id: focusAppTimer
         interval: 180
@@ -215,11 +200,7 @@ Item {
         property string pendingAddress: ""
         onTriggered: {
             if (pendingAddress.length === 0) return
-            const wasMinimized = openApps.some(a => a.address === pendingAddress && a.minimized)
             Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
-            if (wasMinimized) {
-                Hyprland.dispatch("hl.dsp.window.float()")
-            }
             pendingAddress = ""
         }
     }
@@ -244,52 +225,20 @@ Item {
         onExited: Qt.callLater(refreshOpenApps)
     }
 
-    // Taskbar-click entry point (Windows-taskbar-style toggle): clicking the
-    // currently-focused app's pill minimizes it; clicking any other pill
-    // (minimized or just unfocused-but-tiled) focuses/restores it.
+    // Taskbar-click entry point. Minimize/restore was attempted (float the
+    // window out of the tile + shrink it) and reverted 2026-08-13: the
+    // no-window-param dispatchers this needs (float(), etc.) only ever act
+    // on whatever Hyprland currently considers "the active window", and
+    // that repeatedly proved unreliable to steer correctly even after an
+    // explicit focus-by-address — it landed on the wrong window more than
+    // once during testing, including this session's own terminal, twice.
+    // Not safe to ship on this Hyprland build's API as currently understood.
+    // Plain focus-switching (below) is solid and doesn't touch floating at
+    // all. Named toggleApp() rather than inlined into PCTaskbar so a future,
+    // more reliable minimize/restore implementation has just this one
+    // function to change.
     function toggleApp(address) {
-        if (!address) return
-        if (focusedAppAddress === address) {
-            minimizeApp(address)
-        } else {
-            focusApp(address)
-        }
-    }
-
-    // "Minimize": float the window (pulls it out of the dwindle tile, so the
-    // remaining tiled windows reflow to use the freed space), then shrink it
-    // to a barely-visible size. Restoring (see focusAppTimer above) un-floats
-    // it, which reinserts it into the tile — Hyprland recalculates a real
-    // tiled size at that point, so the tiny floating size never matters.
-    //
-    // Deliberately NOT "move it off-screen": hl.dsp.window.move only takes
-    // { direction = "left"|... } (a tiling-relative swap), there's no
-    // absolute x/y in this Hyprland build's Lua dispatcher API — confirmed
-    // by probing on a disposable throwaway window on an empty workspace, not
-    // on anything real, after the last live-testing mistake. Shrinking via
-    // resize (which DOES take an absolute { x, y } size) gets a very similar
-    // visual result without needing a dispatcher that doesn't exist here.
-    readonly property int minimizeSizePx: 4
-
-    function minimizeApp(address) {
-        if (!address) return
-        if (focusedAppAddress === address) focusedAppAddress = ""
-        minimizeTimer.pendingAddress = address
-        minimizeTimer.restart()
-    }
-
-    Timer {
-        id: minimizeTimer
-        interval: 120
-        repeat: false
-        property string pendingAddress: ""
-        onTriggered: {
-            if (pendingAddress.length === 0) return
-            Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
-            Hyprland.dispatch("hl.dsp.window.float()")
-            Hyprland.dispatch("hl.dsp.window.resize({ x = " + minimizeSizePx + ", y = " + minimizeSizePx + ", relative = false, window = 'address:" + pendingAddress + "' })")
-            pendingAddress = ""
-        }
+        focusApp(address)
     }
 
     // Called by PCWorkspace right before it actually spawns a new app.
