@@ -33,25 +33,24 @@
       "type": "grid",
       "tiles": [
         { "id": "mixxx", "label": "Mixxx", "icon": "placeholder", "launch": { "type": "app", "command": "mixxx" } },
-        { "id": "soulseek", "label": "Soulseek", "icon": "placeholder", "launch": { "type": "app", "command": "nicotine" } },
-        { "id": "library", "label": "Library", "icon": "placeholder", "launch": { "type": "app", "command": "mixxx" } }
+        { "id": "soulseek", "label": "Soulseek", "icon": "placeholder", "launch": { "type": "app", "command": "nicotine" } }
       ]
     },
     {
       "id": 3,
+      "key": "util",
+      "label": "Util",
+      "type": "widgets",
+      "widgets": ["volume", "audioOutput", "vpnStatus"]
+    },
+    {
+      "id": 4,
       "key": "gaming",
       "label": "Gaming",
       "type": "grid",
       "tiles": [
         { "id": "steam", "label": "Steam", "icon": "placeholder", "launch": { "type": "app", "command": "steam -bigpicture" } }
       ]
-    },
-    {
-      "id": 4,
-      "key": "util",
-      "label": "Util",
-      "type": "widgets",
-      "widgets": ["volume", "audioOutput", "vpnStatus"]
     },
     {
       "id": 5,
@@ -62,8 +61,8 @@
     },
     {
       "id": 6,
-      "key": "apps",
-      "label": "Apps",
+      "key": "pc",
+      "label": "PC",
       "type": "app-launcher"
     }
   ]

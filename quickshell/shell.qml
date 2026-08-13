@@ -1,25 +1,24 @@
-// shell.qml — Quickshell entry point & layer-shell surface (T-009)
+// shell.qml — Quickshell entry point & layer-shell surface (T-009/T-010/T-011/T-012)
 //
-// "Hello world" for the stack: a fullscreen dark layer-shell surface that
-// captures keyboard input and logs key events. Proves Hyprland + Quickshell
-// + layer-shell + keyboard grab all work together before any real UI exists.
+// Single root layer-shell surface. SelectorBar and ContentGrid are embedded
+// regions within it, NOT separate PanelWindows — a deliberate deviation from
+// T-011's literal "PanelWindow" wording. Reasoning: multiple independent
+// layer-shell surfaces each wanting their own keyboard grab risks the exact
+// kind of conflict that bit us in T-009 (WlrKeyboardFocus.Exclusive locking
+// out everything else on screen) — one surface, one grab, is much easier to
+// reason about and debug. Functionally identical from the user's perspective
+// (bar always on top, grid below y:70).
 //
-// API confirmed against the installed Quickshell build (noctalia-qs fork,
-// tracks upstream Quickshell v0.3.0 docs — quickshell.org/docs/v0.3.0/):
-// - PanelWindow is Quickshell core (`import Quickshell`), not Wayland-specific
-// - WlrLayershell (layer, keyboardFocus) attaches to PanelWindow as an
-//   attached property (`WlrLayershell.layer: ...`), not inheritance —
-//   `import Quickshell.Wayland` for WlrLayer / WlrKeyboardFocus enums
-// - anchors {top,bottom,left,right: true} fills the screen
-// - focusable: true is PanelWindow's own simple keyboard-accept flag;
-//   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive is the stronger
-//   Wayland-level grab the ticket's acceptance criteria actually need
-//   (arrow keys etc. must reach us, not fall through to whatever's tiled
-//   underneath)
+// Keyboard focus model: WlrLayershell.keyboardFocus toggles between
+// Exclusive (SELECTOR/GRID states — Quickshell owns all keyboard input) and
+// None (APP_RUNNING state — released so Hyprland/whatever's tiled there,
+// e.g. workspace 5/6's terminal, receives keys instead). This is the actual
+// mechanism behind T-010's "release keyboard grab" requirement.
 
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import "components"
 
 PanelWindow {
     id: root
@@ -35,44 +34,56 @@ PanelWindow {
     focusable: true
 
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.keyboardFocus: nav.state === "app_running" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
     WlrLayershell.namespace: "nuc-tv-shell"
 
-    // T-009 only needs to prove key events reach us — real navigation
-    // (SELECTOR/GRID/APP state machine) is T-010.
+    NavigationController {
+        id: nav
+    }
+
     Item {
         id: keyCatcher
         anchors.fill: parent
         focus: true
 
-        property string lastKey: "(none yet)"
+        Keys.onPressed: (event) => nav.handleKey(event.key)
+    }
 
-        Keys.onPressed: (event) => {
-            const label = event.text.length > 0 ? ("'" + event.text + "'") : ("keycode " + event.key)
-            lastKey = label
-            console.log("KEY:", event.key, event.text.length > 0 ? ("'" + event.text + "'") : "")
-        }
+    SelectorBar {
+        id: selectorBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        nav: nav
+    }
 
-        // TEMPORARY debug indicator — a plain #0A0A0A fill is visually
-        // indistinguishable from "off" or "crashed" when actually looking at
-        // the TV. Remove once T-011+ builds the real SelectorBar/ContentGrid
-        // UI, which will make surface-is-up obvious on its own.
-        Column {
-            anchors.centerIn: parent
-            spacing: 12
+    ContentGrid {
+        anchors.top: selectorBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        nav: nav
+    }
 
-            Text {
-                text: "nuc-tv-shell — quickshell surface active (T-009)"
-                color: "#D4C98A" // khaki light, from CLAUDE.md's palette
-                font.pixelSize: 28
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-            Text {
-                text: "last key: " + keyCatcher.lastKey
-                color: "#A0A090" // white dim, from CLAUDE.md's palette
-                font.pixelSize: 20
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
+    // Small corner debug readout — temporary, remove once T-024+ visual
+    // polish makes state obvious by look alone (e.g. glass focus glow).
+    Text {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 12
+        text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
+        color: "#A0A090"
+        font.pixelSize: 14
+        opacity: 0.6
+    }
+
+    // Re-focus the key catcher whenever we regain exclusive keyboard focus
+    // (leaving app_running) — driven off our own state machine directly
+    // rather than guessing at PanelWindow's window-level focus semantics.
+    Connections {
+        target: nav
+        function onStateChanged() {
+            if (nav.state !== "app_running") keyCatcher.forceActiveFocus()
         }
     }
 
