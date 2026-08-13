@@ -29,15 +29,31 @@ Rectangle {
         spacing: 16
 
         Repeater {
-            model: root.nav ? root.nav.openApps : []
+            // Index-based model, deliberately NOT `model: root.nav.openApps`
+            // with `modelData` in the delegate — confirmed via live testing
+            // 2026-08-13 that a Repeater bound directly to a plain JS array
+            // can leave delegates showing a stale snapshot after the array
+            // is reassigned (openApps gets a brand new array on every
+            // refresh). A pill kept showing an address that no longer
+            // existed in openApps, so every click on it failed to find a
+            // match — and the repeated failed clicks were what eventually
+            // landed on a different, freshly-reflowed pill and closed the
+            // wrong window. Reading root.nav.openApps[index] live on every
+            // access can't go stale the same way.
+            model: root.nav ? root.nav.openApps.length : 0
 
             delegate: Rectangle {
                 id: pill
-                readonly property bool isFocused: root.nav
-                    && root.nav.state === "app_running"
-                    && root.nav.focusedAppAddress === modelData.address
+                required property int index
+                readonly property var appData: (root.nav && index >= 0 && index < root.nav.openApps.length)
+                    ? root.nav.openApps[index] : null
 
-                width: Math.min(320, label.implicitWidth + closeButton.width + 64)
+                readonly property bool isFocused: root.nav && appData
+                    && root.nav.state === "app_running"
+                    && root.nav.focusedAppAddress === appData.address
+
+                visible: !!appData
+                width: appData ? Math.min(320, label.implicitWidth + closeButton.width + 64) : 0
                 height: 60
                 radius: 30
                 color: isFocused ? "#2A2A20" : "#1A1A17"
@@ -50,8 +66,9 @@ Rectangle {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onPressed: console.log("pill MouseArea: pressed,", modelData.title)
-                    onClicked: root.nav.toggleApp(modelData.address)
+                    onClicked: {
+                        if (pill.appData) root.nav.toggleApp(pill.appData.address)
+                    }
                 }
 
                 Row {
@@ -63,8 +80,7 @@ Rectangle {
                     // later siblings paint on top and win hit-testing for
                     // overlapping areas, so this is what makes the X actually
                     // clickable instead of the full-pill area swallowing
-                    // every click first (the bug in the previous version —
-                    // the comment there had this backwards).
+                    // every click first.
                     Rectangle {
                         id: closeButton
                         width: 38
@@ -88,10 +104,9 @@ Rectangle {
                             anchors.margins: -4
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onPressed: console.log("close MouseArea: pressed,", modelData.title)
                             onClicked: (mouse) => {
                                 mouse.accepted = true
-                                root.nav.closeApp(modelData.address)
+                                if (pill.appData) root.nav.closeApp(pill.appData.address)
                             }
                         }
                     }
@@ -100,7 +115,7 @@ Rectangle {
                         id: label
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(320 - closeButton.width - 64, implicitWidth)
-                        text: (modelData.title && modelData.title.length > 0) ? modelData.title : modelData.appClass
+                        text: pill.appData ? ((pill.appData.title && pill.appData.title.length > 0) ? pill.appData.title : pill.appData.appClass) : ""
                         color: isFocused ? "#FFFFFF" : "#D8D8CC"
                         font.pixelSize: 18
                         font.weight: Font.DemiBold
