@@ -33,11 +33,7 @@ Item {
         // default. Otherwise the bar would forcibly grab exclusive
         // keyboard and paint itself over whatever's already on screen
         // until the user manually navigates back down into it.
-        const toplevels = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
-        const hasRealWindow = toplevels.some(t => t && t.workspace && t.workspace.id === nav.activeWorkspace)
-        if (hasRealWindow) {
-            nav.state = "app_running"
-        }
+        adoptRunningAppState("startup")
 
         // Hyprland.toplevels/focusedWorkspace aren't guaranteed populated at
         // this exact synchronous tick — confirmed via logging: this whole
@@ -61,6 +57,36 @@ Item {
                 nav.activeWorkspace = Hyprland.focusedWorkspace.id
             }
             refreshOpenApps()
+            // The startup promote above almost always sees an empty toplevel
+            // list (same async-IPC race the comment there describes), so retry
+            // it here once the data has actually landed. refreshOpenApps() can
+            // only ever demote app_running -> grid, never promote, so without
+            // this retry a quickshell restart while an app is fullscreen left
+            // the shell stuck in "selector" and ContentGrid's opaque backdrop
+            // painted straight over the still-running app — a black screen
+            // with no way back, since "selector" also grabs the keyboard.
+            adoptRunningAppState("startup catch-up")
+        }
+    }
+
+    // Set once the user actually drives the shell, so the startup catch-up
+    // above can never yank them out of a state they chose themselves in the
+    // first few hundred milliseconds.
+    property bool userInteracted: false
+
+    // Promote into app_running when a real window is already mapped on the
+    // active workspace. Deliberately NOT called from refreshOpenApps(): sitting
+    // in "grid" with an app running behind is a legitimate state, and promoting
+    // on every window event would drag the user out of it.
+    function adoptRunningAppState(reason) {
+        if (userInteracted) return
+        if (state !== "selector") return
+        const toplevels = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+        const hasRealWindow = toplevels.some(t => t && t.workspace && t.workspace.id === nav.activeWorkspace)
+        if (hasRealWindow) {
+            state = "app_running"
+            logTransition("selector", "app_running",
+                          "(" + reason + ": window already open on workspace " + activeWorkspace + ")")
         }
     }
 
@@ -399,6 +425,7 @@ Item {
 
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
     function handleKeyEvent(event) {
+        userInteracted = true
         if (state === "selector") handleSelectorKey(event.key)
         else if (state === "grid") handleGridKeyEvent(event)
         else if (state === "app_running") handleAppRunningKey(event.key)
