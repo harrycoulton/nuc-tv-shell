@@ -1,5 +1,33 @@
 # NUC TV Shell — Context & Handoff Document (Opus overnight run)
 
+---
+
+## ⚠ PICK UP HERE — 2026-08-14 ~01:20, unresolved regression
+
+**Symptom: launching Kodi now gives a completely black screen. It worked earlier the same evening (user watched BBC iPlayer through it for a long stretch with no trouble).**
+
+**What is NOT the cause — already ruled out, don't re-litigate:**
+- **Not the Python segfault.** Kodi is *running*, not crashed — `pgrep` showed live `kodi.bin` (pid 58056), and `coredumpctl` shows **no** coredump since 00:58:05, well before this started. Its log reaches the home screen normally.
+- **Not the Quickshell backdrop bug** fixed in `e5e8df6`. `hyprctl layers` showed only `nuc-tv-shell-bar` mapped, with `nuc-tv-shell-grid` correctly absent — i.e. the shell was properly in `app_running` and was *not* painting its opaque `#0A0A0A` backdrop over Kodi.
+- **Not a driver/mesa update.** The user installed `flatpak` at 01:16:26, immediately before this appeared. `/var/log/pacman.log` shows that transaction as **installs only, zero upgrades**: `flatpak 1:1.18.1-1.1`, `ostree`, `composefs`, `libmalcontent`, `xdg-dbus-proxy`. Nothing GPU-related, no partial upgrade.
+- **No Kodi flatpak is installed** — `flatpak list --app` is empty. The migration was never started. The running Kodi is still the native `extra/kodi 21.3-5`.
+
+**The strongest clue, and where to start:** the screenshot is black *everywhere*, **including the Quickshell bar**, which had been rendering correctly minutes before and whose surface is still mapped at `0 0 3840 300`. Two independent surfaces going black at once points at **compositing/output**, not at Kodi. Note also `hyprctl layers` reported the bar layer with `a: 0` in this state, where it read `a: 1` when visibly rendering earlier — worth understanding what that field actually means.
+
+**Caveat worth checking first — the screenshot may be lying.** Hyprland can hand a fullscreen window **direct scanout**, bypassing composition, and `grim` can capture pure black in that case even when the TV is showing a perfectly good picture. Confirm with the user whether the *physical TV* is black, or only the captures. If only the captures, there is no Kodi bug here at all and the real issue is just that screenshots stopped being usable as a diagnostic.
+
+**Suggested first experiments, cheapest first:**
+1. Ask the user what the TV physically shows. This is free and may end the investigation.
+2. `pkill -x quickshell`, then look at Kodi alone. Isolates shell vs. compositor vs. app in one step.
+3. Launch Kodi with the shell dead *and* on a workspace with nothing else, then `grim`. If still black, try `hyprctl keyword misc:no_direct_scanout true` and re-capture to settle the scanout question.
+4. Compare against a known-good client — put a kitty window fullscreen on ws1 and capture. If that is also black, it is definitively compositor-side and nothing to do with Kodi.
+
+**Context on the Flatpak plan (was in progress when this appeared):** the user asked "do we need to do this?" and the honest answer was *probably not yet*. The Flathub app is `tv.kodi.Kodi` (**not** `org.xbmc.Kodi`), it does **not** bundle its own Python — it runs on `org.freedesktop.Platform` **24.08**, i.e. **Python 3.12** rather than the system's 3.14. That is a real risk reduction but not a guaranteed fix: upstream [xbmc/xbmc#27437](https://github.com/xbmc/xbmc/issues/27437) shows Kodi 22 crashing the same way on Python 3.13 with no fix available, and there are older reports of 3.12 segfaults on Arch. `flatpak` is now installed either way, so the option remains open at zero further cost.
+
+**Cheaper Kodi fix that was agreed but never carried out** — do this before any migration: Umbrella's Trakt is **not** authorised (its `trakt.isauthed=false`; the standalone `script.trakt` is separately authed and that does **not** cover Umbrella). The Arctic Horizon 2 home screen therefore carries a *"Similar to Recently Watched (Trakt)"* widget that 404s and **retries roughly every 20 seconds, forever** — confirmed again in tonight's log at 01:17:33. Each retry is a Python script invocation that runs and tears down, which is exactly the code path that segfaults. Removing that widget (or authorising/disabling Umbrella's Trakt) is a five-minute, no-sudo, fully reversible change that should sharply cut the crash exposure. It is a real bug regardless of whether it fixes the crashes.
+
+---
+
 Prepared 2026-08-13 evening. This is the entry point for Claude Opus picking this project up unattended overnight. **Read this fully before touching anything**, then read `CLAUDE.md` (architecture/visual spec) and `TICKETS.md` (task breakdown). Two other repos exist alongside this one — see §5 — don't confuse them.
 
 ---
