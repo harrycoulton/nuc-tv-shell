@@ -66,7 +66,7 @@ Item {
 
     // ---- Hyprland Workspace Sync ----
     function syncWorkspace(wsId) {
-        if (wsId >= 1 && wsId <= 6 && nav.activeWorkspace !== wsId) {
+        if (wsId >= 1 && wsId <= 7 && nav.activeWorkspace !== wsId) {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
             nav.focusedTile = 0
@@ -361,7 +361,7 @@ Item {
         if (key === Qt.Key_Left) {
             switchWorkspace(Math.max(1, activeWorkspace - 1))
         } else if (key === Qt.Key_Right) {
-            switchWorkspace(Math.min(6, activeWorkspace + 1))
+            switchWorkspace(Math.min(7, activeWorkspace + 1))
         } else if (key === Qt.Key_Down) {
             const ws = currentWorkspaceConfig()
             if (activeWorkspace === 5) {
@@ -369,6 +369,13 @@ Item {
                 logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
                 spawnWs5TerminalIfNeeded()
                 Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-ai-terminal' })")
+            } else if (activeWorkspace === 7) {
+                // ws7 "dev" — TEMPORARY scratch workspace, see hyprland/config/workspaces.lua.
+                // Just one plain terminal (kept alive by autostart.lua), unlike ws5's
+                // 3-pane spawn — no layout script needed here.
+                state = "app_running"
+                logTransition("selector", "app_running", "(workspace 7, dev terminal)")
+                Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-dev-terminal' })")
             } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
                 searchQuery = ""
                 focusedTile = 0

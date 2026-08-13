@@ -64,6 +64,13 @@
       "key": "pc",
       "label": "PC",
       "type": "app-launcher"
+    },
+    {
+      "id": 7,
+      "key": "dev",
+      "label": "Dev",
+      "type": "terminal-layout",
+      "layout": "single-terminal"
     }
   ]
 }
