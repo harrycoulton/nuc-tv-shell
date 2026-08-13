@@ -66,8 +66,10 @@ Rectangle {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
+                    onPressed: console.log("pill pressed, index:", pill.index, "appData:", JSON.stringify(pill.appData))
                     onClicked: {
                         if (pill.appData) root.nav.toggleApp(pill.appData.address)
+                        else console.log("pill clicked but appData is null, index:", pill.index)
                     }
                 }
 
@@ -104,9 +106,11 @@ Rectangle {
                             anchors.margins: -4
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onPressed: console.log("close X pressed, index:", pill.index, "appData:", JSON.stringify(pill.appData))
                             onClicked: (mouse) => {
                                 mouse.accepted = true
                                 if (pill.appData) root.nav.closeApp(pill.appData.address)
+                                else console.log("close X clicked but appData is null, index:", pill.index)
                             }
                         }
                     }

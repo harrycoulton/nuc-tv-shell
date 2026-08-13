@@ -205,6 +205,7 @@ Item {
     // that actually hands focus back to a real window, so the dispatch
     // silently no-ops. Waiting one short timer tick avoids that race.
     function focusApp(address) {
+        console.log("focusApp: called with", address, "current state:", state, "activeWorkspace:", activeWorkspace)
         if (!address) return
         if (activeWorkspace !== 6) activeWorkspace = 6
         Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
@@ -212,6 +213,7 @@ Item {
         focusedAppAddress = address
         focusAppTimer.pendingAddress = address
         focusAppTimer.restart()
+        console.log("focusApp: state now", state, "- timer armed for", address)
     }
 
     // Focuses the launched/clicked window by address — deliberately does NOT
@@ -225,6 +227,7 @@ Item {
         property string pendingAddress: ""
         onTriggered: {
             if (pendingAddress.length === 0) return
+            console.log("focusAppTimer: dispatching window focus for", pendingAddress)
             Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
             pendingAddress = ""
         }
@@ -238,9 +241,11 @@ Item {
     // request, same as terminal-layout.sh already relies on) works
     // regardless of focus.
     function closeApp(address) {
+        console.log("closeApp: called with", address, "openApps addresses:", JSON.stringify(openApps.map(a => a.address)))
         if (!address) return
         const app = openApps.find(a => a.address === address)
         if (!app || !app.pid) return
+        console.log("closeApp: killing pid", app.pid)
         closeAppProcess.command = ["kill", String(app.pid)]
         closeAppProcess.running = true
     }
@@ -263,6 +268,7 @@ Item {
     // more reliable minimize/restore implementation has just this one
     // function to change.
     function toggleApp(address) {
+        console.log("toggleApp: called with", address)
         focusApp(address)
     }
 
