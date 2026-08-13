@@ -433,10 +433,13 @@ journalctl --user -u hyprland --no-pager | grep -i error
   the existing patterns match that shape but are unverified on this build.
 
 **Acceptance criteria**:
-- [~] Kodi launched from any workspace appears on workspace 1 fullscreen —
-      workspace rule verified live; `fullscreen_state = 2` added 2026-08-14
-      because Kodi's own `-fs` was observed losing the race and tiling at
-      3838x1858. Rule written but NOT yet applied (needs `hyprctl reload`).
+- [x] Kodi launched from any workspace appears on workspace 1 fullscreen —
+      **VERIFIED on-hardware 2026-08-14** after `hyprctl reload`. Launched
+      deliberately from workspace 7; `hyprctl clients` then reported
+      `class=Kodi, workspace=1, fullscreen=2, size=[3840,2160],
+      floating=False`. `fullscreen_state = 2` was added because Kodi's own
+      `-fs` had been observed losing the race and tiling at 3838x1858.
+      Checked via the external effect, not application logs.
 - [ ] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1 fullscreen
 - [ ] Mixxx appears on workspace 2 fullscreen — rule written (title-scoped so
       the Preferences dialog isn't fullscreened), unverified
