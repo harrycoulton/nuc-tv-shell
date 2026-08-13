@@ -40,6 +40,14 @@ Scope {
             right: true
         }
         implicitWidth: screen ? screen.width : 3840
+        // Single knob for the whole bar — SelectorBar derives bubble size,
+        // icon size and spacing from this, so changing it here rescales the
+        // whole bar in proportion.
+        //
+        // CLAUDE.md specs "~60-80px on 1080p" (= 120-160px at 4K), but 160 was
+        // rendered on the actual TV and rejected: the spec figure predates the
+        // content tiles, and at 160 the bubbles read undersized next to them.
+        // 300 is the deliberate on-hardware choice, not an oversight.
         implicitHeight: 300
         color: "#121210"
 

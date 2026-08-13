@@ -12,6 +12,15 @@ Rectangle {
 
     required property var nav
 
+    // Everything below scales from the bar's own height, so the bar can be
+    // resized from the single implicitHeight in shell.qml without any of the
+    // bubble/icon/spacing numbers drifting out of proportion. The ratios are
+    // the original hand-tuned 300px values expressed as fractions, so at
+    // height 300 this renders pixel-identically to before.
+    readonly property real bubbleSize: Math.round(height * 0.6667)   // 300 -> 200
+    readonly property real iconSize: Math.round(bubbleSize * 0.5)    // 200 -> 100
+    readonly property real bubbleSpacing: Math.round(bubbleSize * 0.32) // 200 -> 64
+
     anchors.fill: parent
     color: "#121210"
 
@@ -32,7 +41,7 @@ Rectangle {
 
     Row {
         anchors.centerIn: parent
-        spacing: 64
+        spacing: bar.bubbleSpacing
 
         Repeater {
             model: nav.workspaces
@@ -40,16 +49,16 @@ Rectangle {
                 id: tabItem
                 readonly property bool active: modelData.id === nav.activeWorkspace
 
-                width: 220
-                height: 220
+                width: Math.round(bar.bubbleSize * 1.1)
+                height: Math.round(bar.bubbleSize * 1.1)
 
                 // Circular icon bubble (vessel)
                 Rectangle {
                     id: bubble
                     anchors.centerIn: parent
-                    width: 200
-                    height: 200
-                    radius: 100
+                    width: bar.bubbleSize
+                    height: bar.bubbleSize
+                    radius: bar.bubbleSize / 2
 
                     // Dune / Liquid Glass palette: active vs inactive
                     color: tabItem.active ? "#2A2A20" : "#1A1A17"
@@ -71,7 +80,7 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 4
-                        radius: 96
+                        radius: bar.bubbleSize / 2 - 4
                         color: "transparent"
                         border.width: 2
                         border.color: tabItem.active ? "#4ADE80" : "transparent"
@@ -84,11 +93,12 @@ Rectangle {
 
                     Image {
                         anchors.centerIn: parent
-                        width: 100
-                        height: 100
+                        width: bar.iconSize
+                        height: bar.iconSize
                         source: "../icons/" + modelData.key + ".svg"
-                        sourceSize.width: 200
-                        sourceSize.height: 200
+                        // Rasterise at 2x so the SVG stays crisp at TV distance
+                        sourceSize.width: bar.iconSize * 2
+                        sourceSize.height: bar.iconSize * 2
                         opacity: tabItem.active ? 1.0 : 0.42
                         smooth: true
 
