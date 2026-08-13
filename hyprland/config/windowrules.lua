@@ -9,3 +9,14 @@
 --   nicotine    -> workspace 2 (DJ), fullscreen
 --   steam       -> workspace 4 (Gaming), fullscreen
 --   chromium --kiosk (YouTube/Channel4/Mubi) -> workspace 1 (Media), fullscreen, match by title/--app class
+
+-- Dev/operator convenience (not part of any TICKETS.md spec — user-requested
+-- directly): any foot terminal titled "agent-watch" snaps to the right half
+-- of the screen, so background work (builds, long commands) can be tailed
+-- live in a visible window instead of only reported after the fact.
+hl.window_rule({
+    match  = { class = "^(foot)$", title = "^(agent-watch)$" },
+    float  = true,
+    size   = { "monitor_w*0.5", "monitor_h" },
+    move   = { "monitor_w*0.5", "0" },
+})
