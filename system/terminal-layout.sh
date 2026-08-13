@@ -2,11 +2,16 @@
 # terminal-layout.sh — T-008: spawns the 3-pane terminal layout on workspace 5.
 #
 # Per CLAUDE.md Workspace 5 (Terminal): left half is ALWAYS Claude Code
-# (not a plain shell — resolved 2026-08-13, was left optional in the
-# original ticket), right-top quarter, right-bottom quarter (both plain
-# user terminals). An idle blinking-eye animation on the right-top pane
-# was tried and then removed 2026-08-13 per user request — all 3 panes
-# are just plain terminals now, no idle/ambient behavior on any of them.
+# (not a plain shell — resolved 2026-08-13). Right-top quarter runs
+# Asciiquarium on a loop (decided 2026-08-13 — this is a real terminal
+# program auto-running in its own pane, NOT a revival of the QML
+# blinking-eye idea that was tried and removed earlier the same day; that
+# was UI-layer ambient decoration, this is just another terminal command).
+# Right-bottom quarter is a plain, blank user terminal.
+#
+# Asciiquarium needs the `asciiquarium` package (Arch `extra` repo, pulls
+# in perl-term-animation) — install with the user's own sudo, this script
+# never touches package management: `sudo pacman -S asciiquarium`
 #
 # Each pane still gets a distinct --title (nuc-ai-terminal /
 # nuc-user-terminal-1 / nuc-user-terminal-2) for clarity in `hyprctl
@@ -58,24 +63,52 @@ if [ "$count" -gt 0 ]; then
     sleep 0.3
 fi
 
-log "Switching to workspace $WS..."
 # NOTE: this Hyprland build's Lua config means `hyprctl dispatch` expects a
 # Lua dispatcher expression (hl.dsp.*), NOT the classic
 # `dispatch <name> <args>` string format — confirmed on-hardware, matches
 # the pattern already used in hyprland/config/binds.lua.
-hyprctl dispatch "hl.dsp.focus({workspace = $WS})" >/dev/null
+#
+# Deliberately NOT switching focus to workspace 5 before spawning (fixed
+# 2026-08-13) — this script takes ~1.5-2s (the sleeps below are load-
+# bearing, see the dwindle split-order comment above), and if the user had
+# already navigated elsewhere (e.g. to workspace 6) by the time an explicit
+# `hl.dsp.focus({workspace=5})` fired mid-script, it yanked their view back
+# to workspace 5 out from under them — this was the real cause of a whole
+# session's worth of "workspace 6 taskbar clicks do nothing" confusion,
+# traced via Quickshell's own activeWorkspace logging. `hl.dsp.exec_cmd`
+# supports the same `[workspace N silent]` placement modifier as classic
+# Hyprland's `exec-once` — confirmed on-hardware on a disposable test
+# window on an empty workspace — which places each terminal on workspace 5
+# without ever touching whichever workspace the user is actually looking
+# at. Quickshell's own NavigationController already dispatches a
+# window-focus for nuc-ai-terminal the moment Down is pressed on workspace
+# 5 (see handleSelectorKey), so no trailing focus call is needed here
+# either — that was the same class of disruptive dispatch, just at the end
+# instead of the start.
+spawn_silent() {
+    hyprctl dispatch "hl.dsp.exec_cmd('[workspace $WS silent] $1')" >/dev/null
+}
 
 log "Launching left pane (Claude Code, always)..."
-kitty --config "$KITTY_CONF" --title "nuc-ai-terminal" --hold -e claude >/dev/null 2>&1 &
+spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e claude"
 sleep 0.4
 
-log "Launching top-right pane (splits left/right via dwindle; normal user terminal)..."
-kitty --config "$KITTY_CONF" --title "nuc-user-terminal-1" >/dev/null 2>&1 &
+log "Launching top-right pane (splits left/right via dwindle; Asciiquarium, auto-running, restarts if it ever exits)..."
+spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $SCRIPT_DIR/asciiquarium-loop.sh"
 sleep 0.4
+
+# Focus nuc-user-terminal-1 so dwindle splits the right pane rather than
+# nuc-ai-terminal. With split_width_multiplier = 1.25 in hyprland/config/misc.lua,
+# the 1920x1858 right pane splits top/bottom rather than side-by-side.
+hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-user-terminal-1' })" >/dev/null 2>&1 || true
+sleep 0.1
 
 log "Launching bottom-right pane (splits the right pane top/bottom; normal user terminal)..."
-kitty --config "$KITTY_CONF" --title "nuc-user-terminal-2" >/dev/null 2>&1 &
+spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-2"
 sleep 0.4
+
+# Refocus leftmost pane (Claude Code)
+hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-ai-terminal' })" >/dev/null 2>&1 || true
 
 final_count=$(clients_on_ws5 | jq 'length')
 if [ "$final_count" -eq 3 ]; then
@@ -83,7 +116,4 @@ if [ "$final_count" -eq 3 ]; then
 else
     log "WARNING: expected 3 terminals on workspace $WS, found $final_count. Check 'hyprctl clients -j' manually."
 fi
-
-log "Focusing leftmost terminal (Claude Code, nuc-ai-terminal)..."
-hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-ai-terminal' })" >/dev/null 2>&1 || true
 

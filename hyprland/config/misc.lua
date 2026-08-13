@@ -15,6 +15,7 @@ hl.config({
     dwindle = {
         force_split = 2,
         preserve_split = true,
+        split_width_multiplier = 1.25,
     },
     cursor = {
         no_warps = true,

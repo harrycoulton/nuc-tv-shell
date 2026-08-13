@@ -233,6 +233,30 @@ Item {
         }
     }
 
+    // Fires a window-title focus dispatch after a short delay rather than in
+    // the same tick as releasing barWindow's exclusive keyboard grab
+    // (nav.state -> "app_running", see shell.qml's WlrLayershell.keyboardFocus
+    // binding). Same race as focusApp()/focusAppTimer above: dispatching in
+    // the same tick races the Wayland round-trip that hands real keyboard
+    // focus back from Quickshell's surface to a window, so the dispatch can
+    // silently no-op — and Hyprland then falls back to whatever window it
+    // last actually focused, which can be on a different workspace entirely
+    // (confirmed cause of "arrow-down on ws7 jumps back to ws5": ws7's
+    // terminal had never held real Hyprland focus before, so the fallback
+    // landed on ws5's nuc-ai-terminal instead). Used by both the ws5 and
+    // ws7 selector-Down handlers.
+    Timer {
+        id: focusWindowTitleTimer
+        interval: 180
+        repeat: false
+        property string pendingTitle: ""
+        onTriggered: {
+            if (pendingTitle.length === 0) return
+            Hyprland.dispatch("hl.dsp.focus({ window = 'title:" + pendingTitle + "' })")
+            pendingTitle = ""
+        }
+    }
+
     // Closes a specific ws6 window by PID rather than Hyprland's own
     // window.close({window=...}) dispatcher — checkpoint history (T-008)
     // found that dispatcher only reliably closes whatever's currently
@@ -368,14 +392,16 @@ Item {
                 state = "app_running"
                 logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
                 spawnWs5TerminalIfNeeded()
-                Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-ai-terminal' })")
+                focusWindowTitleTimer.pendingTitle = "nuc-ai-terminal"
+                focusWindowTitleTimer.restart()
             } else if (activeWorkspace === 7) {
                 // ws7 "dev" — TEMPORARY scratch workspace, see hyprland/config/workspaces.lua.
                 // Just one plain terminal (kept alive by autostart.lua), unlike ws5's
                 // 3-pane spawn — no layout script needed here.
                 state = "app_running"
                 logTransition("selector", "app_running", "(workspace 7, dev terminal)")
-                Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-dev-terminal' })")
+                focusWindowTitleTimer.pendingTitle = "nuc-dev-terminal"
+                focusWindowTitleTimer.restart()
             } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
                 searchQuery = ""
                 focusedTile = 0

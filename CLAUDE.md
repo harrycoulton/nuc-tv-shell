@@ -163,9 +163,9 @@ This workspace behaves differently from others:
   +---------------------------+---------------------------+
   ```
 - The left half is always Claude Code (not a general-purpose shell — decided 2026-08-13)
-- The upper-right quarter is a plain user terminal
-- The lower-right quarter is a user terminal
-- All three panes are plain kitty terminals — no ambient/idle animation on any pane (a blinking-eye idea was tried and removed 2026-08-13, don't reintroduce unless asked again)
+- The upper-right quarter auto-runs **Asciiquarium** (`system/asciiquarium-loop.sh`, restarts itself if it ever exits) — decided 2026-08-13. This is a real terminal program in its own pane, not a revival of the QML blinking-eye idea tried and removed the same day — that was UI-layer ambient decoration; this is just another terminal command
+- The lower-right quarter is a blank user terminal, ready to use
+- All three panes are plain kitty terminals — arrow-down from the selector bar focuses the leftmost (AI/Claude) pane automatically
 - These terminals are managed by Hyprland's tiling, launched on workspace entry
 - Arrow keys here would need a modifier or a mode-switch to move between terminal panes (since terminals consume arrow keys). Consider: the selector bar is still accessible, and a specific key (e.g., Super or Fn) switches between terminal panes.
 
@@ -384,7 +384,7 @@ exec-once = quickshell  # launches the TV shell
     DJWorkspace.qml            # Workspace 2: Mixxx, Soulseek, RekordBox-alt
     GamingWorkspace.qml        # Workspace 3: Steam, game tiles
     UtilWorkspace.qml          # Workspace 4: Volume, Audio Output, VPN
-    TerminalWorkspace.qml      # Workspace 5: tiled terminals (plain, no idle animation)
+    TerminalWorkspace.qml      # Workspace 5: tiled terminals (AI + Asciiquarium + blank)
     AppsWorkspace.qml          # Workspace 6: app list / PC mode
   shaders/
     glass_dissolve.frag        # GLSL: glass dissolve workspace transition
