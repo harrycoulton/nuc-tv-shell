@@ -122,6 +122,12 @@ Item {
         return addr.startsWith("0x") ? addr : "0x" + addr
     }
 
+    // A window counts as "minimized" purely from live Hyprland state (its
+    // own floating flag) rather than a separate tracked list — see
+    // minimizeApp()/restoring in focusAppTimer below, which are the only
+    // things that ever float a ws6 window. Ground-truth-driven the same way
+    // spawnWs5TerminalIfNeeded() is: nothing to get out of sync on a
+    // quickshell restart, a crash, or a window someone floated by hand.
     function refreshOpenApps() {
         const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
         const list = []
@@ -142,9 +148,21 @@ Item {
                 // malformed address left nothing holding the keyboard at all.
                 address: normalizeAddress(t.address),
                 title: t.title || "",
-                appClass: ipc.class || ""
+                appClass: ipc.class || "",
+                pid: ipc.pid || 0,
+                minimized: !!ipc.floating,
+                tileX: (ipc.at && ipc.at.length > 0) ? ipc.at[0] : 999999
             })
         }
+        // Taskbar order follows actual on-screen tile order (left to right),
+        // minimized windows last — not raw Hyprland IPC list order, which
+        // doesn't necessarily match the tile layout. This is what keeps the
+        // taskbar pill order and the physical left/right tile order in sync
+        // regardless of what order windows were opened/restored in.
+        list.sort((a, b) => {
+            if (a.minimized !== b.minimized) return a.minimized ? 1 : -1
+            return a.tileX - b.tileX
+        })
         openApps = list
 
         if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
@@ -186,6 +204,10 @@ Item {
     // force fullscreen (reverted per user request 2026-08-13). ws6 apps now
     // stay in normal dwindle tiling; the taskbar (PCTaskbar.qml) is how you
     // switch between them, matching CLAUDE.md's "desktop mode" description.
+    //
+    // If the target was minimized (parked off-screen, floating — see
+    // minimizeApp()), focusing it also un-floats it, which is what actually
+    // rejoins it to the dwindle tile ("restore"/"maximize").
     Timer {
         id: focusAppTimer
         interval: 180
@@ -193,7 +215,79 @@ Item {
         property string pendingAddress: ""
         onTriggered: {
             if (pendingAddress.length === 0) return
+            const wasMinimized = openApps.some(a => a.address === pendingAddress && a.minimized)
             Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
+            if (wasMinimized) {
+                Hyprland.dispatch("hl.dsp.window.float()")
+            }
+            pendingAddress = ""
+        }
+    }
+
+    // Closes a specific ws6 window by PID rather than Hyprland's own
+    // window.close({window=...}) dispatcher — checkpoint history (T-008)
+    // found that dispatcher only reliably closes whatever's currently
+    // focused and silently ignores an explicit target otherwise. Killing by
+    // PID (SIGTERM, which well-behaved GUI apps treat as a graceful close
+    // request, same as terminal-layout.sh already relies on) works
+    // regardless of focus.
+    function closeApp(address) {
+        if (!address) return
+        const app = openApps.find(a => a.address === address)
+        if (!app || !app.pid) return
+        closeAppProcess.command = ["kill", String(app.pid)]
+        closeAppProcess.running = true
+    }
+
+    Process {
+        id: closeAppProcess
+        onExited: Qt.callLater(refreshOpenApps)
+    }
+
+    // Taskbar-click entry point (Windows-taskbar-style toggle): clicking the
+    // currently-focused app's pill minimizes it; clicking any other pill
+    // (minimized or just unfocused-but-tiled) focuses/restores it.
+    function toggleApp(address) {
+        if (!address) return
+        if (focusedAppAddress === address) {
+            minimizeApp(address)
+        } else {
+            focusApp(address)
+        }
+    }
+
+    // "Minimize": float the window (pulls it out of the dwindle tile, so the
+    // remaining tiled windows reflow to use the freed space), then shrink it
+    // to a barely-visible size. Restoring (see focusAppTimer above) un-floats
+    // it, which reinserts it into the tile — Hyprland recalculates a real
+    // tiled size at that point, so the tiny floating size never matters.
+    //
+    // Deliberately NOT "move it off-screen": hl.dsp.window.move only takes
+    // { direction = "left"|... } (a tiling-relative swap), there's no
+    // absolute x/y in this Hyprland build's Lua dispatcher API — confirmed
+    // by probing on a disposable throwaway window on an empty workspace, not
+    // on anything real, after the last live-testing mistake. Shrinking via
+    // resize (which DOES take an absolute { x, y } size) gets a very similar
+    // visual result without needing a dispatcher that doesn't exist here.
+    readonly property int minimizeSizePx: 4
+
+    function minimizeApp(address) {
+        if (!address) return
+        if (focusedAppAddress === address) focusedAppAddress = ""
+        minimizeTimer.pendingAddress = address
+        minimizeTimer.restart()
+    }
+
+    Timer {
+        id: minimizeTimer
+        interval: 120
+        repeat: false
+        property string pendingAddress: ""
+        onTriggered: {
+            if (pendingAddress.length === 0) return
+            Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
+            Hyprland.dispatch("hl.dsp.window.float()")
+            Hyprland.dispatch("hl.dsp.window.resize({ x = " + minimizeSizePx + ", y = " + minimizeSizePx + ", relative = false, window = 'address:" + pendingAddress + "' })")
             pendingAddress = ""
         }
     }

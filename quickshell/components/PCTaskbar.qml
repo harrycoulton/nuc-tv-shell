@@ -36,33 +36,73 @@ Rectangle {
                 readonly property bool isFocused: root.nav
                     && root.nav.state === "app_running"
                     && root.nav.focusedAppAddress === modelData.address
+                readonly property bool isMinimized: !!modelData.minimized
 
-                width: Math.min(320, label.implicitWidth + 56)
+                width: Math.min(320, label.implicitWidth + closeButton.width + 64)
                 height: 60
                 radius: 30
                 color: isFocused ? "#2A2A20" : "#1A1A17"
                 border.width: isFocused ? 2.5 : 1.5
                 border.color: isFocused ? "#BDB76B" : "#383832"
+                opacity: isMinimized ? 0.55 : 1.0
 
                 Behavior on color { ColorAnimation { duration: 140 } }
                 Behavior on border.color { ColorAnimation { duration: 140 } }
+                Behavior on opacity { NumberAnimation { duration: 140 } }
 
-                Text {
-                    id: label
+                Row {
                     anchors.centerIn: parent
-                    width: pill.width - 56
-                    text: (modelData.title && modelData.title.length > 0) ? modelData.title : modelData.appClass
-                    color: isFocused ? "#FFFFFF" : "#D8D8CC"
-                    font.pixelSize: 18
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
+                    spacing: 10
+
+                    // Close (X) — to the left of the title, per spec.
+                    Rectangle {
+                        id: closeButton
+                        width: 26
+                        height: 26
+                        radius: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: closeArea.containsMouse ? "#4A2323" : "transparent"
+
+                        Behavior on color { ColorAnimation { duration: 100 } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✕"
+                            color: closeArea.containsMouse ? "#F5A0A0" : "#8E8E82"
+                            font.pixelSize: 14
+                        }
+
+                        MouseArea {
+                            id: closeArea
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: (mouse) => {
+                                mouse.accepted = true
+                                root.nav.closeApp(modelData.address)
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: label
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(320 - closeButton.width - 64, implicitWidth)
+                        text: (modelData.title && modelData.title.length > 0) ? modelData.title : modelData.appClass
+                        color: isFocused ? "#FFFFFF" : "#D8D8CC"
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
                 }
 
                 MouseArea {
                     anchors.fill: parent
+                    // Let the close button's own MouseArea (on top, in the
+                    // Row above) claim clicks in its area first.
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.nav.focusApp(modelData.address)
+                    onClicked: root.nav.toggleApp(modelData.address)
                 }
             }
         }
