@@ -7,12 +7,11 @@
 // - T-010 only defines Escape->GRID from APP_RUNNING. Workspaces 5/6 have no
 //   grid (skip it entirely per spec), so Escape there returns to SELECTOR
 //   instead — the sensible extension, not covered explicitly by the ticket.
-// - User explicitly asked (2026-08-13) for workspace 5 to auto-launch a
-//   plain `foot` terminal on entry, as a *minimum* stand-in for T-008/T-018's
-//   full 3-pane AI+user terminal layout, which isn't built yet. This spawns
-//   one plain terminal, once per session, when workspace 5 is entered via
-//   Down from SELECTOR. Not the real terminal-workspace behaviour — replace
-//   when T-008/T-018 land.
+// - User asked (2026-08-13) for workspace 5 to be functional at minimum;
+//   this now runs the real T-008 script (system/terminal-layout.sh, kitty
+//   3-pane layout) once per session on entry via Down from SELECTOR — not
+//   a placeholder anymore, but still missing T-018's blinking-eye idle
+//   state and Quickshell-side pane focus switching.
 // - Real app launching (grid Enter -> launch + track process) is T-013,
 //   which depends on T-007 (real window classes) not done yet. Enter in
 //   GRID state logs the command it *would* launch rather than launching it,

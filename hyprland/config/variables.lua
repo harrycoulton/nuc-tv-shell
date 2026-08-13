@@ -1,7 +1,11 @@
 -- nuc-tv-shell variables — T-006
 -- Modelled on CachyOS's default ~/.config/hypr/config/variables.lua pattern.
 
-TERMINAL = "foot" -- per CLAUDE.md / packages.txt (not kitty — kitty isn't in our package list)
+TERMINAL = "kitty --config /home/camelandpigeon/nuc-tv-shell/system/kitty-tv.conf"
+-- Switched from foot to kitty 2026-08-13 (user request: "sexier", properly
+-- sized for TV/couch viewing). CLAUDE.md permits either ("foot or kitty");
+-- kitty was already the machine's pre-existing default terminal and is far
+-- easier to theme. See system/kitty-tv.conf for the actual sizing/palette.
 
 -- Monitors (single TV output; multi-monitor vars kept for pattern parity, unused for now)
 MONITOR1 = ""

@@ -25,6 +25,8 @@ set -euo pipefail
 log() { echo "[terminal-layout.sh] $*"; }
 
 WS=5
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KITTY_CONF="$SCRIPT_DIR/kitty-tv.conf"
 
 clients_on_ws5() {
     hyprctl clients -j | jq -r --argjson ws "$WS" '[.[] | select(.workspace.id == $ws)]'
@@ -39,8 +41,13 @@ fi
 
 if [ "$count" -gt 0 ]; then
     log "$count terminal(s) already on workspace $WS (expected 0 or 3) — closing and rebuilding cleanly."
-    for addr in $(clients_on_ws5 | jq -r '.[].address'); do
-        hyprctl dispatch "hl.dsp.window.close({address = \"$addr\"})" >/dev/null
+    # NOTE: hl.dsp.window.close({address=...}) looked plausible but is a
+    # dead end — confirmed on-hardware it silently only closes the
+    # currently-FOCUSED window and ignores the address entirely when the
+    # target isn't focused (returns "ok", does nothing). Killing by PID
+    # (already available from hyprctl clients -j) is what actually works.
+    for pid in $(clients_on_ws5 | jq -r '.[].pid'); do
+        kill "$pid" 2>/dev/null || true
     done
     sleep 0.3
 fi
@@ -53,15 +60,15 @@ log "Switching to workspace $WS..."
 hyprctl dispatch "hl.dsp.focus({workspace = $WS})" >/dev/null
 
 log "Launching left pane (AI terminal)..."
-foot >/dev/null 2>&1 &
+kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
 sleep 0.4
 
 log "Launching right pane (splits left/right via dwindle)..."
-foot >/dev/null 2>&1 &
+kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
 sleep 0.4
 
 log "Launching bottom-right pane (splits the right pane top/bottom)..."
-foot >/dev/null 2>&1 &
+kitty --config "$KITTY_CONF" >/dev/null 2>&1 &
 sleep 0.4
 
 final_count=$(clients_on_ws5 | jq 'length')
