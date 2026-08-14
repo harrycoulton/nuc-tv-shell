@@ -33,8 +33,26 @@ Item {
     readonly property var modes: ["Drape", "Moiré", "Photocopy", "Hexfield", "Warp", "Vortex", "Weave"]
     readonly property var inks: ["Mono", "Duotone", "Sand", "Riso CMY", "Heatmap"]
 
-    readonly property int modeIndex: Math.max(0, modes.indexOf(variant))
-    readonly property int inkIndex: Math.max(0, inks.indexOf(ink))
+    readonly property int modeIndex: {
+        const v = (variant || "").toLowerCase()
+        if (v.startsWith("drape")) return 0
+        if (v.startsWith("moir") || v.startsWith("moire")) return 1
+        if (v.startsWith("photo")) return 2
+        if (v.startsWith("hex")) return 3
+        if (v.startsWith("warp")) return 4
+        if (v.startsWith("vort")) return 5
+        if (v.startsWith("weav")) return 6
+        return 1
+    }
+    readonly property int inkIndex: {
+        const v = (ink || "").toLowerCase()
+        if (v.startsWith("mono")) return 0
+        if (v.startsWith("duo")) return 1
+        if (v.startsWith("sand")) return 2
+        if (v.startsWith("riso") || v.startsWith("cmy")) return 3
+        if (v.startsWith("heat")) return 4
+        return 1
+    }
 
     property real uTime: 0.0
 

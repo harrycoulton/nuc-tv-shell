@@ -90,6 +90,63 @@ Item {
 
     function act(action, value) {
         busy = action
+        if (section === "wallpaper" && nav) {
+            const VARIANTS = ["Drape", "Moiré", "Photocopy", "Hexfield", "Warp", "Vortex", "Weave"]
+            const INKS = ["Mono", "Duotone", "Sand", "Riso CMY", "Heatmap"]
+            const PITCHES = [0.5, 1.0, 1.5, 2.0, 2.5]
+            const SPEEDS = [0.25, 0.5, 1.0, 1.5, 2.0]
+            const GRAINS = [0.0, 0.25, 0.5, 0.75, 1.0]
+            const BRIGHTNESSES = [0.5, 0.7, 0.9, 1.1, 1.3]
+
+            if (action === "toggle-type") {
+                const nextType = nav.bgType === "animated" ? "image" : "animated"
+                nav.setBackground({ type: nextType })
+            } else if (action === "cycle-variant") {
+                const idx = Math.max(0, VARIANTS.indexOf(nav.bgVariant))
+                const next = VARIANTS[(idx + 1) % VARIANTS.length]
+                nav.setBackground({ variant: next })
+            } else if (action === "cycle-ink") {
+                const idx = Math.max(0, INKS.indexOf(nav.bgInk))
+                const next = INKS[(idx + 1) % INKS.length]
+                nav.setBackground({ ink: next })
+            } else if (action === "cycle-pitch") {
+                const cur = nav.bgPitch
+                let idx = 0, minD = 999
+                for (let i = 0; i < PITCHES.length; i++) {
+                    const d = Math.abs(PITCHES[i] - cur)
+                    if (d < minD) { minD = d; idx = i }
+                }
+                const next = PITCHES[(idx + 1) % PITCHES.length]
+                nav.setBackground({ pitch: next })
+            } else if (action === "cycle-speed") {
+                const cur = nav.bgSpeed
+                let idx = 0, minD = 999
+                for (let i = 0; i < SPEEDS.length; i++) {
+                    const d = Math.abs(SPEEDS[i] - cur)
+                    if (d < minD) { minD = d; idx = i }
+                }
+                const next = SPEEDS[(idx + 1) % SPEEDS.length]
+                nav.setBackground({ speed: next })
+            } else if (action === "cycle-grain") {
+                const cur = nav.bgGrain
+                let idx = 0, minD = 999
+                for (let i = 0; i < GRAINS.length; i++) {
+                    const d = Math.abs(GRAINS[i] - cur)
+                    if (d < minD) { minD = d; idx = i }
+                }
+                const next = GRAINS[(idx + 1) % GRAINS.length]
+                nav.setBackground({ grain: next })
+            } else if (action === "cycle-brightness") {
+                const cur = nav.bgBrightness
+                let idx = 0, minD = 999
+                for (let i = 0; i < BRIGHTNESSES.length; i++) {
+                    const d = Math.abs(BRIGHTNESSES[i] - cur)
+                    if (d < minD) { minD = d; idx = i }
+                }
+                const next = BRIGHTNESSES[(idx + 1) % BRIGHTNESSES.length]
+                nav.setBackground({ brightness: next })
+            }
+        }
         getProc.command = value !== undefined
             ? [backend, "do", section, action, String(value)]
             : [backend, "do", section, action]
@@ -110,32 +167,36 @@ Item {
     }
 
     // ---- Rows for the current section ----
-    function getRows() {
+    readonly property var rows: {
         const d = sectionData || {}
-        switch (section) {
+        const s = section
+        const v = volumePct
+        const m = muted
+        const b = busy
+        const n = nav
+        switch (s) {
         case "volume":
             return [
-                { label: "Volume", value: (muted ? "muted" : volumePct + "%"), action: "slider" },
-                { label: muted ? "Unmute" : "Mute", value: "", action: "mute" }
+                { label: "Volume", value: (m ? "muted" : v + "%"), action: "slider" },
+                { label: m ? "Unmute" : "Mute", value: "", action: "mute" }
             ]
         case "audio":
             return (d.sinks || []).map(s => ({
                 label: s.label, value: s.active ? "active" : "", action: "set", arg: s.name
             }))
         case "wallpaper": {
-            const bg = d || {}
-            const isAnim = (bg.type || "animated") === "animated"
+            const isAnim = n ? (n.bgType === "animated") : ((d.type || "animated") === "animated")
             const out = [
                 { label: "Background mode", value: isAnim ? "Animated Y2K" : "Static photo", action: "toggle-type", toggle: true }
             ]
             if (isAnim) {
                 out.push(
-                    { label: "Plate / Pattern", value: bg.variant || "Moiré", action: "cycle-variant" },
-                    { label: "Ink palette", value: bg.ink || "Duotone", action: "cycle-ink" },
-                    { label: "Pitch (density)", value: (bg.pitch !== undefined ? Number(bg.pitch).toFixed(1) : "2.0"), action: "cycle-pitch" },
-                    { label: "Animation speed", value: (bg.speed !== undefined ? Number(bg.speed).toFixed(2) + "x" : "1.00x"), action: "cycle-speed" },
-                    { label: "Grain texture", value: (bg.grain !== undefined ? Number(bg.grain).toFixed(2) : "0.50"), action: "cycle-grain" },
-                    { label: "Brightness", value: (bg.brightness !== undefined ? Math.round(Number(bg.brightness) * 100) + "%" : "90%"), action: "cycle-brightness" }
+                    { label: "Plate / Pattern", value: n ? n.bgVariant : (d.variant || "Moiré"), action: "cycle-variant" },
+                    { label: "Ink palette", value: n ? n.bgInk : (d.ink || "Duotone"), action: "cycle-ink" },
+                    { label: "Pitch (density)", value: n ? Number(n.bgPitch).toFixed(1) : (d.pitch !== undefined ? Number(d.pitch).toFixed(1) : "2.0"), action: "cycle-pitch" },
+                    { label: "Animation speed", value: n ? Number(n.bgSpeed).toFixed(2) + "x" : (d.speed !== undefined ? Number(d.speed).toFixed(2) + "x" : "1.00x"), action: "cycle-speed" },
+                    { label: "Grain texture", value: n ? Number(n.bgGrain).toFixed(2) : (d.grain !== undefined ? Number(d.grain).toFixed(2) : "0.50"), action: "cycle-grain" },
+                    { label: "Brightness", value: n ? Math.round(Number(n.bgBrightness) * 100) + "%" : (d.brightness !== undefined ? Math.round(Number(d.brightness) * 100) + "%" : "90%"), action: "cycle-brightness" }
                 )
             } else {
                 out.push({ label: "Image file", value: "dunes.jpg", action: "" })
@@ -157,14 +218,14 @@ Item {
         case "bluetooth": {
             const out = [
                 { label: "Bluetooth", value: d.powered ? "on" : "off", action: "toggle", toggle: true },
-                { label: "Scan for devices", value: busy === "scan" ? "scanning…" : "", action: "scan" }
+                { label: "Scan for devices", value: b === "scan" ? "scanning…" : "", action: "scan" }
             ]
-            for (const b of (d.devices || [])) {
+            for (const item of (d.devices || [])) {
                 out.push({
-                    label: b.name,
-                    value: b.connected ? "connected" : "",
-                    action: b.connected ? "disconnect" : "connect",
-                    arg: b.mac
+                    label: item.name,
+                    value: item.connected ? "connected" : "",
+                    action: item.connected ? "disconnect" : "connect",
+                    arg: item.mac
                 })
             }
             if ((d.devices || []).length === 0) out.push({ label: "No paired devices", value: "", action: "" })
@@ -204,7 +265,6 @@ Item {
         }
         return []
     }
-    readonly property var rows: getRows()
 
     property string armed: ""
 
@@ -254,8 +314,9 @@ Item {
         }
         else if (key === Qt.Key_Right) {
             if (section === "volume" && rowIndex === 0) setVolume(volumePct + 5)
+            else activateRow()
         }
-        else if (key === Qt.Key_Return || key === Qt.Key_Enter) activateRow()
+        else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activateRow()
         else if (key === Qt.Key_Escape) column = 0
     }
 

@@ -22,11 +22,33 @@ Item {
         onFileChanged: nav.reloadConfig()
     }
 
+    // Discrete reactive wallpaper background properties for instant GPU shader updates
+    property string bgType: (config && config.background && config.background.type) ? config.background.type : "animated"
+    property string bgVariant: (config && config.background && config.background.variant) ? config.background.variant : "Moiré"
+    property string bgInk: (config && config.background && config.background.ink) ? config.background.ink : "Duotone"
+    property real bgPitch: (config && config.background && config.background.pitch !== undefined) ? config.background.pitch : 2.0
+    property real bgSpeed: (config && config.background && config.background.speed !== undefined) ? config.background.speed : 1.0
+    property real bgGrain: (config && config.background && config.background.grain !== undefined) ? config.background.grain : 0.5
+    property real bgBrightness: (config && config.background && config.background.brightness !== undefined) ? config.background.brightness : 0.9
+    property real bgWarp: (config && config.background && config.background.warp !== undefined) ? config.background.warp : 0.16
+
     function reloadConfig() {
         try {
             const raw = configFile.text()
             if (raw && raw.trim().length > 0) {
-                nav.config = JSON.parse(raw)
+                const parsed = JSON.parse(raw)
+                nav.config = parsed
+                if (parsed.background) {
+                    const bg = parsed.background
+                    if (bg.type !== undefined) bgType = bg.type
+                    if (bg.variant !== undefined) bgVariant = bg.variant
+                    if (bg.ink !== undefined) bgInk = bg.ink
+                    if (bg.pitch !== undefined) bgPitch = Number(bg.pitch)
+                    if (bg.speed !== undefined) bgSpeed = Number(bg.speed)
+                    if (bg.grain !== undefined) bgGrain = Number(bg.grain)
+                    if (bg.brightness !== undefined) bgBrightness = Number(bg.brightness)
+                    if (bg.warp !== undefined) bgWarp = Number(bg.warp)
+                }
             }
         } catch (e) {
             console.warn("Failed to parse config.json:", e)
@@ -35,6 +57,15 @@ Item {
 
     function setBackground(opts) {
         if (!opts) return
+        if (opts.type !== undefined) bgType = opts.type
+        if (opts.variant !== undefined) bgVariant = opts.variant
+        if (opts.ink !== undefined) bgInk = opts.ink
+        if (opts.pitch !== undefined) bgPitch = Number(opts.pitch)
+        if (opts.speed !== undefined) bgSpeed = Number(opts.speed)
+        if (opts.grain !== undefined) bgGrain = Number(opts.grain)
+        if (opts.brightness !== undefined) bgBrightness = Number(opts.brightness)
+        if (opts.warp !== undefined) bgWarp = Number(opts.warp)
+
         let cur = Object.assign({}, (nav.config && nav.config.background) ? nav.config.background : {})
         for (let k in opts) {
             if (opts[k] !== undefined && k !== "variants" && k !== "inks") {

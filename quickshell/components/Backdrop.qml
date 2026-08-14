@@ -18,16 +18,15 @@ Item {
     property var nav: null
 
     // Background type: "animated" (default) or "image"
-    readonly property var bgConfig: (nav && nav.config && nav.config.background) ? nav.config.background : ({})
-    readonly property string bgType: bgConfig.type || "animated"
+    readonly property string bgType: nav ? nav.bgType : "animated"
 
-    readonly property string variant: bgConfig.variant || "Moiré"
-    readonly property string ink: bgConfig.ink || "Duotone"
-    readonly property real pitch: bgConfig.pitch !== undefined ? bgConfig.pitch : 2.0
-    readonly property real speed: bgConfig.speed !== undefined ? bgConfig.speed : 1.0
-    readonly property real grain: bgConfig.grain !== undefined ? bgConfig.grain : 0.5
-    readonly property real brightness: bgConfig.brightness !== undefined ? bgConfig.brightness : 0.9
-    readonly property real warp: bgConfig.warp !== undefined ? bgConfig.warp : 0.16
+    readonly property string variant: nav ? nav.bgVariant : "Moiré"
+    readonly property string ink: nav ? nav.bgInk : "Duotone"
+    readonly property real pitch: nav ? nav.bgPitch : 2.0
+    readonly property real speed: nav ? nav.bgSpeed : 1.0
+    readonly property real grain: nav ? nav.bgGrain : 0.5
+    readonly property real brightness: nav ? nav.bgBrightness : 0.9
+    readonly property real warp: nav ? nav.bgWarp : 0.16
 
     // Absolute path or file:// URL for static wallpaper mode
     property string source: (nav && nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
