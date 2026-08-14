@@ -72,58 +72,17 @@ Item {
     // hides the desktop and any background app), so a hyprpaper/swww wallpaper
     // would never be visible behind it.
     //
-    // The skin gives it a specific job now. It is the "dune horizon plate" the
-    // handoff doc leaves as a placeholder and asks for a render to be dropped
-    // into — so it fills the lower 62% rather than the whole surface.
+    // Drawn full bleed. The handoff doc's "dune horizon plate" treatment (image
+    // confined to the lower 62% under a black upper third) was built and removed
+    // — see Backdrop.qml.
     readonly property string wallpaperSource: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
 
     // ---- Backdrop ----
-    //
-    // One photograph, full bleed, and a flat scrim over it. That is all.
-    //
-    // This used to be a composed scene: a near-black plate over the top 38% of
-    // the screen, the wallpaper confined to the lower 62% with a horizon line
-    // across the join, a green radial bloom breathing above that line, and a
-    // drifting haze band over the upper third. Ported faithfully from the
-    // mockup, and on the actual TV it read as a black half with a green smear
-    // through the middle rather than as a horizon — the user's words were "it
-    // looks kind of weird". Removed on request (2026-08-14): use the picture we
-    // already have and stop overlaying things on it.
-    //
-    // The animations went with it, which is also why the launcher no longer
-    // costs ~30% of a core while it is on screen: the bloom and haze were
-    // repainting the full surface every frame.
-    //
-    // If the layered look is ever wanted back, it is in git — the commit that
-    // removed it is the one to revert, not a rewrite.
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.bg
-    }
-
-    Image {
-        id: wallpaper
+    // Shared with the bar's strip on the terminal workspaces — see Backdrop.qml
+    // for what it draws and why it is as plain as it is.
+    Backdrop {
         anchors.fill: parent
         source: contentGrid.wallpaperSource
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        cache: true
-        // Only paint once decoded, so a slow or missing file shows the flat
-        // background rather than a white flash.
-        visible: status === Image.Ready
-        // Decode at the real drawn size — a 4K photo scaled down by Qt without
-        // this hint costs a lot of memory on a 16GB box.
-        sourceSize.width: contentGrid.width
-        sourceSize.height: contentGrid.height
-    }
-
-    // Flat, even scrim. Deliberately NOT a gradient: a gradient is what made the
-    // old backdrop look like two stitched-together halves. This only exists so
-    // bone-coloured tiles and labels stay legible over an arbitrary photograph,
-    // so it is as light as it can be and still do that.
-    Rectangle {
-        anchors.fill: parent
-        color: Qt.rgba(0.016, 0.020, 0.016, 0.55)
     }
 
     // Halftone over the whole frame.

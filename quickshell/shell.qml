@@ -276,6 +276,35 @@ Scope {
                 : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
+        // ---- Wallpaper strip, terminal workspaces only ----
+        //
+        // On ws5/ws7 the panes fill everything below the reserved zone, so the
+        // grid surface draws nothing (it would cover them) and the band above
+        // them was left showing bare compositor background — a flat near-black
+        // rectangle where every other page has the dune photo. This fills it.
+        //
+        // It is exactly as tall as the reserved zone, never taller: the rest of
+        // this surface hangs over the terminals, and painting there would cover
+        // the very panes the backdrop was just taught to leave alone.
+        //
+        // `composeHeight` is the SCREEN height, not the strip's. The strip has
+        // to be the top slice of the same composition the grid workspaces draw —
+        // the sky — rather than the whole photo squashed into 179px.
+        //
+        // This does not contradict "the bar surface is NEVER opaque". What that
+        // rule was about is a flat near-black band drawn the full width while a
+        // different backdrop showed below it, so the join read as a hard seam.
+        // Here there is nothing below it but windows, and the strip's job is to
+        // remove a seam rather than create one.
+        Backdrop {
+            width: parent.width
+            height: barWindow.WlrLayershell.exclusiveZone
+            composeWidth: barWindow.screen ? barWindow.screen.width : 3840
+            composeHeight: barWindow.screen ? barWindow.screen.height : 2160
+            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            visible: nav.isTerminalWorkspace && !barWindow.steppedAside
+        }
+
         SelectorBar {
             anchors.fill: parent
             nav: nav
