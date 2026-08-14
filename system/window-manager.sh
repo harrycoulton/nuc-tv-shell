@@ -146,13 +146,18 @@ except Exception:
     close)
         if [ -n "$TARGET" ]; then
             ADDR="$(normalize_addr "$TARGET")"
-            # 1. Try Hyprland close dispatcher
-            hyprctl dispatch "hl.dsp.window.close({ address = '$ADDR' })" >/dev/null 2>&1 || true
-            # 2. Try closing by PID if provided
+            # DO NOT call hl.dsp.window.close({address = ...}) here. It ignores
+            # the address and closes the FOCUSED window — clicking ✕ on a pill
+            # for a window that isn't focused would close whatever *is*. Closing
+            # by PID targets the exact instance, which is the whole point of a
+            # per-pill close button.
+            #
+            # SIGTERM, never SIGKILL: Kodi saves state on it and Chromium exits
+            # cleanly instead of offering crash recovery next launch.
             if [ -n "$EXTRA" ] && [ "$EXTRA" -gt 0 ] 2>/dev/null; then
                 kill -15 "$EXTRA" 2>/dev/null || true
             fi
-            # 3. Query PID from clients if not provided
+            # Look the PID up ourselves if the caller didn't pass one.
             python3 -c "
 import json, subprocess, os, signal, sys
 target_addr = sys.argv[1].lower()

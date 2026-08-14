@@ -10,6 +10,7 @@
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "components"
@@ -19,6 +20,70 @@ Scope {
 
     NavigationController {
         id: nav
+    }
+
+    // ---- Dev IPC ----
+    //
+    // Drives the shell from a terminal exactly as the Rii remote would:
+    //
+    //   quickshell -p ~/nuc-tv-shell/quickshell ipc call nav key Down
+    //   quickshell -p ~/nuc-tv-shell/quickshell ipc call nav dump
+    //
+    // This exists because neither `wtype` nor `ydotool` is installed on this
+    // box, so an arrow-key-driven UI otherwise cannot be tested at all without
+    // a human at the TV pressing keys — which has repeatedly meant shipping
+    // navigation changes unverified. Read-only apart from the keys it injects,
+    // and it goes through the same handleKey() path as real input, so it cannot
+    // drift from what the remote does.
+    IpcHandler {
+        target: "nav"
+
+        function key(name: string): string {
+            const map = {
+                "up": Qt.Key_Up, "down": Qt.Key_Down,
+                "left": Qt.Key_Left, "right": Qt.Key_Right,
+                "enter": Qt.Key_Return, "return": Qt.Key_Return,
+                "escape": Qt.Key_Escape, "esc": Qt.Key_Escape,
+                "home": Qt.Key_Home, "backspace": Qt.Key_Backspace
+            }
+            const k = map[String(name).toLowerCase()]
+            if (k === undefined) return "unknown key: " + name
+            nav.handleKey(k)
+            return "ok: " + name + " -> state=" + nav.state + " ws=" + nav.activeWorkspace
+        }
+
+        function dump(): string {
+            return JSON.stringify({
+                state: nav.state,
+                workspace: nav.activeWorkspace,
+                tile: nav.focusedTile,
+                openApps: nav.openApps.map(a => a.title),
+                minimized: nav.minimizedApps.map(a => a.title)
+            })
+        }
+
+        function home(): string {
+            nav.returnToBar()
+            return "ok: state=" + nav.state
+        }
+
+        // The dock's buttons, callable without a mouse. These go through the
+        // exact same NavigationController functions the pills click, so a pass
+        // here means the button works — not just the script underneath it.
+        function minimize(address: string): string {
+            nav.minimizeApp(address)
+            return "ok: minimize " + address
+        }
+
+        function restore(address: string): string {
+            nav.restoreApp(address)
+            return "ok: restore " + address
+        }
+
+        function close(address: string): string {
+            nav.closeApp(address)
+            return "ok: close " + address
+        }
     }
 
     // Seed the skin's scale from the real output.
@@ -356,7 +421,11 @@ Scope {
             left: true
             right: true
         }
-        implicitHeight: 96
+        // Derived from the dock, never a fixed number. This surface clips its
+        // contents, so a hardcoded height silently guillotines the top of the
+        // dock the moment the dock is scaled up — which is exactly what a 96px
+        // constant did when the pills grew for TV distance.
+        implicitHeight: taskbar.implicitHeight
 
         color: "transparent"
 
@@ -366,6 +435,7 @@ Scope {
         WlrLayershell.exclusiveZone: 0
 
         PCTaskbar {
+            id: taskbar
             anchors.fill: parent
             nav: nav
         }

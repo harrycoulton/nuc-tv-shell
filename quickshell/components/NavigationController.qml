@@ -156,6 +156,19 @@ Item {
                 // "openwindow>>ADDRESS,WORKSPACENAME,CLASS,TITLE"
                 Qt.callLater(refreshOpenApps)
 
+                // Rofi is an overlay surface that keeps keyboard focus while it
+                // is up, so the instant a real app window appears on the PC
+                // workspace the launcher has done its job and must go — leaving
+                // it mapped puts the app list on top of the app you just asked
+                // for. (Rofi itself is a layer surface and does not raise this
+                // event; the class guard is belt and braces.)
+                {
+                    const p = (event.data || "").split(",")
+                    if ((p[1] || "") === "6" && (p[2] || "").toLowerCase() !== "rofi") {
+                        closeRofi()
+                    }
+                }
+
                 // A window appearing on the workspace the user is looking at
                 // means there is now something to show, so hand the screen over
                 // to it. Without this, anything launched outside the shell (a
@@ -244,6 +257,7 @@ Item {
                     openApps = list
                     activeWorkspaceWindowCount = list.length
                     console.log("refreshOpenApps(wmList): ws" + activeWorkspace + " window count =", list.length)
+                    demoteIfWorkspaceEmptied()
                 } catch(e) {}
             }
         }
@@ -254,6 +268,29 @@ Item {
         wmListProcess.running = false
         wmListProcess.running = true
         refreshMinimizedApps()
+    }
+
+    // Closing the last window on the PC workspace used to leave the shell in
+    // "app_running" over an empty desktop: arrow keys were routed to an app that
+    // no longer existed, so Down did nothing and the only way out was Home. The
+    // state machine could promote into app_running but never demote on its own.
+    //
+    // Rofi is deliberately excluded. It is a layer surface, so it never appears
+    // in openApps — demoting while it is up would take the keyboard grab back
+    // from the launcher the user is typing into.
+    function demoteIfWorkspaceEmptied() {
+        if (activeWorkspace !== 6) return
+        if (state !== "app_running") return
+        if (openApps.length > 0) return
+        if (pendingAppLaunch || appLauncherProcess.running) return
+        // openApps is a snapshot that can be a beat behind — this fired once on
+        // a list fetched just BEFORE a newly launched app appeared, demoting the
+        // shell back to the bar over an app that had in fact just opened. Check
+        // the live compositor state before acting on the stale one.
+        if (liveWindowCountOnActiveWorkspace() > 0) return
+        state = "selector"
+        requestBarFocus()
+        logTransition("app_running", "selector", "(workspace 6 is empty again)")
     }
 
     // ---- Minimized windows ----
@@ -283,6 +320,23 @@ Item {
 
     function countWindowsOnActiveWorkspace() {
         return openApps.length
+    }
+
+    // Live count straight from Quickshell's Hyprland IPC model, with no shell-out
+    // and no waiting. `openApps` is refreshed by a Process, so for a few hundred
+    // milliseconds after a workspace switch it still describes the workspace we
+    // just left — long enough for a Down press to be decided on stale data.
+    // Anything that must branch on "is something running here?" the instant a key
+    // arrives uses this; the dock still renders from openApps, which is fine
+    // because it only has to be right a frame later.
+    function liveWindowCountOnActiveWorkspace() {
+        const tl = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+        let n = 0
+        for (let i = 0; i < tl.length; i++) {
+            const t = tl[i]
+            if (t && t.workspace && t.workspace.id === activeWorkspace) n++
+        }
+        return n
     }
 
     Process {
@@ -374,7 +428,12 @@ Item {
             console.log("app-launcher.sh exited with code:", code)
             Qt.callLater(() => {
                 refreshOpenApps()
-                if (activeWorkspace === 6 && openApps.length === 0 && state !== "selector") {
+                // Rofi closing means one of two things: the user dismissed it
+                // (nothing launched -> show the bar again) or it launched
+                // something and got retired. Deciding that on `openApps`, which
+                // is refreshed asynchronously, sent the shell back to the bar on
+                // top of an app that had just opened. Ask the compositor.
+                if (activeWorkspace === 6 && liveWindowCountOnActiveWorkspace() === 0 && state !== "selector") {
                     returnToBar()
                 }
             })
@@ -384,6 +443,25 @@ Item {
     Process {
         id: closeRofiProcess
         command: ["sh", "-c", "pkill -x rofi 2>/dev/null || true"]
+    }
+
+    function closeRofi() {
+        closeRofiProcess.running = false
+        closeRofiProcess.running = true
+    }
+
+    // Second-chance focus, for the case where Down arrives on a workspace whose
+    // window list has not come back yet: Hyprland says something is running here
+    // but we do not know its address yet, so wait for the list and then focus.
+    Timer {
+        id: focusWindowTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (openApps.length > 0) {
+                focusApp((openApps.find(a => a.isFocused) || openApps[0]).address)
+            }
+        }
     }
 
     function launchAppLauncher() {
@@ -401,7 +479,7 @@ Item {
             if (!pendingAppLaunch) return
             pendingAppLaunch = false
             console.log("app launch: timed out waiting for the launched app's window")
-            if (activeWorkspace === 6 && state === "app_running" && openApps.length === 0) {
+            if (activeWorkspace === 6 && state === "app_running" && liveWindowCountOnActiveWorkspace() === 0) {
                 returnToBar()
             }
         }
@@ -568,8 +646,38 @@ Item {
                 focusWindowTitleTimer.pendingTitle = "nuc-dev-terminal"
                 focusWindowTitleTimer.restart()
             } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
-                logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
-                launchAppLauncher()
+                // Down on the PC workspace means "take me into this screen".
+                // What that means depends on whether anything is running:
+                //
+                //   nothing open -> the launcher, so there is something to do
+                //   apps open    -> the apps themselves
+                //
+                // Popping Rofi over a running app was the old behaviour and it
+                // is exactly backwards: the launcher is an overlay that steals
+                // focus, so it hid the app you were trying to get back to. The
+                // launcher is still one click away on the dock's LAUNCH APP
+                // button, which is an explicit request rather than a side
+                // effect of navigating.
+                if (liveWindowCountOnActiveWorkspace() > 0) {
+                    logTransition("selector", "app_running",
+                                  "(workspace 6, app(s) already open — focusing instead of launching)")
+                    closeRofi()
+                    state = "app_running"
+                    // openApps may not have caught up yet, so fall back to
+                    // whatever Hyprland says is focused on this workspace.
+                    const known = openApps.find(a => a.isFocused) || openApps[0]
+                    if (known) {
+                        focusApp(known.address)
+                    } else {
+                        Qt.callLater(() => {
+                            refreshOpenApps()
+                            focusWindowTimer.restart()
+                        })
+                    }
+                } else {
+                    logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
+                    launchAppLauncher()
+                }
             } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
                 focusedTile = 0
                 state = "grid"

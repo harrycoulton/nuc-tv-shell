@@ -3,11 +3,11 @@
 // Provides full interactive control:
 // - "+ LAUNCH APP" button to summon Rofi
 // - Click pill to Focus / Switch to window
-// - "━" button to Minimize a window (parks it on special:minimized)
-// - "✕" button to Gracefully Close window
+// - "━" button to Minimize a window (parks it on the shelf, workspace 99)
+// - "✕" button to Close that exact instance (SIGTERM to its PID)
 // - Minimized tray at the right end: dim italic pills, click to bring back.
 //   Minimize without this is a one-way trip — nothing else in the shell ever
-//   looks at the special:minimized workspace.
+//   looks at the shelf workspace.
 // Follows Dune/Liquid-Glass styling: #D4C5A9 warm desert cream, #0B0D0B dark glass surface.
 
 import QtQuick
@@ -19,15 +19,30 @@ Item {
 
     anchors.fill: parent
 
+    // How much surface the dock needs, so the PanelWindow can size itself from
+    // this rather than a constant that goes stale whenever the dock is rescaled.
+    implicitHeight: dockH + Theme.s(40) * 2
+
+    // Every size here is authored at 4K and passed through Theme.s(), the same
+    // as the rest of the skin, so the dock keeps its proportions at 1080p/1440p/
+    // 4K instead of shrinking into a desktop-sized strip on the TV. It was built
+    // with raw pixel values and read far too small from the couch.
+    readonly property int dockH:   Theme.s(200)
+    readonly property int rowH:    Theme.s(150)
+    readonly property int btnH:    Theme.s(96)
+    readonly property int gap:     Theme.s(34)
+    readonly property int fsLabel: Theme.s(46)
+    readonly property int fsGlyph: Theme.s(38)
+
     // Floating Glass Dock Bar
     Rectangle {
         id: dockPill
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 18
-        height: 72
-        width: Math.min(parent.width - 60, contentRow.implicitWidth + 40)
-        radius: 36
+        anchors.bottomMargin: Theme.s(40)
+        height: root.dockH
+        width: Math.min(parent.width - Theme.s(120), contentRow.implicitWidth + Theme.s(80))
+        radius: height / 2
 
         color: Qt.rgba(0.043, 0.051, 0.043, 0.94)
         border.width: 1.5
@@ -38,14 +53,14 @@ Item {
         Row {
             id: contentRow
             anchors.centerIn: parent
-            spacing: 14
+            spacing: root.gap
 
             // "+ APPS" / Launcher Button
             Rectangle {
                 id: launchButton
-                height: 52
-                width: launchRow.implicitWidth + 30
-                radius: 26
+                height: root.rowH
+                width: launchRow.implicitWidth + Theme.s(60)
+                radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
                 color: launchMouse.containsMouse ? Theme.khaki : Qt.rgba(0.831, 0.773, 0.663, 0.12)
                 border.width: 1.5
@@ -57,13 +72,13 @@ Item {
                 Row {
                     id: launchRow
                     anchors.centerIn: parent
-                    spacing: 8
+                    spacing: Theme.s(16)
 
                     Text {
                         text: "+"
                         color: launchMouse.containsMouse ? Theme.ink : Theme.khaki
                         font.family: Theme.fontMono
-                        font.pixelSize: 24
+                        font.pixelSize: Theme.s(50)
                         font.bold: true
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -72,7 +87,7 @@ Item {
                         text: "LAUNCH APP"
                         color: launchMouse.containsMouse ? Theme.ink : Theme.bone
                         font.family: Theme.fontPrimary
-                        font.pixelSize: 18
+                        font.pixelSize: root.fsLabel
                         font.weight: Font.Bold
                         font.letterSpacing: 2
                         anchors.verticalCenter: parent.verticalCenter
@@ -94,7 +109,7 @@ Item {
             // Divider
             Rectangle {
                 width: 1
-                height: 36
+                height: Theme.s(75)
                 anchors.verticalCenter: parent.verticalCenter
                 color: Qt.rgba(0.831, 0.773, 0.663, 0.20)
                 visible: root.nav && root.nav.openApps.length > 0
@@ -113,9 +128,9 @@ Item {
                     readonly property bool isFocused: appData && (appData.isFocused || root.nav.focusedAppAddress === appData.address)
 
                     visible: !!appData
-                    height: 52
-                    width: appData ? Math.min(380, pillRow.implicitWidth + 28) : 0
-                    radius: 26
+                    height: root.rowH
+                    width: appData ? Math.min(Theme.s(790), pillRow.implicitWidth + Theme.s(58)) : 0
+                    radius: height / 2
 
                     color: isFocused
                         ? Theme.bone
@@ -146,13 +161,13 @@ Item {
                     Row {
                         id: pillRow
                         anchors.centerIn: parent
-                        spacing: 10
+                        spacing: Theme.s(20)
 
                         // Active Indicator Dot
                         Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
+                            width: Theme.s(17)
+                            height: Theme.s(17)
+                            radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: pill.isFocused ? Theme.ink : Theme.green
                             visible: pill.isFocused
@@ -162,11 +177,11 @@ Item {
                         Text {
                             id: label
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(200, implicitWidth)
+                            width: Math.min(Theme.s(420), implicitWidth)
                             text: pill.appData ? (pill.appData.title || pill.appData.appClass || "App") : ""
                             color: pill.isFocused ? Theme.ink : Theme.bone
                             font.family: Theme.fontPrimary
-                            font.pixelSize: 18
+                            font.pixelSize: root.fsLabel
                             font.weight: pill.isFocused ? Font.Bold : Font.Medium
                             elide: Text.ElideRight
                         }
@@ -174,9 +189,9 @@ Item {
                         // Minimize / Float Button (━)
                         Rectangle {
                             id: minBtn
-                            width: 30
-                            height: 30
-                            radius: 15
+                            width: root.btnH
+                            height: root.btnH
+                            radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: minMouse.containsMouse
                                 ? (pill.isFocused ? Qt.rgba(0.04, 0.05, 0.04, 0.35) : Qt.rgba(0.831, 0.773, 0.663, 0.30))
@@ -188,7 +203,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: "━"
                                 color: pill.isFocused ? Theme.ink : Theme.bone
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.s(24)
                                 font.bold: true
                             }
 
@@ -210,9 +225,9 @@ Item {
                         // Close Button (✕)
                         Rectangle {
                             id: closeBtn
-                            width: 30
-                            height: 30
-                            radius: 15
+                            width: root.btnH
+                            height: root.btnH
+                            radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: closeMouse.containsMouse
                                 ? "#B91C1C"
@@ -224,7 +239,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: "✕"
                                 color: closeMouse.containsMouse ? "#FFFFFF" : (pill.isFocused ? Theme.ink : Theme.bone)
-                                font.pixelSize: 14
+                                font.pixelSize: root.fsGlyph
                                 font.bold: true
                             }
 
@@ -249,7 +264,7 @@ Item {
             // Divider before the minimized tray
             Rectangle {
                 width: 1
-                height: 36
+                height: Theme.s(75)
                 anchors.verticalCenter: parent.verticalCenter
                 color: Qt.rgba(0.831, 0.773, 0.663, 0.20)
                 visible: root.nav && root.nav.minimizedApps.length > 0
@@ -269,9 +284,9 @@ Item {
                         ? root.nav.minimizedApps[index] : null
 
                     visible: !!appData
-                    height: 52
-                    width: appData ? Math.min(320, minPillRow.implicitWidth + 28) : 0
-                    radius: 26
+                    height: root.rowH
+                    width: appData ? Math.min(Theme.s(670), minPillRow.implicitWidth + Theme.s(58)) : 0
+                    radius: height / 2
 
                     // Deliberately flatter and dimmer than a live pill — a parked
                     // window should not read as "running on this screen".
@@ -302,33 +317,33 @@ Item {
                     Row {
                         id: minPillRow
                         anchors.centerIn: parent
-                        spacing: 10
+                        spacing: Theme.s(20)
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "▲"
                             color: Theme.bone
                             opacity: 0.7
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.s(26)
                         }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(200, implicitWidth)
+                            width: Math.min(Theme.s(420), implicitWidth)
                             text: minPill.appData ? (minPill.appData.title || minPill.appData.appClass || "App") : ""
                             color: Theme.bone
                             opacity: 0.7
                             font.family: Theme.fontPrimary
-                            font.pixelSize: 18
+                            font.pixelSize: root.fsLabel
                             font.weight: Font.Medium
                             font.italic: true
                             elide: Text.ElideRight
                         }
 
                         Rectangle {
-                            width: 30
-                            height: 30
-                            radius: 15
+                            width: root.btnH
+                            height: root.btnH
+                            radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: minCloseMouse.containsMouse ? "#B91C1C" : Qt.rgba(0.831, 0.773, 0.663, 0.12)
 
@@ -338,7 +353,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: "✕"
                                 color: minCloseMouse.containsMouse ? "#FFFFFF" : Theme.bone
-                                font.pixelSize: 14
+                                font.pixelSize: root.fsGlyph
                                 font.bold: true
                             }
 
