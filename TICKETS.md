@@ -2357,3 +2357,35 @@ python3 vibesort/sorter.py --rescan
 ```
 
 **Dependencies**: T-038
+
+---
+
+### [x] T-043: Quickshell monitor-hotplug recovery watchdog
+
+**Description**: Quickshell can survive a monitor hotplug as a *live process with no layer surfaces*, leaving the TV with no bar and no way for the user to recover from the couch. Detect that state and restart it.
+
+**Root cause** (observed for real 2026-08-14, after the HDMI cable was moved between TV inputs — see the 4K@60 fix in `hyprland/config/monitors.lua`). Quickshell's own log:
+
+```
+Received event: "monitorremoved>>FALLBACK"
+Got removal for monitor "FALLBACK" which was not previously tracked.
+There are no outputs - creating placeholder screen
+```
+
+Once it falls back to that placeholder screen it never re-binds to the real output when it returns. The process keeps running and keeps handling Hyprland IPC events — it looks completely healthy to `pgrep` — but never maps a bar or grid again. This is what produced the "black screen" reported that night: nothing was drawing at all, and it was misread as a Kodi problem.
+
+**What was done**:
+- New `system/quickshell-watchdog.sh`. Polls every 20s. Restart condition is deliberately narrow: quickshell process alive **AND** `nuc-tv-shell-bar` absent from `hyprctl layers`. That namespace is mapped unconditionally by `shell.qml` in every nav state and on every workspace, so its absence is unambiguous breakage.
+- `nuc-tv-shell-grid` is deliberately **not** checked — it legitimately unmaps in `app_running` and on terminal-layout workspaces.
+- Requires two consecutive misses before acting, so an in-progress restart can't trigger a spurious kill.
+- Deliberately does **not** start Quickshell when it isn't running at all. `pkill quickshell` is a documented recovery action in this project (it releases the exclusive keyboard grab) and a watchdog that fought the user on that would be worse than the bug.
+- `QS_WATCHDOG_INTERVAL` / `QS_WATCHDOG_NAMESPACE` env overrides exist so the recovery path can be exercised without reproducing a hotplug.
+- Wired into `hyprland/config/autostart.lua` alongside the `quickshell` exec.
+
+**Acceptance criteria**:
+- [x] Detects "process alive, bar surface missing" and restarts Quickshell — verified by pointing `QS_WATCHDOG_NAMESPACE` at a namespace that can never exist: watchdog logged `(1/2)` then `(2/2)`, restarted, quickshell pid changed 416206 -> 417170, and `hyprctl layers` confirmed `nuc-tv-shell-bar` mapped again under the new pid
+- [x] Does not act when Quickshell is legitimately not running
+- [x] Does not fire during normal operation — grid unmapping in `app_running` does not trigger it
+- [x] `bash -n` clean, `luac -p` clean on the autostart change
+- [x] Running live now (started manually so today is covered, not just after the next Hyprland restart)
+- [ ] Survives a real monitor hotplug end-to-end — **not yet tested against an actual replug**, only against the synthetic trigger. Test next time the cable moves.

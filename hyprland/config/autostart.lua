@@ -5,6 +5,14 @@
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("quickshell")
+
+    -- Quickshell can survive a monitor hotplug as a live process with no
+    -- layer surfaces at all ("There are no outputs - creating placeholder
+    -- screen"), leaving the TV with no bar and no way for the user to
+    -- recover from the couch. The watchdog spots that specific state and
+    -- restarts it. See system/quickshell-watchdog.sh for the full write-up.
+    hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/quickshell-watchdog.sh")
+
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/vpn/nord-monitor.sh")
 
     -- Workspace 7 ("dev") — TEMPORARY scratch workspace, see workspaces.lua.
