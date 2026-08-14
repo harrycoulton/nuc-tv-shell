@@ -96,6 +96,11 @@ Item {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
             nav.focusedTile = 0
+            // Recount for the workspace we just landed on — a workspace switch
+            // changes how many windows are "on the active workspace" without
+            // firing any open/close event, so refreshOpenApps() alone would
+            // leave the bar reserving space based on the workspace we left.
+            nav.activeWorkspaceWindowCount = nav.countWindowsOnActiveWorkspace()
             if (nav.state === "grid" || nav.state === "app_running") {
                 nav.state = "selector"
             }
@@ -127,6 +132,27 @@ Item {
             } else if (event.name === "openwindow") {
                 // "openwindow>>ADDRESS,WORKSPACENAME,CLASS,TITLE"
                 Qt.callLater(refreshOpenApps)
+
+                // A window appearing on the workspace the user is looking at
+                // means there is now something to show, so hand the screen over
+                // to it. Without this, anything launched outside the shell (a
+                // terminal, a script, autostart) left the state machine in
+                // "selector"/"grid" — the grid kept its opaque backdrop mapped
+                // over the new window and the bar kept reserving 300px, so the
+                // app was both hidden and mis-sized at 3838x1858.
+                //
+                // Safe to leave by design: returnToBar() (Super+Space/Escape/H/
+                // BackSpace, and the Rii's media keys) always forces state back
+                // to "selector", so this can never trap the user in an app.
+                {
+                    const parts = (event.data || "").split(",")
+                    const wsName = parts[1] || ""
+                    if (wsName === String(activeWorkspace) && state !== "app_running") {
+                        logTransition(state, "app_running",
+                                      "(window opened on active workspace " + activeWorkspace + ")")
+                        state = "app_running"
+                    }
+                }
                 if (pendingWs6Launch) {
                     const parts = event.data.split(",")
                     const addr = normalizeAddress(parts[0] || "")
@@ -206,7 +232,10 @@ Item {
         // and the physical left/right tile order in sync.
         list.sort((a, b) => a.tileX - b.tileX)
         openApps = list
-        console.log("refreshOpenApps: ws6 window count =", list.length, "activeWorkspace =", activeWorkspace)
+        activeWorkspaceWindowCount = countWindowsOnActiveWorkspace()
+        console.log("refreshOpenApps: ws6 window count =", list.length,
+                    "activeWorkspace =", activeWorkspace,
+                    "windowsOnActiveWs =", activeWorkspaceWindowCount)
 
         if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
             focusedAppAddress = ""
@@ -223,6 +252,19 @@ Item {
             }
         }
     }
+
+    // Reactive mirror of countWindowsOnActiveWorkspace(), refreshed by
+    // refreshOpenApps() on every open/close/move event.
+    //
+    // shell.qml's bar binds its exclusive zone to this. A plain function call
+    // can't be used there — QML bindings don't re-evaluate when the underlying
+    // Hyprland state changes, so the bar would keep reserving 300px after an
+    // app opened and the app would tile to 3838x1858 forever.
+    //
+    // Deliberately NOT driven off nav.state: state only reaches "app_running"
+    // when the shell itself launched the app, so anything started from a
+    // terminal, a script or an autostart would never release the zone.
+    property int activeWorkspaceWindowCount: 0
 
     function countWindowsOnActiveWorkspace() {
         const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []

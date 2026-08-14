@@ -61,7 +61,42 @@ Scope {
         // content tiles, and at 160 the bubbles read undersized next to them.
         // 300 is the deliberate on-hardware choice, not an oversight.
         implicitHeight: 300
-        color: "#121210"
+
+        // ---- Getting out of the way while an app is running ----
+        //
+        // Apps were coming up at 3838x1858 — that is the screen MINUS this
+        // bar's 300px exclusive zone. They weren't "failing to go fullscreen",
+        // they were correctly tiling into the space the bar left them.
+        //
+        // Fullscreen was the wrong fix for that. It can't be set from a window
+        // rule on this Hyprland build at all, and `hl.dsp.window.*` ignores its
+        // target and acts on the focused window, so every attempt either did
+        // nothing or fullscreened the user's terminal. Releasing the exclusive
+        // zone gets the same result with none of that: the app simply tiles to
+        // the full 3840x2160 on its own.
+        //
+        // The surface stays MAPPED on purpose even while hidden — system/
+        // quickshell-watchdog.sh treats "quickshell alive but nuc-tv-shell-bar
+        // absent" as breakage, so unmapping here would make it restart the
+        // shell every 40s. Instead it goes transparent, empty and click-through.
+        // Single source of truth: nav.state. The bar and the grid MUST key off
+        // the same signal — an earlier attempt drove the bar off a window count
+        // while the grid stayed on nav.state, and the two disagreed: the bar
+        // correctly got out of the way while the grid kept its opaque backdrop
+        // mapped straight over the app.
+        //
+        // NavigationController now promotes to "app_running" whenever a window
+        // opens on the active workspace, so externally-launched apps reach this
+        // state too.
+        readonly property bool steppedAside: nav.state === "app_running"
+
+        WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
+        color: steppedAside ? "transparent" : "#121210"
+
+        // Empty region == click-through. Without this the invisible bar would
+        // still swallow every pointer event across the top 300px of the app.
+        Region { id: barClickThrough }
+        mask: steppedAside ? barClickThrough : null
 
         WlrLayershell.layer: WlrLayer.Top
         // Exclusive in selector/grid so bare arrow keys reach the shell without
@@ -76,6 +111,7 @@ Scope {
         SelectorBar {
             anchors.fill: parent
             nav: nav
+            visible: !barWindow.steppedAside
         }
 
         Item {
@@ -110,6 +146,7 @@ Scope {
             color: "#A0A090"
             font.pixelSize: 18
             opacity: 0.6
+            visible: !barWindow.steppedAside
         }
     }
 

@@ -5,6 +5,7 @@ exec chromium \
   --no-first-run \
   --no-default-browser-check \
   --password-store=basic \
+  --force-device-scale-factor=2 \
   --enable-features=VaapiVideoDecoder,VaapiVideoEncoder,VaapiIgnoreDriverChecks,CanvasOopRasterization \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
