@@ -98,8 +98,8 @@ spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $
 sleep 0.4
 
 # Focus nuc-user-terminal-1 so dwindle splits the right pane rather than
-# nuc-ai-terminal. With split_width_multiplier = 1.25 in hyprland/config/misc.lua,
-# the 1920x1858 right pane splits top/bottom rather than side-by-side.
+# nuc-ai-terminal. With split_width_multiplier = 0.85 in hyprland/config/misc.lua,
+# the right pane splits top/bottom rather than side-by-side on both 1440p and 4K.
 hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-user-terminal-1' })" >/dev/null 2>&1 || true
 sleep 0.1
 

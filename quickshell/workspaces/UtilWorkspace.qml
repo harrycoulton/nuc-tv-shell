@@ -148,7 +148,7 @@ Item {
                     text: root.volumePercent + "%"
                     font.pixelSize: 84
                     font.bold: true
-                    color: "#F5F5F0"
+                    color: "#ECE7DC"
                 }
 
                 // Volume Bar
@@ -184,7 +184,7 @@ Item {
                             text: "- 5%"
                             font.pixelSize: 26
                             font.bold: true
-                            color: "#F5F5F0"
+                            color: "#ECE7DC"
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -206,7 +206,7 @@ Item {
                             text: "+ 5%"
                             font.pixelSize: 26
                             font.bold: true
-                            color: "#F5F5F0"
+                            color: "#ECE7DC"
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -288,7 +288,7 @@ Item {
                     text: root.vpnStatus.toUpperCase()
                     font.pixelSize: 44
                     font.bold: true
-                    color: root.vpnConnected ? "#4ADE80" : "#F5F5F0"
+                    color: root.vpnConnected ? "#4ADE80" : "#ECE7DC"
                 }
 
                 // Info Rows
@@ -300,12 +300,12 @@ Item {
                     Row {
                         spacing: 12
                         Text { text: "Location:"; font.pixelSize: 22; color: "#808078"; width: 140 }
-                        Text { text: root.vpnLocation; font.pixelSize: 22; font.bold: true; color: "#F5F5F0" }
+                        Text { text: root.vpnLocation; font.pixelSize: 22; font.bold: true; color: "#ECE7DC" }
                     }
                     Row {
                         spacing: 12
                         Text { text: "Protocol:"; font.pixelSize: 22; color: "#808078"; width: 140 }
-                        Text { text: root.vpnProtocol; font.pixelSize: 22; font.bold: true; color: "#F5F5F0" }
+                        Text { text: root.vpnProtocol; font.pixelSize: 22; font.bold: true; color: "#ECE7DC" }
                     }
                     Row {
                         spacing: 12
@@ -315,7 +315,7 @@ Item {
                     Row {
                         spacing: 12
                         Text { text: "Ping Latency:"; font.pixelSize: 22; color: "#808078"; width: 140 }
-                        Text { text: (root.vpnLatency > 0 ? (root.vpnLatency + " ms") : "Measuring..."); font.pixelSize: 22; font.bold: true; color: "#F5F5F0" }
+                        Text { text: (root.vpnLatency > 0 ? (root.vpnLatency + " ms") : "Measuring..."); font.pixelSize: 22; font.bold: true; color: "#ECE7DC" }
                     }
                 }
 

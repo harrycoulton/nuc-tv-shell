@@ -448,7 +448,7 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "No applications found"
-                    color: "#F5F5F0"
+                    color: Theme.bone
                     font.pixelSize: 28
                     font.weight: Font.Bold
                 }

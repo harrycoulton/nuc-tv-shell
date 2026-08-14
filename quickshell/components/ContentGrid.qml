@@ -338,18 +338,12 @@ Item {
         }
     }
 
-    // ---- Bottom-left status block ----
-    // Clock, date and VPN, as the mockup places them. This moved out of the
-    // selector bar: the skin's bar holds icons and nothing else.
-    //
-    // Consequence worth knowing: this lives on the GRID surface, which is not
-    // mapped on the terminal workspaces (5 and 7), so the clock and VPN readout
-    // are not visible there. Putting them on the always-mapped bar surface
-    // instead would contradict the bar's design.
+    // ---- Bottom-right status block ----
+    // Clock, date and VPN, positioned on the bottom right for couch legibility.
     Column {
         id: statusBlock
-        anchors.left: parent.left
-        anchors.leftMargin: Theme.sf(150)
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.sf(150)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.sf(126)
         spacing: Theme.sf(14)
@@ -374,6 +368,7 @@ Item {
         }
 
         Row {
+            anchors.right: parent.right
             spacing: Theme.sf(22)
 
             Text {
@@ -386,9 +381,9 @@ Item {
 
             Text {
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: Theme.sf(18)
+                anchors.bottomMargin: Theme.sf(24)
                 text: statusBlock.currentZone
-                color: Qt.rgba(0.925, 0.906, 0.863, 0.38)
+                color: Qt.rgba(0.925, 0.906, 0.863, 0.55)
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.s(Theme.fsMeta)
                 font.letterSpacing: Theme.sf(5)
@@ -396,14 +391,16 @@ Item {
         }
 
         Text {
+            anchors.right: parent.right
             text: statusBlock.currentDate
-            color: Qt.rgba(0.925, 0.906, 0.863, 0.48)
+            color: Qt.rgba(0.925, 0.906, 0.863, 0.65)
             font.family: Theme.fontMono
             font.pixelSize: Theme.s(Theme.fsMeta)
             font.letterSpacing: Theme.sf(7)
         }
 
         VpnStatusIndicator {
+            anchors.right: parent.right
             nav: contentGrid.navRef
         }
     }

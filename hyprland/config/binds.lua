@@ -26,8 +26,9 @@ hl.bind(mainMod .. " + 7", hl.dsp.focus({ workspace = 7 }))
 -- Core window management
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())
 
--- Launcher
+-- Launchers
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(TERMINAL))
+hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/app-launcher.sh"))
 
 -- Refocus Quickshell SelectorBar from anywhere (Rii i8 cluster buttons & keyboard shortcuts)
 local focusKeys = {

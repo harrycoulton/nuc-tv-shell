@@ -9,7 +9,7 @@ hl.config({
         gaps_out   = 0,
         border_size = 1,
         col = {
-            active_border   = "rgba(ffffffaa)",
+            active_border   = "rgba(ece7dcaa)",
             inactive_border = "rgba(00000000)",
         },
     },

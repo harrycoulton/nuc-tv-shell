@@ -62,11 +62,10 @@ Item {
 
     Row {
         id: row
-        spacing: Theme.sf(24)
+        anchors.right: parent.right
+        spacing: Theme.sf(20)
 
-        // Latency as a four-bar signal meter. The mockup draws four bars with
-        // only the tallest lit; here the number LIT tracks real latency, so the
-        // meter carries information instead of being decoration.
+        // Latency as a four-bar signal meter. The number LIT tracks real latency.
         Row {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.sf(6)
@@ -75,12 +74,11 @@ Item {
                 model: 4
                 delegate: Rectangle {
                     anchors.bottom: parent.bottom
-                    width: Theme.sf(7)
-                    height: Theme.sf(10 + index * 6)
+                    width: Theme.sf(10)
+                    height: Theme.sf(14 + index * 8)
+                    radius: 2
 
-                    // 0 bars when down; otherwise fewer bars the worse the
-                    // latency. nord-monitor.sh rotates off a node above 150ms,
-                    // so that is the bottom of the useful range.
+                    // 0 bars when down; otherwise fewer bars the worse the latency.
                     readonly property int bars: {
                         if (!indicator.vpnConnected) return 0
                         const ms = indicator.vpnLatency
@@ -92,8 +90,8 @@ Item {
                     }
 
                     color: index < bars
-                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.925, 0.906, 0.863, 0.45))
-                        : Qt.rgba(0.925, 0.906, 0.863, 0.14)
+                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.925, 0.906, 0.863, 0.65))
+                        : Qt.rgba(0.925, 0.906, 0.863, 0.20)
 
                     Behavior on color { ColorAnimation { duration: 250 } }
                 }
@@ -114,13 +112,12 @@ Item {
                 if (indicator.vpnLatency > 0) s += " · " + indicator.vpnLatency + "MS"
                 return s
             }
-            // Amber, not red, when down: red is not in this palette at all, and
-            // amber is already the kill-switch accent in the mockup's overlay.
+            // Amber, not red, when down: red is not in this palette.
             color: indicator.vpnConnected
-                ? Qt.rgba(0.925, 0.906, 0.863, 0.30)
+                ? Qt.rgba(0.925, 0.906, 0.863, 0.65)
                 : Theme.amber
             font.family: Theme.fontMono
-            font.pixelSize: Theme.s(Theme.fsMetaSmall)
+            font.pixelSize: Theme.s(Theme.fsMeta)
             font.letterSpacing: Theme.sf(5)
 
             // Only pulses when something is actually wrong.

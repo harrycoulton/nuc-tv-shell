@@ -1,0 +1,142 @@
+/**
+ * rofi-dune.rasi — TV-scale, Dune/Liquid-Glass themed Rofi configuration.
+ * Palette: #070807 near-black, #ECE7DC bone off-white, #BDB76B khaki accent.
+ */
+
+configuration {
+    modi:                       "drun,run";
+    show-icons:                 true;
+    display-drun:               "APPS";
+    display-run:                "RUN";
+    drun-display-format:        "{name}";
+    font:                       "Space Grotesk 22";
+}
+
+* {
+    bg:                         #070807F2;
+    surface:                    #0B0D0BE6;
+    bone:                       #ECE7DC;
+    bone-dim:                   #ECE7DC73;
+    khaki:                      #BDB76B;
+    khaki-light:                #D4C98A;
+    ink:                        #0A0C0B;
+    border-col:                 #ECE7DC26;
+    
+    background-color:           transparent;
+    text-color:                 @bone;
+}
+
+window {
+    transparency:               "real";
+    location:                   center;
+    anchor:                     center;
+    fullscreen:                 false;
+    width:                      1400px;
+    height:                     850px;
+    x-offset:                   0px;
+    y-offset:                   0px;
+
+    enabled:                    true;
+    margin:                     0px;
+    padding:                    40px;
+    border:                     1px solid;
+    border-radius:              28px;
+    border-color:               @border-col;
+    background-color:           @bg;
+    cursor:                     "default";
+}
+
+mainbox {
+    enabled:                    true;
+    spacing:                    28px;
+    margin:                     0px;
+    padding:                    0px;
+    background-color:           transparent;
+    children:                   [ "inputbar", "listview" ];
+}
+
+inputbar {
+    enabled:                    true;
+    spacing:                    16px;
+    margin:                     0px;
+    padding:                    18px 24px;
+    border:                     1px solid;
+    border-radius:              18px;
+    border-color:               @border-col;
+    background-color:           @surface;
+    text-color:                 @bone;
+    children:                   [ "prompt", "entry" ];
+}
+
+prompt {
+    enabled:                    true;
+    background-color:           transparent;
+    text-color:                 @khaki;
+    font:                       "IBM Plex Mono Bold 20";
+}
+
+entry {
+    enabled:                    true;
+    background-color:           transparent;
+    text-color:                 @bone;
+    cursor:                     text;
+    placeholder:                "Search applications...";
+    placeholder-color:          @bone-dim;
+}
+
+listview {
+    enabled:                    true;
+    columns:                    4;
+    lines:                      4;
+    cycle:                      true;
+    dynamic:                    true;
+    scrollbar:                  false;
+    layout:                     vertical;
+    reverse:                    false;
+    fixed-height:               true;
+    fixed-columns:              true;
+    
+    spacing:                    20px;
+    margin:                     0px;
+    padding:                    0px;
+    background-color:           transparent;
+    cursor:                     "default";
+}
+
+element {
+    enabled:                    true;
+    spacing:                    16px;
+    margin:                     0px;
+    padding:                    24px 16px;
+    border:                     1px solid;
+    border-radius:              20px;
+    border-color:               transparent;
+    background-color:           @surface;
+    text-color:                 @bone;
+    orientation:                vertical;
+    cursor:                     pointer;
+}
+
+element selected.normal {
+    background-color:           @bone;
+    text-color:                 @ink;
+    border-color:               @khaki-light;
+}
+
+element-icon {
+    background-color:           transparent;
+    text-color:                 inherit;
+    size:                       72px;
+    cursor:                     inherit;
+    horizontal-align:           0.5;
+}
+
+element-text {
+    background-color:           transparent;
+    text-color:                 inherit;
+    highlight:                  inherit;
+    cursor:                     inherit;
+    vertical-align:             0.5;
+    horizontal-align:           0.5;
+    font:                       "Space Grotesk Medium 20";
+}

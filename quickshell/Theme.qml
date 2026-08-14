@@ -60,9 +60,9 @@ Singleton {
     readonly property string fontMono:    "IBM Plex Mono"
 
     // Authored sizes; pass through s() at the point of use.
-    readonly property int fsClock:    124
-    readonly property int fsMeta:      28
-    readonly property int fsMetaSmall: 26
+    readonly property int fsClock:    168
+    readonly property int fsMeta:      36
+    readonly property int fsMetaSmall: 32
     readonly property int fsHeadline:  96
 
     // Nothing on screen may render below this, at authored scale — couch
