@@ -1,11 +1,22 @@
-// VpnStatusIndicator.qml — Live NordVPN & Kill Switch status indicator for the top bar
-// Sized and styled for TV / 10-foot viewing with real-time updates from /tmp/vpn-status.json
+// VpnStatusIndicator.qml — live NordVPN / kill-switch state.
+//
+// The DATA side is unchanged plumbing: it still polls /tmp/vpn-status.json every
+// 2s (written by vpn/nord-monitor.sh) and still keeps the previous state if it
+// catches a partial write. Only the presentation is skinned.
+//
+// Visually this was a green pill with an emoji shield, sitting at the right end
+// of the selector bar. The skin moves it into the bottom-left status block on
+// the grid backdrop and reduces it to what the mockup shows: a row of signal
+// bars and one line of mono meta text. Per the palette rule, green appears here
+// ONLY as live/connected status — it is one of the two places in the whole skin
+// allowed to use it.
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "root:/"
 
-Rectangle {
+Item {
     id: indicator
 
     required property var nav
@@ -17,6 +28,9 @@ Rectangle {
     property string vpnProtocol: "NORDLYNX"
     property bool vpnKillswitch: true
     property int vpnLatency: 0
+
+    implicitWidth: row.implicitWidth
+    implicitHeight: row.implicitHeight
 
     FileView {
         id: vpnStatusFile
@@ -46,100 +60,75 @@ Rectangle {
 
     Component.onCompleted: vpnStatusFile.reload()
 
-    height: Math.round(parent.height * 0.42)
-    width: contentRow.implicitWidth + Math.round(height * 0.6)
-    radius: height / 2
-
-    // Dune / Liquid Glass palette
-    color: vpnConnected ? "#1A241B" : "#2B1616"
-    border.width: 2
-    border.color: vpnConnected ? (vpnKillswitch ? "#4ADE80" : "#BDB76B") : "#EF4444"
-
-    Behavior on color { ColorAnimation { duration: 250 } }
-    Behavior on border.color { ColorAnimation { duration: 250 } }
-
-    // Subtle glow backing
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: 2
-        radius: parent.radius - 2
-        color: "transparent"
-        border.width: 1.5
-        border.color: indicator.vpnConnected ? "#4ADE80" : "#EF4444"
-        opacity: indicator.vpnConnected ? 0.25 : 0.4
-    }
-
     Row {
-        id: contentRow
-        anchors.centerIn: parent
-        spacing: Math.round(indicator.height * 0.2)
+        id: row
+        spacing: Theme.sf(24)
 
-        // Status indicator dot
-        Rectangle {
-            id: statusDot
+        // Latency as a four-bar signal meter. The mockup draws four bars with
+        // only the tallest lit; here the number LIT tracks real latency, so the
+        // meter carries information instead of being decoration.
+        Row {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(indicator.height * 0.26)
-            height: width
-            radius: width / 2
-            color: indicator.vpnConnected ? "#4ADE80" : "#EF4444"
+            spacing: Theme.sf(6)
 
+            Repeater {
+                model: 4
+                delegate: Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: Theme.sf(7)
+                    height: Theme.sf(10 + index * 6)
+
+                    // 0 bars when down; otherwise fewer bars the worse the
+                    // latency. nord-monitor.sh rotates off a node above 150ms,
+                    // so that is the bottom of the useful range.
+                    readonly property int bars: {
+                        if (!indicator.vpnConnected) return 0
+                        const ms = indicator.vpnLatency
+                        if (ms <= 0) return 4
+                        if (ms < 60) return 4
+                        if (ms < 110) return 3
+                        if (ms < 150) return 2
+                        return 1
+                    }
+
+                    color: index < bars
+                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.925, 0.906, 0.863, 0.45))
+                        : Qt.rgba(0.925, 0.906, 0.863, 0.14)
+
+                    Behavior on color { ColorAnimation { duration: 250 } }
+                }
+            }
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: {
+                if (!indicator.vpnConnected)
+                    return indicator.vpnKillswitch
+                        ? "VPN DOWN · TRAFFIC BLOCKED"
+                        : "VPN DOWN · UNPROTECTED"
+
+                let s = "VPN " + (indicator.vpnCity ? indicator.vpnCity.toUpperCase()
+                                                    : indicator.vpnCountry.toUpperCase())
+                s += " · " + indicator.vpnProtocol.toUpperCase()
+                if (indicator.vpnLatency > 0) s += " · " + indicator.vpnLatency + "MS"
+                return s
+            }
+            // Amber, not red, when down: red is not in this palette at all, and
+            // amber is already the kill-switch accent in the mockup's overlay.
+            color: indicator.vpnConnected
+                ? Qt.rgba(0.925, 0.906, 0.863, 0.30)
+                : Theme.amber
+            font.family: Theme.fontMono
+            font.pixelSize: Theme.s(Theme.fsMetaSmall)
+            font.letterSpacing: Theme.sf(5)
+
+            // Only pulses when something is actually wrong.
             SequentialAnimation on opacity {
                 running: !indicator.vpnConnected
                 loops: Animation.Infinite
-                NumberAnimation { from: 1.0; to: 0.3; duration: 600; easing.type: Easing.InOutQuad }
-                NumberAnimation { from: 0.3; to: 1.0; duration: 600; easing.type: Easing.InOutQuad }
-            }
-        }
-
-        // VPN icon
-        Image {
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(indicator.height * 0.45)
-            height: width
-            source: indicator.vpnConnected ? "../icons/nordvpn.svg" : "../icons/vpn-disconnect.svg"
-            sourceSize.width: width * 2
-            sourceSize.height: height * 2
-            smooth: true
-            opacity: 0.9
-        }
-
-        // Status text details
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-
-            Row {
-                spacing: 6
-                Text {
-                    text: indicator.vpnConnected 
-                          ? (indicator.vpnCity ? ("VPN: " + indicator.vpnCity) : "VPN CONNECTED")
-                          : "VPN DISCONNECTED"
-                    color: indicator.vpnConnected ? "#F5F5F0" : "#FFAAAA"
-                    font.pixelSize: Math.round(indicator.height * 0.30)
-                    font.bold: true
-                }
-
-                Text {
-                    visible: indicator.vpnKillswitch
-                    text: "🛡️"
-                    font.pixelSize: Math.round(indicator.height * 0.24)
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-
-            Text {
-                text: {
-                    if (indicator.vpnConnected) {
-                        let info = indicator.vpnProtocol
-                        if (indicator.vpnLatency > 0) info += " • " + indicator.vpnLatency + "ms"
-                        if (indicator.vpnKillswitch) info += " • Kill Switch ON"
-                        return info
-                    } else {
-                        return indicator.vpnKillswitch ? "Traffic Blocked (Kill Switch)" : "Protected Mode Disabled"
-                    }
-                }
-                color: indicator.vpnConnected ? "#94A3B8" : "#FCA5A5"
-                font.pixelSize: Math.round(indicator.height * 0.22)
+                NumberAnimation { from: 1.0; to: 0.35; duration: 700; easing.type: Easing.InOutQuad }
+                NumberAnimation { from: 0.35; to: 1.0; duration: 700; easing.type: Easing.InOutQuad }
             }
         }
     }
@@ -147,10 +136,10 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
+        // Unchanged: jump to the Util workspace for VPN management.
         onClicked: {
-            // Jump to Util workspace for VPN management
-            nav.switchWorkspace(3)
-            nav.returnToBar()
+            indicator.nav.switchWorkspace(3)
+            indicator.nav.returnToBar()
         }
     }
 }

@@ -21,6 +21,22 @@ Scope {
         id: nav
     }
 
+    // Seed the skin's scale from the real output.
+    //
+    // Every authored pixel value in Theme is at the mockup's 3840x2160, and
+    // Theme.s() rescales against this. Bound rather than set once, because the
+    // display genuinely changes under this shell: it has run at both 4K and
+    // 1440p in a day, and a monitor hotplug is a known event here.
+    //
+    // Note the handoff doc's "the NUC outputs 1920x1080, halve every number"
+    // is wrong for this machine — DP-1 is 2560x1440. Deriving the factor
+    // instead of hardcoding it means neither figure can go stale.
+    Binding {
+        target: Theme
+        property: "screenHeight"
+        value: barWindow.screen ? barWindow.screen.height : 2160
+    }
+
     GlobalShortcut {
         name: "focusbar"
         description: "Refocus SelectorBar"
@@ -59,13 +75,23 @@ Scope {
         // CLAUDE.md specs "~60-80px on 1080p" (= 120-160px at 4K), but 160 was
         // rendered on the actual TV and rejected: the spec figure predates the
         // content tiles, and at 160 the bubbles read undersized next to them.
-        // 300-at-4K is the deliberate on-hardware choice, not an oversight.
+        // 300-at-4K was the deliberate on-hardware choice that replaced it.
         //
-        // Expressed as a FRACTION of screen height rather than absolute pixels
-        // so the bar keeps its physical size on the TV at any resolution. As a
-        // flat 300px it was 14% of a 4K screen but would have been 21% at
-        // 1440p and 28% at 1080p — the bar would have swallowed the display.
-        implicitHeight: Math.round((screen ? screen.height : 2160) * 0.1389)
+        // The skin supersedes both. The bar is now a floating PILL inside this
+        // surface rather than the surface itself, so the surface has to hold
+        // the pill's top offset (84) plus its tallest state (276) plus air
+        // beneath — see Theme.barSurfaceHeight.
+        //
+        // Still derived from screen height rather than a flat pixel count, for
+        // the original reason: as a constant, 300px was 14% of a 4K screen but
+        // would have been 21% at 1440p and 28% at 1080p, and the bar would have
+        // swallowed the display.
+        //
+        // This height is FIXED across bar states on purpose. Only the pill
+        // inside it animates. An exclusiveZone that changes size resizes every
+        // tiled window by a frame, which is the bug class behind the Kodi black
+        // screen — see SelectorBar.qml's header.
+        implicitHeight: Theme.s(Theme.barSurfaceHeight)
 
         // ---- Getting out of the way while an app is running ----
         //
@@ -110,7 +136,14 @@ Scope {
         // but release it to 0 when an app is running or launching so fullscreen media apps
         // get the full screen without any reservation.
         WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
-        color: steppedAside ? "transparent" : "#121210"
+
+        // Near-black ground, matching the top of the skin's backdrop gradient.
+        // The pill floats on this; the surface itself draws nothing else.
+        // It stays OPAQUE rather than letting the compositor show through,
+        // because on the terminal workspaces there is no grid surface behind
+        // this one and a transparent band would expose the bare Hyprland
+        // background above the tiled terminals.
+        color: steppedAside ? "transparent" : Theme.bg
 
         // Empty region == click-through. Without this the invisible bar would
         // still swallow every pointer event across the top 300px of the app.
@@ -182,16 +215,19 @@ Scope {
 
         Component.onCompleted: barKeyCatcher.forceActiveFocus()
 
-        // Small debug readout — temporary
+        // Small debug readout — temporary. Do not delete without replacing the
+        // diagnostic: combined with `grim`, this is how the state machine's
+        // exact state gets read off the TV without adding any IPC.
         Text {
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 8
             anchors.rightMargin: 16
             text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
-            color: "#606055"
+            color: Theme.boneDim
+            font.family: Theme.fontMono
             font.pixelSize: 14
-            opacity: 0.7
+            opacity: 0.5
             visible: !barWindow.steppedAside
         }
     }
@@ -279,46 +315,10 @@ Scope {
         // until the app's window actually maps. Without it the user pressed
         // Enter and got bare Hyprland desktop for as long as the app took to
         // start (15-20s for Chromium).
-        Rectangle {
+        LaunchRipple {
             anchors.fill: parent
             visible: nav.launching
-            color: "#0A0A0A"
-
-            // Same 2160-reference scaling as the tiles, so the launch screen
-            // stays the right physical size at any resolution.
-            readonly property real uiScale: height > 0 ? height / 2160 : 1.0
-
-            Column {
-                anchors.centerIn: parent
-                spacing: Math.round(36 * parent.uiScale)
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: nav.launchingLabel
-                    color: "#F5F5F0"
-                    font.pixelSize: Math.round(72 * parent.parent.uiScale)
-                    font.letterSpacing: 2
-                }
-
-                Text {
-                    id: launchDots
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    color: "#BDB76B"
-                    font.pixelSize: Math.round(40 * parent.parent.uiScale)
-                    opacity: 0.85
-                    property int tick: 0
-                    text: "Opening" + ".".repeat(1 + (tick % 3))
-                }
-            }
-
-            // Cheap animated affordance — no shader, no image, just proof the
-            // box hasn't frozen while a slow app starts.
-            Timer {
-                running: nav.launching
-                interval: 450
-                repeat: true
-                onTriggered: launchDots.tick++
-            }
+            appName: nav.launchingLabel
         }
 
 

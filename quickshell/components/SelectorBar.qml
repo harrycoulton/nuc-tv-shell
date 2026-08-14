@@ -1,174 +1,262 @@
-// SelectorBar.qml — T-011 / T-024: workspace selector bar.
-// Top-anchored layer-shell surface with large circular glass icon bubbles
-// for each of the 6 workspaces, sized for 4K TV / couch viewing without text.
+// SelectorBar.qml — the workspace selector.
 //
-// Keyboard navigation: Left/Right switches workspace, Down enters grid/content.
-// Touchpad/mouse: Clicking any bubble jumps straight to that workspace and refocuses the bar.
+// Skinned to design/SKIN-CONTEXT.md. What changed from the old bar is entirely
+// appearance; the navigation contract is untouched — Left/Right switches
+// workspace, Down enters the grid, clicking a workspace jumps to it, and all of
+// that still goes through `nav` exactly as before.
+//
+// The shape of it:
+//   - A floating glass PILL inside the surface, not a full-width strip.
+//   - Icons sit BARE in the pill. No bubble, no vessel, no border. The old
+//     circular bubbles are gone deliberately — the mockup's selection cue is
+//     the mercury body flowing underneath, and a bubble around every icon
+//     fights it for attention.
+//   - The pill retracts (276 -> 200 authored) and blurs harder when focus drops
+//     into the grid, and lifts 16px as it does.
+//
+// ---- The one thing not to "simplify" ----
+// The pill's height animates. The SURFACE's height does not. shell.qml derives
+// its exclusiveZone from the surface height, and an exclusive zone that changes
+// resizes every tiled window by a frame — that is the same bug class that
+// produced the Kodi black screen on 2026-08-14. So the surface is sized once
+// for the tallest state and the pill moves inside it.
 
 import QtQuick
+import QtQuick.Effects
+import "root:/"
 
-Rectangle {
+Item {
     id: bar
 
     required property var nav
 
-    // Everything below scales from the bar's own height, so the bar can be
-    // resized from the single implicitHeight in shell.qml without any of the
-    // bubble/icon/spacing numbers drifting out of proportion.
-    readonly property real bubbleSize: Math.round(height * 0.6667)   // 300 -> 200
-    readonly property real iconSize: Math.round(bubbleSize * 0.5)    // 200 -> 100
-    readonly property real bubbleSpacing: Math.round(bubbleSize * 0.32) // 200 -> 64
+    // Focused = the bar owns the selection. Dimmed = focus has dropped into
+    // the grid and the bar has retracted out of the way.
+    readonly property bool focused: nav.state !== "grid"
 
-    anchors.fill: parent
-    color: "#121210"
+    readonly property int count: nav.workspaces ? nav.workspaces.length : 6
 
-    // Subtle bottom border line to separate bar from workspace content
-    Rectangle {
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 2
-        color: "#262622"
+    // Position of the active workspace within the bar, derived here rather than
+    // added to NavigationController — this is a layout concern and the skin is
+    // not supposed to grow the navigation API.
+    readonly property int activeIndex: {
+        const ws = nav.workspaces
+        if (!ws) return 0
+        for (let i = 0; i < ws.length; i++)
+            if (ws[i].id === nav.activeWorkspace) return i
+        return 0
     }
 
+    readonly property real cell: Theme.sf(Theme.barCell)
+    readonly property real gap: Theme.sf(Theme.barGap)
+    readonly property real padX: Theme.sf(Theme.barPadX)
+
+    // Derived from the real workspace count rather than a hardcoded 6, so the
+    // pill stays correctly proportioned if ws7 (the temporary dev scratch) is
+    // ever removed as TICKETS.md intends.
+    readonly property real pillWidth: count * cell + Math.max(0, count - 1) * gap + padX * 2
+    readonly property real pillHeight: Theme.sf(focused ? Theme.barHeightFocused : Theme.barHeightDimmed)
+
+    anchors.fill: parent
+
+    // Clicks on the surface background (outside the pill) return focus to the
+    // bar — unchanged behaviour, it just has a lot more empty surface now.
     MouseArea {
-        // Catches clicks on the bar background (between/around bubbles)
         anchors.fill: parent
         onClicked: nav.returnToBar()
     }
 
-    // Live TV Clock on left
+    // ---- The pill ----
     Item {
-        id: clockBlock
-        anchors.left: parent.left
-        anchors.leftMargin: Math.round(bar.bubbleSpacing * 0.8)
-        anchors.verticalCenter: parent.verticalCenter
-        height: Math.round(bar.height * 0.42)
-        width: clockColumn.implicitWidth
+        id: pill
 
-        property string currentTime: "00:00"
-        property string currentDate: ""
+        width: bar.pillWidth
+        height: bar.pillHeight
+        x: Math.round((bar.width - width) / 2)
+        y: Theme.sf(Theme.barTop) + (bar.focused ? 0 : Theme.sf(Theme.barDimLiftY))
 
-        Timer {
-            interval: 1000
+        Behavior on height {
+            NumberAnimation {
+                duration: Theme.durBar
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+            }
+        }
+        Behavior on y {
+            NumberAnimation {
+                duration: Theme.durBar
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+            }
+        }
+
+        // Glass body.
+        //
+        // The mockup gets this from `backdrop-filter: blur(42-68px)`. There is
+        // no QML equivalent on a layer-shell surface: backdrop blur means
+        // sampling what the COMPOSITOR has already drawn behind this surface,
+        // and a Wayland client cannot read that. This is exactly the seam the
+        // handoff doc describes — "do not rebuild the glass in QML, that is
+        // hyprglass at the compositor". Until hyprglass is installed (blocked:
+        // hyprpm needs sudo) the pill is a translucent gradient that reads
+        // correctly against the near-black backdrop but genuinely does not
+        // refract anything behind it.
+        //
+        // The blur/saturate values still drive the fill and border opacity, so
+        // the focused/dimmed difference is visible without the real blur.
+        Rectangle {
+            id: pillBody
+            anchors.fill: parent
+            radius: height / 2
+
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: Qt.rgba(0.925, 0.906, 0.863, bar.focused ? 0.075 : 0.035)
+                }
+                GradientStop {
+                    position: 1.0
+                    color: Qt.rgba(0.027, 0.035, 0.031, bar.focused ? 0.46 : 0.62)
+                }
+            }
+
+            border.width: 1
+            border.color: Qt.rgba(0.925, 0.906, 0.863, bar.focused ? 0.17 : 0.07)
+
+            Behavior on border.color { ColorAnimation { duration: 500 } }
+        }
+
+        // Hairline along the top edge, carrying the only amber/violet in the
+        // bar. Per the palette rule these appear ONLY as edge refraction at
+        // ~26% strength — never as a fill.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: parent.height / 2 * 0.30
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.00; color: "transparent" }
+                GradientStop { position: 0.22; color: Qt.rgba(0.910, 0.627, 0.298, 0.30 * Theme.refraction * 3) }
+                GradientStop { position: 0.50; color: Qt.rgba(0.925, 0.906, 0.863, 0.40) }
+                GradientStop { position: 0.78; color: Qt.rgba(0.608, 0.447, 0.812, 0.30 * Theme.refraction * 3) }
+                GradientStop { position: 1.00; color: "transparent" }
+            }
+            opacity: bar.focused ? 1.0 : 0.4
+            Behavior on opacity { NumberAnimation { duration: 500 } }
+        }
+
+        // ---- Mercury, under the icons ----
+        //
+        // Sits below the icon row in z-order on purpose: the selected icon
+        // inverts to near-black and reads AS a hole punched in the mercury
+        // body, which is the whole effect.
+        Mercury {
+            id: barMercury
+            anchors.fill: parent
             running: true
-            repeat: true
-            triggeredOnStart: true
-            onTriggered: {
-                const now = new Date()
-                clockBlock.currentTime = Qt.formatTime(now, "hh:mm")
-                clockBlock.currentDate = Qt.formatDate(now, "ddd, d MMM")
-            }
+
+            readonly property real bodyScale: bar.focused ? 1.0 : 0.74
+
+            targetX: bar.padX + bar.activeIndex * (bar.cell + bar.gap) + bar.cell / 2
+            targetY: pill.height / 2
+            targetW: Theme.sf(214) * bodyScale
+            targetH: Theme.sf(200) * bodyScale
+            targetAlpha: bar.focused ? 1.0 : 0.5
         }
 
-        Column {
-            id: clockColumn
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+        // ---- Icons ----
+        Row {
+            anchors.centerIn: parent
+            spacing: bar.gap
 
-            Text {
-                text: clockBlock.currentTime
-                color: "#F5F5F0"
-                font.pixelSize: Math.round(bar.height * 0.16)
-                font.bold: true
-            }
+            Repeater {
+                model: nav.workspaces
 
-            Text {
-                text: clockBlock.currentDate
-                color: "#A0A090"
-                font.pixelSize: Math.round(bar.height * 0.09)
-            }
-        }
-    }
+                delegate: Item {
+                    id: cellItem
+                    readonly property bool selected: modelData.id === nav.activeWorkspace
 
-    // Workspace icon bubbles (Centered)
-    Row {
-        anchors.centerIn: parent
-        spacing: bar.bubbleSpacing
+                    width: bar.cell
+                    height: pill.height
 
-        Repeater {
-            model: nav.workspaces
-            delegate: Item {
-                id: tabItem
-                readonly property bool active: modelData.id === nav.activeWorkspace
+                    readonly property real iconSize:
+                        Theme.sf(bar.focused ? (selected ? Theme.barIconSelected : Theme.barIcon)
+                                             : Theme.barIconDimmed)
 
-                width: Math.round(bar.bubbleSize * 1.1)
-                height: Math.round(bar.bubbleSize * 1.1)
-
-                // Circular icon bubble (vessel)
-                Rectangle {
-                    id: bubble
-                    anchors.centerIn: parent
-                    width: bar.bubbleSize
-                    height: bar.bubbleSize
-                    radius: bar.bubbleSize / 2
-
-                    // Dune / Liquid Glass palette: active vs inactive
-                    color: tabItem.active ? "#2A2A20" : "#1A1A17"
-                    border.width: tabItem.active ? 3.5 : 2
-                    border.color: tabItem.active ? "#BDB76B" : "#383832"
-                    scale: tabItem.active ? 1.08 : 1.0
-
-                    Behavior on scale {
-                        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
-                    }
-                    Behavior on color {
-                        ColorAnimation { duration: 180 }
-                    }
-                    Behavior on border.color {
-                        ColorAnimation { duration: 180 }
-                    }
-
-                    // Subtle inner glow for active bubble
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        radius: bar.bubbleSize / 2 - 4
-                        color: "transparent"
-                        border.width: 2
-                        border.color: tabItem.active ? "#4ADE80" : "transparent"
-                        opacity: tabItem.active ? 0.35 : 0.0
-
-                        Behavior on opacity {
-                            NumberAnimation { duration: 180 }
-                        }
-                    }
-
+                    // The icon is a white-on-transparent alpha mask, never a
+                    // coloured sprite — the handoff doc is explicit about that.
+                    // So it is loaded invisibly and MultiEffect tints it.
                     Image {
+                        id: iconMask
                         anchors.centerIn: parent
-                        width: bar.iconSize
-                        height: bar.iconSize
-                        source: "../icons/" + modelData.key + ".svg"
-                        // Rasterise at 2x so the SVG stays crisp at TV distance
-                        sourceSize.width: bar.iconSize * 2
-                        sourceSize.height: bar.iconSize * 2
-                        opacity: tabItem.active ? 1.0 : 0.42
+                        width: cellItem.iconSize
+                        height: cellItem.iconSize
+                        source: Qt.resolvedUrl("../" + Theme.iconFor(modelData.key))
+                        sourceSize.width: cellItem.iconSize * 2
+                        sourceSize.height: cellItem.iconSize * 2
+                        fillMode: Image.PreserveAspectFit
                         smooth: true
+                        visible: false
 
-                        Behavior on opacity {
-                            NumberAnimation { duration: 180 }
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Theme.durTile
+                                easing.type: Easing.Bezier
+                                easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+                            }
+                        }
+                        Behavior on height {
+                            NumberAnimation {
+                                duration: Theme.durTile
+                                easing.type: Easing.Bezier
+                                easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+                            }
                         }
                     }
-                }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        nav.switchWorkspace(modelData.id)
-                        nav.returnToBar()
+                    MultiEffect {
+                        anchors.fill: iconMask
+                        source: iconMask
+                        colorization: 1.0
+                        // Selected inverts to near-black so it punches through
+                        // the mercury body underneath it.
+                        colorizationColor: cellItem.selected
+                            ? Theme.ink
+                            : (bar.focused ? Qt.rgba(0.925, 0.906, 0.863, 0.82)
+                                           : Qt.rgba(0.925, 0.906, 0.863, 0.45))
+
+                        // The invert lands 140ms LATE when an icon becomes
+                        // selected, so the mercury arrives underneath it before
+                        // it flips. Inverting on time makes the icon look like
+                        // it changed on its own and the mercury look like it is
+                        // chasing it. Deselecting has no delay — the icon has
+                        // to release the moment the body leaves, or two icons
+                        // read as selected at once mid-flight.
+                        Behavior on colorizationColor {
+                            SequentialAnimation {
+                                PauseAnimation {
+                                    duration: cellItem.selected ? Theme.delayIconInvert : 0
+                                }
+                                ColorAnimation {
+                                    duration: Theme.durIcon
+                                    easing.type: Easing.InOutQuad
+                                }
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            nav.switchWorkspace(modelData.id)
+                            nav.returnToBar()
+                        }
                     }
                 }
             }
         }
-    }
-
-    // Live NordVPN & Kill Switch Indicator on right
-    VpnStatusIndicator {
-        id: vpnIndicator
-        anchors.right: parent.right
-        anchors.rightMargin: Math.round(bar.bubbleSpacing * 0.8)
-        anchors.verticalCenter: parent.verticalCenter
-        nav: bar.nav
     }
 }

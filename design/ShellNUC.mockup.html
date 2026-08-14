@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500&family=IBM+Plex+Mono:wght@300;400;500&display=swap">
+<style>
+@keyframes nDrift{0%,100%{transform:translate3d(-2%,0,0) scale(1)}50%{transform:translate3d(3%,-2%,0) scale(1.1)}}
+@keyframes nBloom{0%,100%{opacity:.42}50%{opacity:.66}}
+@keyframes nRipple{0%{transform:scale(.35);opacity:.9}100%{transform:scale(2.4);opacity:0}}
+@keyframes nCaret{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes nShimmer{0%{transform:translateX(-30%)}100%{transform:translateX(130%)}}
+</style>
+</helmet>
+<div tabindex="0" onKeyDown="{{ onKey }}" style="position:relative;width:3840px;height:2160px;overflow:hidden;background:#070807;outline:none;font-family:'Space Grotesk',system-ui,sans-serif;color:#ece7dc;isolation:isolate">
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <filter id="nGoo" x="-30%" y="-70%" width="160%" height="240%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="26" result="b"></feGaussianBlur>
+      <feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -11" result="g"></feColorMatrix>
+    </filter>
+    <filter id="nGooTiles" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="34" result="b2"></feGaussianBlur>
+      <feColorMatrix in="b2" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="g2"></feColorMatrix>
+    </filter>
+  </defs></svg>
+
+  <div style="position:absolute;inset:0;background:linear-gradient(180deg,#0a0b0a 0%,#070807 50%,#040504 100%)"></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:62%;overflow:hidden">
+    <div style="position:absolute;inset:0;background:linear-gradient(180deg,#0b0d0b 0%,#060706 62%,#040504 100%)"></div>
+    <div style="position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(189,183,107,.35) 28%,rgba(236,231,220,.42) 50%,rgba(189,183,107,.35) 72%,transparent)"></div>
+    <div style="position:absolute;left:22%;right:22%;top:-140px;height:320px;filter:blur(130px);background:radial-gradient(closest-side, rgba(74,222,128,.2), transparent);animation:nBloom 18s ease-in-out infinite"></div>
+    <div style="position:absolute;left:50%;top:60%;transform:translate(-50%,-50%);opacity:.22;font-family:'IBM Plex Mono',monospace;font-size:32px;letter-spacing:.34em;text-transform:uppercase">dune horizon plate — 3840 × 1340</div>
+    <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,5,4,.45) 0%,rgba(4,5,4,.82) 62%,rgba(4,5,4,.96) 100%)"></div>
+  </div>
+  <div style="position:absolute;inset:0;top:8%;height:34%;filter:blur(80px);background:linear-gradient(180deg,transparent,rgba(236,231,220,.045) 50%,transparent);animation:nDrift 34s ease-in-out infinite;pointer-events:none"></div>
+  <div style="position:absolute;inset:0;pointer-events:none;opacity:.45;mix-blend-mode:overlay;background-image:radial-gradient(rgba(236,231,220,.5) 1px, transparent 1.5px);background-size:7px 7px"></div>
+
+  <div style="{{ barStyle }}">
+    <div style="position:absolute;left:0;right:0;top:0;height:1px;border-radius:inherit;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(232,160,76,.3) 22%,rgba(236,231,220,.4) 50%,rgba(155,114,207,.3) 78%,transparent)"></div>
+    <div style="{{ barRowStyle }}">
+      <div style="position:absolute;inset:0;filter:url(#nGoo);pointer-events:none;z-index:1">
+        <div ref="{{ b2 }}" style="{{ mercuryBase }}"></div>
+        <div ref="{{ b1 }}" style="{{ mercuryBase }}"></div>
+        <div ref="{{ b0 }}" style="{{ mercuryBase }}"></div>
+      </div>
+      <sc-for list="{{ nav }}" as="n" hint-placeholder-count="6">
+        <div style="{{ n.cellStyle }}">
+          <div style="{{ n.iconStyle }}"></div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{ showTiles }}" hint-placeholder-val="{{ true }}">
+    <div style="position:absolute;inset:0;z-index:1;filter:url(#nGooTiles);pointer-events:none">
+      <div ref="{{ t2 }}" style="{{ mercuryBase }}"></div>
+      <div ref="{{ t1 }}" style="{{ mercuryBase }}"></div>
+      <div ref="{{ t0 }}" style="{{ mercuryBase }}"></div>
+    </div>
+    <div style="position:absolute;inset:0;z-index:2">
+      <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="4">
+        <div style="{{ t.wrapStyle }}">
+          <div style="{{ t.blobStyle }}">
+            <div style="{{ t.halftoneStyle }}"></div>
+            <div style="{{ t.coreStyle }}"></div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showUtil }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;left:150px;right:150px;top:620px;display:flex;gap:70px;z-index:2">
+      <div style="{{ u0 }}">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:30px;letter-spacing:.28em;color:rgba(236,231,220,.6)">VOLUME</div>
+        <div style="margin-top:auto;font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.2em;color:rgba(236,231,220,.28)">widget tbd</div>
+      </div>
+      <div style="{{ u1 }}">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:30px;letter-spacing:.28em;color:rgba(236,231,220,.6)">AUDIO OUTPUT</div>
+        <div style="margin-top:auto;font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.2em;color:rgba(236,231,220,.28)">widget tbd</div>
+      </div>
+      <div style="{{ u2 }}">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:30px;letter-spacing:.28em;color:rgba(236,231,220,.6)">VPN</div>
+        <div style="margin-top:auto;font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.2em;color:rgba(236,231,220,.28)">widget tbd</div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showTerm }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;left:150px;right:150px;top:580px;bottom:420px;display:flex;gap:44px;z-index:2">
+      <div style="flex:1;min-width:0;position:relative;border-radius:34px;overflow:hidden;background:linear-gradient(180deg,rgba(236,231,220,.055),rgba(7,9,8,.5));border:1px solid rgba(236,231,220,.14);padding:44px;box-sizing:border-box;font-family:'IBM Plex Mono',monospace;font-size:30px;line-height:1.9;color:rgba(236,231,220,.72)">
+        <div style="color:rgba(189,183,107,.95)">claude ~/.config/quickshell</div>
+        <div>&gt; reading CLAUDE.md …</div>
+        <div>&gt; ticket t-014 selector mercury</div>
+        <div style="display:flex;gap:12px">&gt; <span style="display:inline-block;width:18px;height:32px;background:#ece7dc;animation:nCaret 1.1s steps(1) infinite"></span></div>
+      </div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:44px">
+        <div style="flex:none;height:calc((100% - 44px) / 2);box-sizing:border-box;position:relative;border-radius:34px;overflow:hidden;background:linear-gradient(180deg,rgba(236,231,220,.05),rgba(7,9,8,.55));border:1px solid rgba(236,231,220,.14)">
+          <div style="padding:40px;font-family:'IBM Plex Mono',monospace;font-size:28px;line-height:1.8;color:rgba(236,231,220,.55)">
+            <div style="color:rgba(74,222,128,.8)">~ ❯ asciiquarium</div>
+            <div style="opacity:.5">&gt;&lt;((º&gt;   ·   ·  &lt;º))&gt;&lt;</div>
+            <div style="opacity:.35">·   ~~~~~   ·   ~~~~</div>
+          </div>
+          <div style="position:absolute;left:34px;bottom:30px;font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.24em;color:rgba(236,231,220,.28)">IDLE</div>
+        </div>
+        <div style="flex:none;height:calc((100% - 44px) / 2);box-sizing:border-box;position:relative;border-radius:34px;overflow:hidden;background:linear-gradient(180deg,rgba(236,231,220,.05),rgba(7,9,8,.55));border:1px solid rgba(236,231,220,.14)">
+          <div style="padding:40px;font-family:'IBM Plex Mono',monospace;font-size:28px;line-height:1.9;color:rgba(236,231,220,.6)">
+            <div>~ ❯ btop</div>
+            <div>cpu 14% · mem 3.1/16G · 44°C</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showRipple }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;inset:0;z-index:6;pointer-events:none">
+      <div style="position:absolute;left:50%;top:56%;width:900px;height:900px;margin:-450px 0 0 -450px;border-radius:46% 54% 52% 48% / 56% 44% 58% 42%;border:4px solid rgba(236,231,220,.7);animation:nRipple 1.4s cubic-bezier(.16,1,.3,1) infinite"></div>
+      <div style="position:absolute;left:50%;top:56%;width:900px;height:900px;margin:-450px 0 0 -450px;border-radius:50%;border:3px solid rgba(189,183,107,.5);animation:nRipple 1.4s cubic-bezier(.16,1,.3,1) .28s infinite"></div>
+      <div style="position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:900px;height:520px;border-radius:44% 56% 50% 50% / 54% 46% 54% 46%;background:linear-gradient(180deg,rgba(236,231,220,.22),rgba(7,9,8,.5));border:1px solid rgba(236,231,220,.4);box-shadow:0 0 200px rgba(236,231,220,.2)"></div>
+      <div style="position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);font-family:'IBM Plex Mono',monospace;font-size:38px;letter-spacing:.3em;text-transform:uppercase">launching {{ launchName }}</div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showDissolve }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;inset:0;z-index:7;pointer-events:none;backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3)">
+      <div style="position:absolute;inset:0;opacity:.8;background:linear-gradient(90deg, rgba(232,160,76,.14), rgba(155,114,207,.12) 50%, rgba(236,231,220,.06))"></div>
+      <div style="position:absolute;inset:0;background:radial-gradient(70% 60% at 50% 50%, rgba(236,231,220,.14), transparent 70%)"></div>
+      <div style="position:absolute;top:0;bottom:0;width:38%;background:linear-gradient(90deg,transparent,rgba(236,231,220,.22),transparent);animation:nShimmer 2.2s ease-in-out infinite"></div>
+      <div style="position:absolute;left:50%;bottom:200px;transform:translateX(-50%);font-family:'IBM Plex Mono',monospace;font-size:34px;letter-spacing:.32em;text-transform:uppercase;color:rgba(236,231,220,.8)">glass dissolve · 340 ms</div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showKill }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;inset:0;z-index:8;background:rgba(4,5,4,.72);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);display:flex;align-items:center;justify-content:center">
+      <div style="position:relative;width:2100px;padding:100px 110px;box-sizing:border-box;border-radius:60px 48px 56px 44px / 48px 60px 44px 56px;background:linear-gradient(180deg,rgba(236,231,220,.1),rgba(7,9,8,.6));border:2px solid rgba(232,160,76,.55);box-shadow:0 0 220px rgba(232,160,76,.18)">
+        <div style="display:flex;align-items:center;gap:34px">
+          <div style="width:44px;height:44px;border-radius:52% 48% 42% 58%;background:#E8A04C;box-shadow:0 0 60px rgba(232,160,76,.8)"></div>
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:34px;letter-spacing:.32em;color:rgba(232,160,76,.95)">KILL SWITCH ACTIVE</div>
+        </div>
+        <div style="margin-top:44px;font-size:96px;font-weight:300;line-height:1.1">VPN down — all traffic blocked</div>
+        <div style="margin-top:40px;font-family:'IBM Plex Mono',monospace;font-size:34px;letter-spacing:.14em;line-height:2;color:rgba(236,231,220,.6)">
+          <div>LAST NODE &nbsp;UK #2471 · LONDON</div>
+          <div>RECONNECTING · ATTEMPT 3</div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <div style="position:absolute;left:150px;bottom:126px;display:flex;flex-direction:column;gap:14px;z-index:3">
+    <div style="display:flex;align-items:baseline;gap:22px">
+      <div style="font-size:124px;font-weight:300;line-height:.9;letter-spacing:-.02em">21:47</div>
+      <div style="font-family:'IBM Plex Mono',monospace;font-size:28px;letter-spacing:.2em;color:rgba(236,231,220,.38)">CEST</div>
+    </div>
+    <div style="font-family:'IBM Plex Mono',monospace;font-size:28px;letter-spacing:.28em;text-transform:uppercase;color:rgba(236,231,220,.48)">fri 14 aug</div>
+    <div style="display:flex;align-items:center;gap:24px;margin-top:6px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:16px;height:16px;border-radius:48% 52% 56% 44%;background:rgba(189,183,107,.9)"></div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:28px;letter-spacing:.14em;color:rgba(236,231,220,.68)">28°</div>
+      </div>
+      <div style="width:1px;height:34px;background:rgba(236,231,220,.14)"></div>
+      <div style="display:flex;align-items:flex-end;gap:6px">
+        <div style="width:7px;height:10px;background:rgba(236,231,220,.45)"></div>
+        <div style="width:7px;height:16px;background:rgba(236,231,220,.45)"></div>
+        <div style="width:7px;height:22px;background:rgba(236,231,220,.45)"></div>
+        <div style="width:7px;height:28px;background:#4ADE80"></div>
+      </div>
+      <div style="font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.2em;color:rgba(236,231,220,.3)">VPN UK · NORDLYNX</div>
+    </div>
+  </div>
+
+  <div style="position:absolute;right:150px;bottom:134px;z-index:3;text-align:right;font-family:'IBM Plex Mono',monospace;font-size:26px;letter-spacing:.24em;color:rgba(236,231,220,.26);text-transform:uppercase;line-height:2.1">
+    <div>{{ hintA }}</div>
+    <div>{{ hintB }}</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:3840,&quot;height&quot;:2160},&quot;workspace&quot;:{&quot;editor&quot;:&quot;int&quot;,&quot;default&quot;:0,&quot;min&quot;:0,&quot;max&quot;:5,&quot;tsType&quot;:&quot;number&quot;},&quot;focus&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;bar&quot;,&quot;grid&quot;],&quot;default&quot;:&quot;bar&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;overlay&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;none&quot;,&quot;ripple&quot;,&quot;dissolve&quot;,&quot;killswitch&quot;],&quot;default&quot;:&quot;none&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;refraction&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:26,&quot;min&quot;:0,&quot;max&quot;:100,&quot;unit&quot;:&quot;%&quot;,&quot;tsType&quot;:&quot;number&quot;},&quot;autoCycle&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;}}">
+const BONE = '#ece7dc', KHAKI = '#BDB76B';
+const HALF = 'radial-gradient(rgba(7,8,7,.55) 1px, transparent 1.6px)';
+const BLOBS = [
+  '46% 54% 58% 42% / 52% 44% 56% 48%', '58% 42% 45% 55% / 44% 58% 42% 56%',
+  '40% 60% 52% 48% / 60% 40% 60% 40%', '52% 48% 38% 62% / 46% 56% 44% 54%',
+  '62% 38% 55% 45% / 54% 48% 52% 46%', '44% 56% 48% 52% / 58% 42% 58% 42%',
+  '50% 50% 62% 38% / 42% 60% 40% 58%', '56% 44% 52% 48% / 50% 52% 48% 50%',
+  '38% 62% 44% 56% / 56% 46% 54% 44%', '60% 40% 48% 52% / 48% 56% 44% 52%',
+  '48% 52% 56% 44% / 62% 38% 62% 38%', '54% 46% 40% 60% / 40% 62% 38% 60%'
+];
+const WS = [
+  { key: 'media', title: 'Media', apps: ['Kodi', 'YouTube TV', 'Channel 4', 'Mubi'] },
+  { key: 'audio', title: 'DJ', apps: ['Mixxx', 'Nicotine+', 'Library'] },
+  { key: 'gaming', title: 'Gaming', apps: ['Steam Big Picture', 'Recent', 'Emulation', 'Library'] },
+  { key: 'utilities', title: 'Util', apps: ['Volume', 'Audio Output', 'VPN'] },
+  { key: 'terminal', title: 'Terminal', apps: [] },
+  { key: 'computer', title: 'Apps', apps: ['Files', 'Chromium', 'Kitty', 'Btop', 'Wofi', 'GIMP', 'Obsidian', 'Mixxx', 'Steam', 'Kodi', 'Settings', 'Desktop'] }
+];
+const CELL = 230, GAP = 90, PADX = 80;
+// three mercury bodies per group: [stiffness, damping, size scale]
+const BODIES = [[210, .74, 1], [130, .82, .82], [88, .9, .62]];
+
+class Component extends DCLogic {
+  state = { ws: this.props.workspace ?? 0, app: 0, row: this.props.focus === 'grid' ? 1 : 0 };
+
+  constructor(props) {
+    super(props);
+    this.refsBar = [React.createRef(), React.createRef(), React.createRef()];
+    this.refsTile = [React.createRef(), React.createRef(), React.createRef()];
+    this.sim = { bar: null, tile: null };
+  }
+
+  componentDidMount() {
+    this.mounted = true;
+    this.last = performance.now();
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+    if (this.props.autoCycle) this.iv = setInterval(() => this.move(1), 2200);
+  }
+  componentWillUnmount() { this.mounted = false; clearInterval(this.iv); cancelAnimationFrame(this.raf); }
+
+  barTarget() {
+    const active = this.state.row === 0;
+    const s = active ? 1 : .74;
+    return { x: PADX + this.state.ws * (CELL + GAP) + CELL / 2, y: (active ? 276 : 200) / 2, w: 214 * s, h: 200 * s, o: active ? 1 : .5 };
+  }
+  tileTarget() {
+    const s = this.state, ws = WS[s.ws], n = ws.apps.length;
+    if (!n) return null;
+    const g = this.tileGeom(s.ws, Math.min(s.app, n - 1), n);
+    const d = (s.ws === 5 ? g.h * .62 : g.h * .68) * 1.02;
+    return { x: g.x + g.w / 2, y: g.y + g.h / 2 - (s.row === 1 ? 20 : 0), w: d, h: d, o: s.row === 1 ? 1 : 0 };
+  }
+
+  ensure(key, target) {
+    if (!target) return null;
+    if (!this.sim[key]) this.sim[key] = BODIES.map(() => ({ x: target.x, y: target.y, vx: 0, vy: 0, o: target.o }));
+    return this.sim[key];
+  }
+
+  loop(now) {
+    if (!this.mounted) return;
+    const dt = Math.min((now - this.last) / 1000, 1 / 30);
+    this.last = now;
+    this.tick('bar', this.barTarget(), this.refsBar, dt);
+    this.tick('tile', this.tileTarget(), this.refsTile, dt);
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  tick(key, target, refs, dt) {
+    const bodies = this.ensure(key, target);
+    if (!bodies || !target) return;
+    for (let i = 0; i < bodies.length; i++) {
+      const [k, damp, scale] = BODIES[i];
+      const b = bodies[i];
+      const c = 2 * Math.sqrt(k) * damp;
+      b.vx += (k * (target.x - b.x) - c * b.vx) * dt;
+      b.vy += (k * (target.y - b.y) - c * b.vy) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      b.o += (target.o - b.o) * Math.min(dt * 9, 1);
+      const el = refs[i].current;
+      if (!el) continue;
+      const sx = Math.min(Math.abs(b.vx) / 2600, .42), sy = Math.min(Math.abs(b.vy) / 2600, .42);
+      const w = target.w * scale, h = target.h * scale;
+      el.style.width = w + 'px'; el.style.height = h + 'px';
+      el.style.opacity = b.o.toFixed(3);
+      el.style.borderRadius = BLOBS[(this.state.ws + i * 4) % 12];
+      el.style.transform = `translate(${b.x - w / 2}px, ${b.y - h / 2}px) scale(${(1 + sx - sy * .5).toFixed(3)}, ${(1 + sy - sx * .5).toFixed(3)}) rotate(${(b.vx * .0022).toFixed(2)}deg)`;
+    }
+  }
+
+  move(d) { this.setState(s => ({ ws: (s.ws + d + 6) % 6, app: 0 })); }
+
+  onKey = (e) => {
+    const s = this.state, n = WS[s.ws].apps.length; let h = true;
+    if (e.key === 'ArrowRight') { if (s.row === 0) this.move(1); else if (n) this.setState({ app: (s.app + 1) % n }); }
+    else if (e.key === 'ArrowLeft') { if (s.row === 0) this.move(-1); else if (n) this.setState({ app: (s.app + n - 1) % n }); }
+    else if (e.key === 'ArrowDown') { if (s.row === 0 && n) this.setState({ row: 1 }); else if (s.row === 1 && s.ws === 5) this.setState({ app: Math.min(s.app + 6, n - 1) }); }
+    else if (e.key === 'ArrowUp') { if (s.row === 1 && (s.ws !== 5 || s.app < 6)) this.setState({ row: 0 }); else if (s.row === 1) this.setState({ app: s.app - 6 }); }
+    else h = false;
+    if (h) { e.preventDefault(); e.stopPropagation(); }
+  };
+
+  tileGeom(ws, i, n) {
+    if (ws === 5) {
+      const w = 480, h = 300, gx = 56, gy = 50, cols = 6;
+      const total = cols * w + (cols - 1) * gx, left = (3840 - total) / 2;
+      return { x: left + (i % cols) * (w + gx), y: 600 + Math.floor(i / cols) * (h + gy), w, h };
+    }
+    const w = n === 3 ? 800 : 700, h = n === 3 ? 560 : 520, g = 90;
+    const total = n * w + (n - 1) * g, left = (3840 - total) / 2;
+    return { x: left + i * (w + g), y: n === 3 ? 600 : 620, w, h };
+  }
+
+  renderVals() {
+    const p = this.props, s = this.state;
+    const ov = p.overlay || 'none';
+    const active = s.row === 0;
+    const ws = WS[s.ws], n = ws.apps.length;
+    const barH = active ? 276 : 200;
+    const barW = 6 * CELL + 5 * GAP + PADX * 2;
+    const refr = (p.refraction ?? 26) / 100;
+
+    const barStyle = `position:absolute;left:50%;top:84px;transform:translateX(-50%) translateY(${active ? 0 : -16}px);width:${barW}px;height:${barH}px;border-radius:${barH / 2}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;z-index:5;background:linear-gradient(180deg, rgba(236,231,220,${active ? .075 : .035}), rgba(7,9,8,${active ? .46 : .62}));border:1px solid rgba(236,231,220,${active ? .17 : .07});backdrop-filter:blur(${active ? 42 : 68}px) saturate(${active ? 1.1 : .6});-webkit-backdrop-filter:blur(${active ? 42 : 68}px) saturate(${active ? 1.1 : .6});box-shadow:0 50px 130px rgba(0,0,0,.55), inset 0 1px 0 rgba(236,231,220,${active ? .13 : .05}), 0 0 90px rgba(232,160,76,${(active ? .1 : .03) * refr * 3});transition:height .6s cubic-bezier(.22,1,.28,1), transform .6s cubic-bezier(.22,1,.28,1), background .5s ease, border-color .5s ease, backdrop-filter .5s ease, box-shadow .5s ease`;
+    const barRowStyle = `position:relative;width:${barW}px;height:100%;display:flex;align-items:center;justify-content:center;gap:${GAP}px;padding:0 ${PADX}px;box-sizing:border-box;flex:none`;
+    const mercuryBase = `position:absolute;left:0;top:0;width:10px;height:10px;background:${BONE};will-change:transform;transform:translate(-9999px,-9999px)`;
+
+    const nav = WS.map((w, i) => {
+      const sel = i === s.ws;
+      const size = active ? (sel ? 128 : 112) : 88;
+      return {
+        cellStyle: `position:relative;z-index:2;width:${CELL}px;display:flex;align-items:center;justify-content:center`,
+        iconStyle: `width:${size}px;height:${size}px;mask:url('icons/${w.key}.png') center/contain no-repeat;-webkit-mask:url('icons/${w.key}.png') center/contain no-repeat;background:${sel ? '#0a0c0b' : (active ? 'rgba(236,231,220,.82)' : 'rgba(236,231,220,.45)')};transition:background .34s ease ${sel ? '.14s' : '0s'}, width .55s cubic-bezier(.22,1,.28,1), height .55s cubic-bezier(.22,1,.28,1)`
+      };
+    });
+
+    const tiles = ws.apps.map((name, i) => {
+      const g = this.tileGeom(s.ws, i, n);
+      const sel = s.row === 1 && i === s.app;
+      const shape = BLOBS[(i * 5 + s.ws * 2) % 12];
+      const small = s.ws === 5;
+      const d = small ? g.h * .62 : g.h * .68;
+      return {
+        wrapStyle: `position:absolute;left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px;display:flex;align-items:center;justify-content:center;transform:translateY(${sel ? -20 : 0}px) scale(${sel ? 1.03 : 1});transition:transform .6s cubic-bezier(.22,1,.28,1)`,
+        blobStyle: `position:relative;width:${d}px;height:${d}px;border-radius:${shape};overflow:hidden;background:${sel ? 'transparent' : 'linear-gradient(180deg, rgba(236,231,220,.13), rgba(7,9,8,.4))'};border:1px solid ${sel ? 'transparent' : 'rgba(236,231,220,.16)'};backdrop-filter:blur(${sel ? 0 : 26}px);-webkit-backdrop-filter:blur(${sel ? 0 : 26}px);box-shadow:${sel ? 'none' : `inset 0 3px 20px rgba(236,231,220,.1), 0 24px 60px rgba(0,0,0,.4), 0 0 50px rgba(155,114,207,${.18 * refr * 2})`};transition:all .55s cubic-bezier(.22,1,.28,1)`,
+        halftoneStyle: `position:absolute;inset:0;pointer-events:none;opacity:${sel ? .4 : .2};background-image:${HALF};background-size:${small ? 6 : 8}px ${small ? 6 : 8}px;transition:opacity .5s ease`,
+        coreStyle: `position:absolute;left:50%;top:50%;width:42%;height:42%;transform:translate(-50%,-50%);border-radius:${BLOBS[(i + 3) % 12]};background:${sel ? 'rgba(10,12,11,.88)' : 'rgba(236,231,220,.36)'};transition:background .42s ease .12s, border-radius .7s ease`
+      };
+    });
+
+    const uBox = (i) => {
+      const sel = s.row === 1 && i === s.app;
+      return `flex:1;min-height:520px;display:flex;flex-direction:column;position:relative;padding:56px 60px;box-sizing:border-box;border-radius:34px;overflow:hidden;background:linear-gradient(180deg, rgba(236,231,220,${sel ? .1 : .05}), rgba(7,9,8,.5));border:1px solid rgba(236,231,220,${sel ? .55 : .12});box-shadow:${sel ? '0 40px 90px rgba(0,0,0,.5), inset 0 0 70px rgba(236,231,220,.05)' : '0 24px 60px rgba(0,0,0,.4)'};transition:all .55s cubic-bezier(.22,1,.28,1)`;
+    };
+
+    return {
+      barStyle, barRowStyle, mercuryBase, nav, tiles,
+      b0: this.refsBar[0], b1: this.refsBar[1], b2: this.refsBar[2],
+      t0: this.refsTile[0], t1: this.refsTile[1], t2: this.refsTile[2],
+      onKey: this.onKey,
+      wsTitle: ws.title,
+      showTiles: s.ws !== 3 && s.ws !== 4,
+      showUtil: s.ws === 3, showTerm: s.ws === 4,
+      showRipple: ov === 'ripple', showDissolve: ov === 'dissolve', showKill: ov === 'killswitch',
+      launchName: ws.apps[s.app] || 'Kodi',
+      u0: uBox(0), u1: uBox(1), u2: uBox(2),
+      hintA: s.row === 0 ? '◀ ▶  workspace' : (s.ws === 3 ? '◀ ▶  control' : '◀ ▶  app'),
+      hintB: s.row === 0 ? '▼  enter workspace' : '▲  back  ·  ⏎  launch'
+    };
+  }
+}
+</script>
+</body>
+</html>

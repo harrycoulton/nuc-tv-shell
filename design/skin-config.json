@@ -1,0 +1,356 @@
+{
+  "note": "Authored at 3840x2160. Halve every px value for the 1080p NUC output.",
+  "authoredSize": {
+    "width": 3840,
+    "height": 2160
+  },
+  "targetSize": {
+    "width": 1920,
+    "height": 1080
+  },
+  "palette": {
+    "bg": "#070807",
+    "bgLow": "#040504",
+    "surface": "#0B0D0B",
+    "bone": "#ECE7DC",
+    "boneDim": "rgba(236,231,220,0.45)",
+    "ink": "#0A0C0B",
+    "khaki": "#BDB76B",
+    "green": "#4ADE80",
+    "refractionAmber": "#E8A04C",
+    "refractionViolet": "#9B72CF",
+    "refractionStrength": 0.26
+  },
+  "type": {
+    "primary": "Space Grotesk (target: Caer)",
+    "mono": "IBM Plex Mono",
+    "wsTitle": 84,
+    "wsMeta": 27,
+    "clock": 124,
+    "metaMono": 26,
+    "minOnScreen": 26
+  },
+  "bar": {
+    "top": 84,
+    "width": 2370,
+    "heightFocused": 276,
+    "heightDimmed": 200,
+    "cell": 230,
+    "gap": 90,
+    "padX": 80,
+    "iconSelected": 128,
+    "icon": 112,
+    "iconDimmed": 88,
+    "blurFocused": 42,
+    "blurDimmed": 68,
+    "saturateFocused": 1.1,
+    "saturateDimmed": 0.6,
+    "dimLiftY": -16,
+    "bubbles": false,
+    "ribbedGlass": false
+  },
+  "mercury": {
+    "bodies": [
+      {
+        "name": "lead",
+        "k": 210,
+        "damping": 0.74,
+        "size": 1
+      },
+      {
+        "name": "mid",
+        "k": 130,
+        "damping": 0.82,
+        "size": 0.82
+      },
+      {
+        "name": "trail",
+        "k": 88,
+        "damping": 0.9,
+        "size": 0.62
+      }
+    ],
+    "integrator": "v += (k*(target-x) - 2*sqrt(k)*damping*v) * dt; x += v*dt",
+    "stretch": {
+      "velocityDivisor": 2600,
+      "max": 0.42,
+      "rotateFactor": 0.0022
+    },
+    "goo": {
+      "blurSigmaBar": 26,
+      "blurSigmaTiles": 34,
+      "alphaMatrix": [
+        26,
+        -11
+      ],
+      "sdfEquivalent": "smin(k = 0.35 * bodyRadius)"
+    },
+    "barBody": {
+      "width": 214,
+      "height": 200,
+      "dimScale": 0.74
+    },
+    "runsInGrid": true
+  },
+  "blobs": [
+    "46% 54% 58% 42% / 52% 44% 56% 48%",
+    "58% 42% 45% 55% / 44% 58% 42% 56%",
+    "40% 60% 52% 48% / 60% 40% 60% 40%",
+    "52% 48% 38% 62% / 46% 56% 44% 54%",
+    "62% 38% 55% 45% / 54% 48% 52% 46%",
+    "44% 56% 48% 52% / 58% 42% 58% 42%",
+    "50% 50% 62% 38% / 42% 60% 40% 58%",
+    "56% 44% 52% 48% / 50% 52% 48% 50%",
+    "38% 62% 44% 56% / 56% 46% 54% 44%",
+    "60% 40% 48% 52% / 48% 56% 44% 52%",
+    "48% 52% 56% 44% / 62% 38% 62% 38%",
+    "54% 46% 40% 60% / 40% 62% 38% 60%"
+  ],
+  "grid": {
+    "tileLabels": false,
+    "placeholderIcon": "centred blob at 42% of tile blob diameter",
+    "standard": {
+      "top": 620,
+      "tileWidth": 700,
+      "tileHeight": 520,
+      "gap": 90,
+      "blobDiameter": "0.68 * tileHeight"
+    },
+    "threeUp": {
+      "tileWidth": 800,
+      "tileHeight": 560,
+      "top": 600
+    },
+    "appsLauncher": {
+      "top": 600,
+      "cols": 6,
+      "tileWidth": 480,
+      "tileHeight": 300,
+      "gapX": 56,
+      "gapY": 50,
+      "blobDiameter": "0.62 * tileHeight"
+    },
+    "selectedLift": -20,
+    "selectedScale": 1.03,
+    "easing": "cubic-bezier(.22,1,.28,1)",
+    "duration": 600,
+    "workspaceHeader": false,
+    "note": "grid renders directly beneath the top bar — no title/count strip"
+  },
+  "halftone": {
+    "dotGrid": 7,
+    "tileDotGrid": 8,
+    "blend": "overlay",
+    "opacityFrame": 0.45,
+    "opacityTile": 0.2
+  },
+  "backdrop": {
+    "dunePlate": {
+      "anchor": "bottom",
+      "heightPct": 62,
+      "status": "placeholder — drop render"
+    },
+    "horizonLine": 1,
+    "greenBloomOpacity": [
+      0.42,
+      0.66
+    ],
+    "hazeAnimationSeconds": 34
+  },
+  "overlays": {
+    "launchRipple": {
+      "rings": 2,
+      "scale": [
+        0.35,
+        2.4
+      ],
+      "durationMs": 1400,
+      "stagger": 280
+    },
+    "glassDissolve": {
+      "durationMs": 340,
+      "blur": 22,
+      "sweep": "amber → violet"
+    },
+    "killSwitch": {
+      "accent": "#E8A04C",
+      "backdropBlur": 30
+    }
+  },
+  "workspaces": [
+    {
+      "index": 1,
+      "key": "media",
+      "title": "Media",
+      "icon": "icons/media.png",
+      "layout": "blobGrid",
+      "tiles": [
+        {
+          "name": "Kodi",
+          "exec": "kodi",
+          "mode": "native-fullscreen"
+        },
+        {
+          "name": "YouTube TV",
+          "exec": "chromium --kiosk --app=https://www.youtube.com/tv"
+        },
+        {
+          "name": "Channel 4",
+          "exec": "chromium --kiosk --app=https://www.channel4.com"
+        },
+        {
+          "name": "Mubi",
+          "exec": "chromium --kiosk --app=https://mubi.com"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "key": "dj",
+      "title": "DJ",
+      "icon": "icons/audio.png",
+      "layout": "blobGrid",
+      "tiles": [
+        {
+          "name": "Mixxx",
+          "exec": "mixxx",
+          "mode": "native-fullscreen"
+        },
+        {
+          "name": "Nicotine+",
+          "exec": "nicotine"
+        },
+        {
+          "name": "Library",
+          "exec": "TBD"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "key": "gaming",
+      "title": "Gaming",
+      "icon": "icons/gaming.png",
+      "layout": "blobGrid",
+      "tiles": [
+        {
+          "name": "Steam Big Picture",
+          "exec": "steam -bigpicture"
+        },
+        {
+          "name": "Recent",
+          "exec": "dynamic-from-steam"
+        },
+        {
+          "name": "Emulation",
+          "exec": "TBD"
+        },
+        {
+          "name": "Library",
+          "exec": "dynamic-from-steam"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "key": "util",
+      "title": "Util",
+      "icon": "icons/utilities.png",
+      "layout": "rectWidgets",
+      "status": "placeholder — widget design is a later ticket",
+      "tiles": [
+        {
+          "name": "Volume"
+        },
+        {
+          "name": "Audio Output"
+        },
+        {
+          "name": "VPN"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "key": "terminal",
+      "title": "Terminal",
+      "icon": "icons/terminal.png",
+      "layout": "tiledTerminals",
+      "panes": [
+        {
+          "region": "left-half",
+          "use": "claude code terminal"
+        },
+        {
+          "region": "right-top-quarter",
+          "use": "terminal running asciiquarium (idle)"
+        },
+        {
+          "region": "right-bottom-quarter",
+          "use": "user terminal / btop"
+        }
+      ],
+      "constraint": "the two right quarters must be equal height"
+    },
+    {
+      "index": 6,
+      "key": "apps",
+      "title": "Apps",
+      "icon": "icons/computer.png",
+      "layout": "blobGridSmall",
+      "tiles": [
+        {
+          "name": "Files"
+        },
+        {
+          "name": "Chromium"
+        },
+        {
+          "name": "Kitty"
+        },
+        {
+          "name": "Btop"
+        },
+        {
+          "name": "Wofi"
+        },
+        {
+          "name": "GIMP"
+        },
+        {
+          "name": "Obsidian"
+        },
+        {
+          "name": "Mixxx"
+        },
+        {
+          "name": "Steam"
+        },
+        {
+          "name": "Kodi"
+        },
+        {
+          "name": "Settings"
+        },
+        {
+          "name": "Desktop"
+        }
+      ]
+    }
+  ],
+  "navigation": {
+    "modifiers": "none — bare arrows only",
+    "barState": {
+      "left": "prev workspace",
+      "right": "next workspace",
+      "down": "enter grid"
+    },
+    "gridState": {
+      "left": "prev tile",
+      "right": "next tile",
+      "up": "leave grid (top row) / row up",
+      "down": "row down",
+      "enter": "launch"
+    }
+  }
+}
