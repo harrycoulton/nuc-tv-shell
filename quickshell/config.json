@@ -1,6 +1,6 @@
 {
   "//wallpaper": "Backdrop image for the shell. Absolute path or file:// URL. Drop your own image in and point this at it; set to \"\" for the plain dark background. Rendered by ContentGrid, NOT by a wallpaper daemon — the shell's backdrop is opaque, so a desktop wallpaper would never show through it.",
-  "wallpaper": "/usr/share/hypr/wall0.png",
+  "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",
 
   "palette": {
     "primaryBackground": "#0A0A0A",
