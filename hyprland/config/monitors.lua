@@ -51,9 +51,24 @@
 -- path runs through the USB-C/Thunderbolt output. That did NOT turn out to be
 -- a bottleneck (4K@60 works over it), but it's the first thing to re-check if
 -- bandwidth problems reappear.
+-- RESOLUTION: driven at 1440p, not the panel's native 4K (user's call,
+-- 2026-08-14) to take load off the Iris Plus 640 — 3.69M pixels/frame instead
+-- of 8.29M, a 2.25x reduction. The panel is 43" (95x54cm per EDID; the 1872mm
+-- figure in the DTD is the usual TV over-report), and at a ~2.5m couch
+-- distance the eye resolves roughly 1080p, so 4K was beyond visible anyway.
+--
+-- Worth knowing if this ever looks soft: 1920x1080 -> 3840x2160 is exactly 2x
+-- in each axis (clean integer scaling), whereas 2560x1440 -> 3840x2160 is 1.5x
+-- and needs interpolation. So 1080p may actually look SHARPER than 1440p here
+-- while being 4x lighter. Both are available at 60Hz — swapping the mode line
+-- is the whole experiment.
+--
+-- The Quickshell UI scales with this automatically: the bar is a fraction of
+-- screen height and tiles derive from a 2160px reference via uiScale, so the
+-- interface keeps its physical size on the TV at any of these modes.
 hl.monitor({
     output   = MONITOR1,
-    mode     = "3840x2160@60",
+    mode     = "2560x1440@59.95",
     position = "auto",
     scale    = "auto",
 })

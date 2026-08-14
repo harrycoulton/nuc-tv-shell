@@ -59,8 +59,13 @@ Scope {
         // CLAUDE.md specs "~60-80px on 1080p" (= 120-160px at 4K), but 160 was
         // rendered on the actual TV and rejected: the spec figure predates the
         // content tiles, and at 160 the bubbles read undersized next to them.
-        // 300 is the deliberate on-hardware choice, not an oversight.
-        implicitHeight: 300
+        // 300-at-4K is the deliberate on-hardware choice, not an oversight.
+        //
+        // Expressed as a FRACTION of screen height rather than absolute pixels
+        // so the bar keeps its physical size on the TV at any resolution. As a
+        // flat 300px it was 14% of a 4K screen but would have been 21% at
+        // 1440p and 28% at 1080p — the bar would have swallowed the display.
+        implicitHeight: Math.round((screen ? screen.height : 2160) * 0.1389)
 
         // ---- Getting out of the way while an app is running ----
         //
@@ -192,15 +197,19 @@ Scope {
             visible: nav.launching
             color: "#0A0A0A"
 
+            // Same 2160-reference scaling as the tiles, so the launch screen
+            // stays the right physical size at any resolution.
+            readonly property real uiScale: height > 0 ? height / 2160 : 1.0
+
             Column {
                 anchors.centerIn: parent
-                spacing: 36
+                spacing: Math.round(36 * parent.uiScale)
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: nav.launchingLabel
                     color: "#F5F5F0"
-                    font.pixelSize: 72
+                    font.pixelSize: Math.round(72 * parent.parent.uiScale)
                     font.letterSpacing: 2
                 }
 
@@ -208,7 +217,7 @@ Scope {
                     id: launchDots
                     anchors.horizontalCenter: parent.horizontalCenter
                     color: "#BDB76B"
-                    font.pixelSize: 40
+                    font.pixelSize: Math.round(40 * parent.parent.uiScale)
                     opacity: 0.85
                     property int tick: 0
                     text: "Opening" + ".".repeat(1 + (tick % 3))
