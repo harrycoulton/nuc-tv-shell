@@ -14,12 +14,19 @@ Item {
     property var config: ({ workspaces: [] })
     readonly property var workspaces: config.workspaces || []
 
+    Timer {
+        id: reloadConfigTimer
+        interval: 200
+        repeat: false
+        onTriggered: nav.reloadConfig()
+    }
+
     FileView {
         id: configFile
         path: Qt.resolvedUrl("../config.json")
         blockLoading: true
         watchChanges: true
-        onFileChanged: nav.reloadConfig()
+        onFileChanged: reloadConfigTimer.restart()
     }
 
     // Discrete reactive wallpaper background properties for instant GPU shader updates
@@ -55,6 +62,14 @@ Item {
         }
     }
 
+    function saveConfig() {
+        try {
+            configFile.setText(JSON.stringify(nav.config, null, 2))
+        } catch (e) {
+            console.warn("Failed to save config.json:", e)
+        }
+    }
+
     function setBackground(opts) {
         if (!opts) return
         if (opts.type !== undefined) bgType = opts.type
@@ -67,11 +82,16 @@ Item {
         if (opts.warp !== undefined) bgWarp = Number(opts.warp)
 
         let cur = Object.assign({}, (nav.config && nav.config.background) ? nav.config.background : {})
+        const allowed = ["type", "variant", "ink", "pitch", "speed", "grain", "brightness", "warp", "wallpaper"]
         for (let k in opts) {
-            if (opts[k] !== undefined && k !== "variants" && k !== "inks") {
+            if (allowed.indexOf(k) !== -1 && opts[k] !== undefined) {
                 cur[k] = opts[k]
             }
         }
+        // Clean any accidental invalid keys
+        delete cur.sinks
+        delete cur.variants
+        delete cur.inks
         nav.config = Object.assign({}, nav.config, { background: cur })
     }
 

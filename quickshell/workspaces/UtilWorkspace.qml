@@ -74,7 +74,6 @@ Item {
                     root.busy = ""
                     if (root.section === "wallpaper" && root.nav) {
                         root.nav.setBackground(root.sectionData)
-                        root.nav.reloadConfig()
                     }
                 } catch (e) { }
             }
@@ -146,6 +145,7 @@ Item {
                 const next = BRIGHTNESSES[(idx + 1) % BRIGHTNESSES.length]
                 nav.setBackground({ brightness: next })
             }
+            nav.saveConfig()
         }
         getProc.command = value !== undefined
             ? [backend, "do", section, action, String(value)]
@@ -158,10 +158,10 @@ Item {
     onVisibleChanged: if (visible) refresh()
     Component.onCompleted: refresh()
 
-    // Keep slow-changing sections refreshed while open.
+    // Keep slow-changing sections refreshed while open (excluding wallpaper so user edits are not clobbered).
     Timer {
         interval: 5000
-        running: root.visible && root.section !== "volume" && root.section !== "power"
+        running: root.visible && root.section !== "volume" && root.section !== "power" && root.section !== "wallpaper"
         repeat: true
         onTriggered: root.refresh()
     }

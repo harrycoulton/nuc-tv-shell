@@ -417,8 +417,11 @@ elif action == 'cycle-brightness':
     idx = min(range(len(BRIGHTNESSES)), key=lambda i: abs(BRIGHTNESSES[i] - cur))
     bg['brightness'] = BRIGHTNESSES[(idx + 1) % len(BRIGHTNESSES)]
 
-with open(cfg_path, 'w') as f:
+import os
+tmp_path = cfg_path + ".tmp"
+with open(tmp_path, 'w') as f:
     json.dump(data, f, indent=2)
+os.replace(tmp_path, cfg_path)
 
 " "$CONFIG_FILE" "$ACTION" "$VALUE" 2>/dev/null || true
 

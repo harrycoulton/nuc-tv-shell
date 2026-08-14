@@ -2,13 +2,14 @@
   "//background": "Animated Y2K procedural shader background. Variants: Drape, Moir\u00e9, Photocopy, Hexfield, Warp, Vortex, Weave. Inks: Mono, Duotone, Sand, Riso CMY, Heatmap.",
   "background": {
     "type": "animated",
-    "variant": "Vortex",
-    "ink": "Riso CMY",
+    "variant": "Moir\u00e9",
+    "ink": "Duotone",
     "pitch": 2.0,
     "speed": 1.0,
-    "grain": 0.75,
-    "brightness": 1.1,
-    "warp": 0.16
+    "grain": 0.5,
+    "brightness": 0.9,
+    "warp": 0.16,
+    "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg"
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
   "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",
