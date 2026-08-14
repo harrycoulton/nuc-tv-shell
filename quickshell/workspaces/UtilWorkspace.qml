@@ -72,7 +72,10 @@ Item {
                 try {
                     root.sectionData = JSON.parse(line)
                     root.busy = ""
-                    if (root.section === "wallpaper" && root.nav) root.nav.reloadConfig()
+                    if (root.section === "wallpaper" && root.nav) {
+                        root.nav.setBackground(root.sectionData)
+                        root.nav.reloadConfig()
+                    }
                 } catch (e) { }
             }
         }

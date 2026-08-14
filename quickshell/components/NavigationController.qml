@@ -18,26 +18,34 @@ Item {
         id: configFile
         path: Qt.resolvedUrl("../config.json")
         blockLoading: true
+        watchChanges: true
+        onFileChanged: nav.reloadConfig()
     }
 
     function reloadConfig() {
         try {
-            nav.config = JSON.parse(configFile.text())
+            const raw = configFile.text()
+            if (raw && raw.trim().length > 0) {
+                nav.config = JSON.parse(raw)
+            }
         } catch (e) {
             console.warn("Failed to parse config.json:", e)
         }
     }
 
     function setBackground(opts) {
+        if (!opts) return
         let cur = Object.assign({}, (nav.config && nav.config.background) ? nav.config.background : {})
         for (let k in opts) {
-            cur[k] = opts[k]
+            if (opts[k] !== undefined && k !== "variants" && k !== "inks") {
+                cur[k] = opts[k]
+            }
         }
         nav.config = Object.assign({}, nav.config, { background: cur })
     }
 
     Component.onCompleted: {
-        nav.config = JSON.parse(configFile.text())
+        nav.reloadConfig()
         if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
             nav.activeWorkspace = Hyprland.focusedWorkspace.id
         }

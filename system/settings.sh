@@ -422,7 +422,6 @@ with open(cfg_path, 'w') as f:
 
 " "$CONFIG_FILE" "$ACTION" "$VALUE" 2>/dev/null || true
 
-    touch "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../quickshell/shell.qml"
     get_wallpaper
 }
 
