@@ -188,33 +188,43 @@ Scope {
         // straight into the full screen instead of tiling into a reduced area
         // and then visibly resizing once the zone is released.
         //
-        // EXCEPT on terminal-layout workspaces (5 = Terminal, 7 = dev). Those
-        // are places you work rather than places an app takes the screen: the
-        // terminals are tiled, not fullscreen, and hiding the bar the moment
-        // they appear left no visible way back out to the other workspaces.
-        // Keeping the exclusive zone there also means the terminals tile into
-        // the area below the bar instead of underneath it.
+        // This applies on EVERY workspace, terminals included (changed
+        // 2026-08-14 on request: "when we go down into a workspace, it retracts
+        // up on every single workspace, including the terminal ones").
+        //
+        // Terminal workspaces used to be excluded, on the reasoning that they
+        // are places you work rather than places an app takes the screen, and
+        // that hiding the bar left no visible way back out. Two things were
+        // wrong with that. The way back out is the Home key (the `focusbar`
+        // global shortcut), which works from anywhere and does not depend on
+        // seeing the bar. And the exclusive zone it kept reserving showed up on
+        // screen as the pill floating over an empty black band that no other
+        // workspace had — the shell looking broken on three of seven pages to
+        // preserve an affordance that already existed elsewhere.
         readonly property bool steppedAside:
-            (nav.state === "app_running" || nav.launching) && !nav.isTerminalWorkspace
+            (nav.state === "app_running" || nav.launching)
 
         // Exclusive zone: reserve space below the bar for tiled workspaces (Terminals/PC),
         // but release it to 0 when an app is running or launching so fullscreen media apps
         // get the full screen without any reservation.
-        // ---- Reserving space: terminal workspaces ONLY ----
+        // ---- Reserving space: never ----
         //
-        // The bar is a FLOATING PILL, so on every normal workspace it reserves
-        // nothing and simply overlays whatever is on screen — that is what
-        // makes it read as floating rather than as a strip bolted to the top.
+        // The bar is a FLOATING PILL: it reserves nothing anywhere and simply
+        // overlays whatever is on screen. That is what makes it read as
+        // floating rather than as a strip bolted to the top.
         //
-        // The terminal workspaces are the deliberate exception. They are places
-        // you work, the terminals are tiled rather than fullscreen, and text
-        // sliding under the pill is not acceptable there. So ws5/ws7 still
-        // reserve the full surface height and the panes start beneath it.
+        // The terminal workspaces were the last exception — they reserved the
+        // full surface height so terminal text could not slide under the pill.
+        // The cost was a permanent empty band above the panes, which is the
+        // "pill hanging over blank space" the user reported on ws5/6/7. Since
+        // the bar now retracts on those workspaces the moment you go down into
+        // them, the pill is only ever on screen while you are browsing, and
+        // nothing needs protecting from it.
         //
-        // (Chosen explicitly on 2026-08-14: float over apps everywhere, but
-        // keep the terminals clear of the pill.)
-        WlrLayershell.exclusiveZone:
-            (!steppedAside && nav.isTerminalWorkspace) ? implicitHeight : 0
+        // A zone that changes size is also the bug class behind the Kodi black
+        // screen (it resizes every tiled window by a frame), so a permanent 0
+        // is the safer value regardless.
+        WlrLayershell.exclusiveZone: 0
 
         // NEVER opaque. This surface used to paint a flat near-black band the
         // full width of the screen, which is precisely the "dark strip along
@@ -336,7 +346,16 @@ Scope {
         // A permanently-mapped transparent surface removes the churn entirely.
         // It costs nothing: with no colour, no content and an empty mask it
         // paints nothing and swallows no input.
-        visible: nav.isGridWorkspace
+        // Mapped on EVERY workspace, terminals included. On ws5/6/7 this surface
+        // draws nothing but the backdrop (those workspaces define no tiles), and
+        // that is the point: browsing the bar looks the same everywhere —
+        // wallpaper behind a floating pill — instead of the pill hanging over a
+        // black void on three of the seven pages.
+        //
+        // It costs nothing while you are actually in a workspace: `contentHidden`
+        // empties it the moment the state goes app_running, which on a terminal
+        // workspace is as soon as you press Down.
+        visible: true
 
         readonly property bool contentHidden: nav.state === "app_running"
 

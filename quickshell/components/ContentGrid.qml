@@ -1,8 +1,10 @@
 // ContentGrid.qml — the workspace content area, skinned to design/SKIN-CONTEXT.md.
 //
-// Backdrop, per the handoff doc: flat near-black above, a dune-horizon image
-// plate across the lower 62%, a 1px khaki/bone horizon line, a slow green bloom
-// above it, a drifting haze band, and the halftone dither over everything.
+// Backdrop: the wallpaper, full bleed, under a flat scrim. The handoff doc's
+// layered version (near-black upper third, image plate across the lower 62%, a
+// horizon line, a breathing green bloom and a drifting haze band) was built and
+// then removed on 2026-08-14 — on the real TV it read as a black half with a
+// green smear through it. See the Backdrop section for the full note.
 //
 // ---- Layout ----
 // Tiles are laid out ARITHMETICALLY here rather than by a Grid element, because
@@ -76,205 +78,52 @@ Item {
     readonly property string wallpaperSource: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
 
     // ---- Backdrop ----
+    //
+    // One photograph, full bleed, and a flat scrim over it. That is all.
+    //
+    // This used to be a composed scene: a near-black plate over the top 38% of
+    // the screen, the wallpaper confined to the lower 62% with a horizon line
+    // across the join, a green radial bloom breathing above that line, and a
+    // drifting haze band over the upper third. Ported faithfully from the
+    // mockup, and on the actual TV it read as a black half with a green smear
+    // through the middle rather than as a horizon — the user's words were "it
+    // looks kind of weird". Removed on request (2026-08-14): use the picture we
+    // already have and stop overlaying things on it.
+    //
+    // The animations went with it, which is also why the launcher no longer
+    // costs ~30% of a core while it is on screen: the bloom and haze were
+    // repainting the full surface every frame.
+    //
+    // If the layered look is ever wanted back, it is in git — the commit that
+    // removed it is the one to revert, not a rewrite.
     Rectangle {
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "#0A0B0A" }
-            GradientStop { position: 0.5; color: Theme.bg }
-            GradientStop { position: 1.0; color: Theme.bgLow }
-        }
+        color: Theme.bg
     }
 
-    // Dune plate — lower 62% of the SCREEN. This surface's bottom is the
-    // screen's bottom, so anchoring to the bottom and taking the fraction of
-    // screen height puts the horizon exactly where the mockup has it.
-    Item {
-        id: dunePlate
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: Theme.screenHeight * Theme.duneHeightFraction
-        clip: true
-
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.00; color: Theme.surface }
-                GradientStop { position: 0.62; color: "#060706" }
-                GradientStop { position: 1.00; color: Theme.bgLow }
-            }
-        }
-
-        Image {
-            id: wallpaper
-            anchors.fill: parent
-            source: contentGrid.wallpaperSource
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            // Only paint once decoded, so a slow or missing file shows the
-            // gradient rather than a white flash.
-            visible: status === Image.Ready
-            // Decode at the real drawn size — a 4K photo scaled down by Qt
-            // without this hint costs a lot of memory on a 16GB box.
-            sourceSize.width: dunePlate.width
-            sourceSize.height: dunePlate.height
-        }
-
-        // Fade the plate down into the near-black rather than letting it end on
-        // a hard edge, and keep the tiles readable over an arbitrary photo.
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.00; color: Qt.rgba(0.016, 0.020, 0.016, 0.45) }
-                GradientStop { position: 0.62; color: Qt.rgba(0.016, 0.020, 0.016, 0.82) }
-                GradientStop { position: 1.00; color: Qt.rgba(0.016, 0.020, 0.016, 0.96) }
-            }
-        }
-
-        // 1px horizon line along the top of the plate.
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.00; color: "transparent" }
-                GradientStop { position: 0.28; color: Qt.rgba(0.741, 0.718, 0.420, 0.35) }
-                GradientStop { position: 0.50; color: Qt.rgba(0.925, 0.906, 0.863, 0.42) }
-                GradientStop { position: 0.72; color: Qt.rgba(0.741, 0.718, 0.420, 0.35) }
-                GradientStop { position: 1.00; color: "transparent" }
-            }
-        }
+    Image {
+        id: wallpaper
+        anchors.fill: parent
+        source: contentGrid.wallpaperSource
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        // Only paint once decoded, so a slow or missing file shows the flat
+        // background rather than a white flash.
+        visible: status === Image.Ready
+        // Decode at the real drawn size — a 4K photo scaled down by Qt without
+        // this hint costs a lot of memory on a 16GB box.
+        sourceSize.width: contentGrid.width
+        sourceSize.height: contentGrid.height
     }
 
-    // Green bloom sitting just above the horizon, breathing slowly.
-    //
-    // The mockup gets its softness from `filter: blur(130px)`. Without that
-    // blur this is a hard-edged green pill lying across the middle of the
-    // screen — which is exactly how it first rendered. The blur is not optional
-    // decoration here, it IS the element.
-    //
-    // Structured so the blurred SOURCE never changes: the breathing animates
-    // the effect's opacity, not the rectangle underneath it. Animating the
-    // source would re-run the blur every frame, which is real cost on an
-    // Iris 640 for something meant to be ambient.
-    // Built as a real RADIAL GRADIENT rather than a blurred rectangle. The CSS
-    // is `radial-gradient(closest-side, rgba(74,222,128,.2), transparent)` —
-    // the falloff is the gradient itself, and the blur only softens what is
-    // already soft. Approximating it as a solid rect plus a blur pass gave a
-    // hard-edged green slab lying across the middle of the screen, because a
-    // 64px blur does nothing to the interior of a 1400px-wide solid.
-    //
-    // This version costs one gradient-filled ellipse and no offscreen pass.
-    Item {
-        id: bloom
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: parent.width * 0.56
-        height: Theme.sf(320)
-        y: dunePlate.y - height * 0.44
-
-        Shape {
-            // Drawn as a CIRCLE at the item's height, then stretched
-            // horizontally — Shape's RadialGradient is circular, and the
-            // mockup's is a wide ellipse.
-            width: bloom.height
-            height: bloom.height
-            anchors.centerIn: parent
-            preferredRendererType: Shape.CurveRenderer
-
-            transform: Scale {
-                origin.x: bloom.height / 2
-                origin.y: bloom.height / 2
-                xScale: bloom.width / bloom.height
-                yScale: 1.0
-            }
-
-            ShapePath {
-                strokeColor: "transparent"
-                fillGradient: RadialGradient {
-                    centerX: bloom.height / 2
-                    centerY: bloom.height / 2
-                    centerRadius: bloom.height / 2
-                    focalX: centerX
-                    focalY: centerY
-                    GradientStop { position: 0.0; color: Qt.rgba(0.290, 0.871, 0.502, 0.20) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0.290, 0.871, 0.502, 0.0) }
-                }
-
-                startX: bloom.height / 2
-                startY: 0
-                PathArc {
-                    x: bloom.height / 2; y: bloom.height
-                    radiusX: bloom.height / 2; radiusY: bloom.height / 2
-                    direction: PathArc.Clockwise
-                }
-                PathArc {
-                    x: bloom.height / 2; y: 0
-                    radiusX: bloom.height / 2; radiusY: bloom.height / 2
-                    direction: PathArc.Clockwise
-                }
-            }
-        }
-
-        // Gated on visibility. An ambient animation that keeps running while
-        // the grid is hidden repaints the whole 2560x1440 surface every frame
-        // behind a fullscreen app, for something nobody can see.
-        SequentialAnimation on opacity {
-            running: contentGrid.visible
-            loops: Animation.Infinite
-            NumberAnimation {
-                from: Theme.bloomOpacityLow; to: Theme.bloomOpacityHigh
-                duration: 9000; easing.type: Easing.InOutQuad
-            }
-            NumberAnimation {
-                from: Theme.bloomOpacityHigh; to: Theme.bloomOpacityLow
-                duration: 9000; easing.type: Easing.InOutQuad
-            }
-        }
-    }
-
-    // Drifting haze band across the upper third. Same story as the bloom — the
-    // mockup blurs it by 80px, and unblurred it is a visible grey stripe.
+    // Flat, even scrim. Deliberately NOT a gradient: a gradient is what made the
+    // old backdrop look like two stitched-together halves. This only exists so
+    // bone-coloured tiles and labels stay legible over an arbitrary photograph,
+    // so it is as light as it can be and still do that.
     Rectangle {
-        id: hazeSource
-        anchors.left: parent.left
-        anchors.right: parent.right
-        y: parent.height * 0.08
-        height: parent.height * 0.34
-        visible: false
-        layer.enabled: true
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 0.5; color: Qt.rgba(0.925, 0.906, 0.863, 0.045) }
-            GradientStop { position: 1.0; color: "transparent" }
-        }
-    }
-
-    MultiEffect {
-        source: hazeSource
-        y: hazeSource.y
-        width: hazeSource.width
-        height: hazeSource.height
-        blurEnabled: true
-        blur: 1.0
-        blurMax: 48
-        opacity: 0.5
-
-        // Gated on visibility, same reason as the bloom.
-        SequentialAnimation on x {
-            running: contentGrid.visible
-            loops: Animation.Infinite
-            NumberAnimation {
-                from: -contentGrid.width * 0.02; to: contentGrid.width * 0.03
-                duration: Theme.hazeSeconds * 500; easing.type: Easing.InOutSine
-            }
-            NumberAnimation {
-                from: contentGrid.width * 0.03; to: -contentGrid.width * 0.02
-                duration: Theme.hazeSeconds * 500; easing.type: Easing.InOutSine
-            }
-        }
+        anchors.fill: parent
+        color: Qt.rgba(0.016, 0.020, 0.016, 0.55)
     }
 
     // Halftone over the whole frame.

@@ -593,9 +593,12 @@ Item {
         // become visibly focused while still ignoring every key.
         keyboardReleased = false
         state = "selector"
-        if (activeWorkspace > 6) {
-            switchWorkspace(1)
-        }
+        // Home means "show me the bar", NOT "go to Media". This used to bounce
+        // you to workspace 1 from anything above 6, so pressing Home on the dev
+        // terminal threw you onto the Media page — reported as "it always
+        // defaults to the media page, which is annoying". Home now leaves you
+        // exactly where you are, with the bar up and that workspace's bubble
+        // selected.
         closeAppsOnActiveWorkspace()
         requestBarFocus()
         logTransition(from, "selector", "(home / focusbar — apps on this workspace closed)")
