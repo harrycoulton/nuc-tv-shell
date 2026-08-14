@@ -14,9 +14,7 @@ Rectangle {
 
     // Everything below scales from the bar's own height, so the bar can be
     // resized from the single implicitHeight in shell.qml without any of the
-    // bubble/icon/spacing numbers drifting out of proportion. The ratios are
-    // the original hand-tuned 300px values expressed as fractions, so at
-    // height 300 this renders pixel-identically to before.
+    // bubble/icon/spacing numbers drifting out of proportion.
     readonly property real bubbleSize: Math.round(height * 0.6667)   // 300 -> 200
     readonly property real iconSize: Math.round(bubbleSize * 0.5)    // 200 -> 100
     readonly property real bubbleSpacing: Math.round(bubbleSize * 0.32) // 200 -> 64
@@ -39,6 +37,51 @@ Rectangle {
         onClicked: nav.returnToBar()
     }
 
+    // Live TV Clock on left
+    Item {
+        id: clockBlock
+        anchors.left: parent.left
+        anchors.leftMargin: Math.round(bar.bubbleSpacing * 0.8)
+        anchors.verticalCenter: parent.verticalCenter
+        height: Math.round(bar.height * 0.42)
+        width: clockColumn.implicitWidth
+
+        property string currentTime: "00:00"
+        property string currentDate: ""
+
+        Timer {
+            interval: 1000
+            running: true
+            repeat: true
+            triggeredOnStart: true
+            onTriggered: {
+                const now = new Date()
+                clockBlock.currentTime = Qt.formatTime(now, "hh:mm")
+                clockBlock.currentDate = Qt.formatDate(now, "ddd, d MMM")
+            }
+        }
+
+        Column {
+            id: clockColumn
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+
+            Text {
+                text: clockBlock.currentTime
+                color: "#F5F5F0"
+                font.pixelSize: Math.round(bar.height * 0.16)
+                font.bold: true
+            }
+
+            Text {
+                text: clockBlock.currentDate
+                color: "#A0A090"
+                font.pixelSize: Math.round(bar.height * 0.09)
+            }
+        }
+    }
+
+    // Workspace icon bubbles (Centered)
     Row {
         anchors.centerIn: parent
         spacing: bar.bubbleSpacing
@@ -118,5 +161,14 @@ Rectangle {
                 }
             }
         }
+    }
+
+    // Live NordVPN & Kill Switch Indicator on right
+    VpnStatusIndicator {
+        id: vpnIndicator
+        anchors.right: parent.right
+        anchors.rightMargin: Math.round(bar.bubbleSpacing * 0.8)
+        anchors.verticalCenter: parent.verticalCenter
+        nav: bar.nav
     }
 }

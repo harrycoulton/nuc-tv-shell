@@ -199,13 +199,14 @@ Scope {
 
         // Small debug readout — temporary
         Text {
+            anchors.top: parent.top
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.rightMargin: 24
+            anchors.topMargin: 8
+            anchors.rightMargin: 16
             text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
-            color: "#A0A090"
-            font.pixelSize: 18
-            opacity: 0.6
+            color: "#606055"
+            font.pixelSize: 14
+            opacity: 0.7
             visible: !barWindow.steppedAside
         }
     }
