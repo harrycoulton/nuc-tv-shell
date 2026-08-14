@@ -29,7 +29,22 @@ hl.config({
     dwindle = {
         force_split = 2,
         preserve_split = true,
-        split_width_multiplier = 0.85,
+        -- Controls when dwindle splits side-by-side instead of top/bottom: it
+        -- goes side-by-side while `width > height * multiplier`.
+        --
+        -- This drives workspace 5's whole layout, so the value is load-bearing:
+        --   split 1 (2560x1440): 2560 > 1440*m for any m < 1.78 -> left/right ✓
+        --   split 2 (1280x1440): needs 1280 <= 1440*m, i.e. m >= 0.889 -> top/bottom
+        -- so anything in [0.889, 1.78) gives left-half + stacked right quarters.
+        -- 1.0 sits in the middle of that window and holds at 1080p, 1440p and 4K
+        -- alike (the ratios are identical at every 16:9 resolution).
+        --
+        -- It was 0.85, which is below 0.889, so the second split ALSO went
+        -- side-by-side and workspace 5 came out as three equal columns. That
+        -- value was tuned while the bar still reserved ~280px of height, which
+        -- changed the ratio the second split was measured against; when the
+        -- exclusive zone went to 0 the panes re-tiled and the mistuning showed.
+        split_width_multiplier = 1.0,
     },
     cursor = {
         no_warps = true,

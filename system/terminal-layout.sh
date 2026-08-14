@@ -39,6 +39,21 @@ WS=5
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KITTY_CONF="$SCRIPT_DIR/kitty-tv.conf"
 
+# Absolute path, NOT the bare name. These panes are spawned through
+# `hl.dsp.exec_cmd`, which runs with the COMPOSITOR's environment — and
+# Hyprland's PATH here is the bare system one:
+#   /usr/local/sbin:/usr/local/bin:/usr/bin:/usr/bin/site_perl:...
+# with no ~/.local/bin, which is where claude lives. `-e claude` therefore
+# failed to exec and kitty quietly fell back to a plain shell, so the left pane
+# looked fine but was NOT running Claude Code. Nothing errored and --hold had
+# nothing to hold, which is why it went unnoticed.
+#
+# Falls back to the bare name so the script still works anywhere claude IS on
+# PATH. Same class of bug is already handled in system/app-launcher.sh, which
+# exports an extended PATH for Rofi.
+CLAUDE_BIN="$HOME/.local/bin/claude"
+[ -x "$CLAUDE_BIN" ] || CLAUDE_BIN="claude"
+
 clients_on_ws5() {
     hyprctl clients -j | jq -r --argjson ws "$WS" '[.[] | select(.workspace.id == $ws)]'
 }
@@ -90,7 +105,7 @@ spawn_silent() {
 }
 
 log "Launching left pane (Claude Code, always)..."
-spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e claude"
+spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e $CLAUDE_BIN"
 sleep 0.4
 
 log "Launching top-right pane (splits left/right via dwindle; Asciiquarium, auto-running, restarts if it ever exits)..."
