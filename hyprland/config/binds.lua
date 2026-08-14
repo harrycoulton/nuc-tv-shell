@@ -71,3 +71,6 @@ hl.bind(mainMod .. " + BackSpace", hl.dsp.global("quickshell:focusbar"))
 -- `pkill -x quickshell` remains the last resort for a genuinely hung process,
 -- since a hung event loop cannot handle this shortcut either.
 hl.bind(mainMod .. " + SHIFT + Escape", hl.dsp.global("quickshell:release"), { locked = true })
+
+-- Live reload Quickshell
+hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("touch /home/camelandpigeon/nuc-tv-shell/quickshell/shell.qml"))
