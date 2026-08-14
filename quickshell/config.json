@@ -32,7 +32,7 @@
       "label": "DJ",
       "type": "grid",
       "tiles": [
-        { "id": "mixxx", "label": "Mixxx", "icon": "audio", "launch": { "type": "app", "command": "mixxx" } },
+        { "id": "mixxx", "label": "Mixxx", "icon": "audio", "launch": { "type": "app", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mixxx.sh" } },
         { "id": "soulseek", "label": "Soulseek", "icon": "audio", "launch": { "type": "app", "command": "nicotine" } }
       ]
     },
