@@ -144,9 +144,28 @@ Scope {
         // a modifier (CLAUDE.md's core input rule). Released in app_running so
         // the app gets its keys — and released on demand via the "release"
         // global shortcut, so a stuck grab no longer means killing the shell.
-        WlrLayershell.keyboardFocus: (nav.state === "app_running" || nav.keyboardReleased)
-            ? WlrKeyboardFocus.None
-            : WlrKeyboardFocus.Exclusive
+        // `nav.launching` is in here for a REASON, and it is the fix for the
+        // Kodi black screen that cost most of 2026-08-14.
+        //
+        // While the bar holds an exclusive keyboard grab, Hyprland will not
+        // activate a newly-mapped window. Kodi asks for fullscreen on startup,
+        // the request is never granted because it is not the active window, and
+        // it is left rendering into a stale undersized surface — alive,
+        // responsive over JSON-RPC, reporting "Home", drawing pure black.
+        //
+        // Releasing on `app_running` alone was too late: that only fires once
+        // the window has already mapped and lost the race. Releasing on
+        // `launching` drops the grab BEFORE the app starts, so the window can be
+        // activated and its fullscreen request honoured.
+        //
+        // Proven by isolation: identical launch with the grab manually released
+        // beforehand gave `Surface size changed: 2550x1397 -> 2560x1440` and
+        // `fullscreen: 2`, where every run holding the grab stopped at
+        // 2550x1397 and stayed black.
+        WlrLayershell.keyboardFocus:
+            (nav.state === "app_running" || nav.keyboardReleased || nav.launching)
+                ? WlrKeyboardFocus.None
+                : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
         SelectorBar {
@@ -195,7 +214,29 @@ Scope {
     PanelWindow {
         id: gridWindow
 
-        visible: nav.isGridWorkspace && nav.state !== "app_running"
+        // NEVER unmap this surface. It stays mapped and goes transparent +
+        // click-through instead, exactly like the bar.
+        //
+        // Unmapping it was breaking Kodi. Proven by isolation:
+        //   Kodi alone (no shell)        -> recovers to full size, fullscreen 2, renders
+        //   Kodi started, THEN shell     -> stays fullscreen 2, renders fine
+        //   Kodi started WITH shell up   -> stuck at (screen-10 x screen-43), black
+        // So the shell only breaks Kodi during Kodi's own startup, and what
+        // happens there is this surface unmapping the instant the window opens
+        // and the state flips to app_running — right while Kodi is negotiating
+        // its fullscreen transition. That negotiation fails and Kodi is left
+        // rendering into a stale surface: alive, responsive over JSON-RPC,
+        // reporting "Home", drawing nothing.
+        //
+        // A permanently-mapped transparent surface removes the churn entirely.
+        // It costs nothing: with no colour, no content and an empty mask it
+        // paints nothing and swallows no input.
+        visible: nav.isGridWorkspace
+
+        readonly property bool contentHidden: nav.state === "app_running"
+
+        Region { id: gridClickThrough }
+        mask: contentHidden ? gridClickThrough : null
 
         anchors {
             top: true
@@ -235,6 +276,10 @@ Scope {
             y: barWindow.steppedAside ? 0 : barWindow.implicitHeight
             width: gridWindow.width
             height: gridWindow.height - y
+            // Hidden rather than unmapped — the surface stays, only its
+            // contents go. See gridWindow's comment for why that distinction
+            // matters to Kodi.
+            visible: !gridWindow.contentHidden
         }
 
         // Launch overlay — covers the grid from the moment Enter is pressed
