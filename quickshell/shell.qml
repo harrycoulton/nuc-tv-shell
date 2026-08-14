@@ -258,10 +258,17 @@ Scope {
         // whole screen (the bar reserves no space any more), so without this
         // the content centres in the full height and the top row of tiles is
         // clipped behind the bar.
+        // Fill the whole surface. Do NOT offset by the bar height here.
+        //
+        // The bar reserves its own space via exclusiveZone, so the compositor
+        // already places this surface below it — `hyprctl layers` shows the
+        // grid at `0 200 2560 1240`, not `0 0 2560 1440`. Offsetting again
+        // inside it double-counted the bar: tiles sat low instead of centred,
+        // and the 200px strip left at the top of the surface was transparent,
+        // showing the Hyprland desktop background through it as a band that
+        // didn't match the wallpaper.
         ContentGrid {
-            y: barWindow.steppedAside ? 0 : barWindow.implicitHeight
-            width: gridWindow.width
-            height: gridWindow.height - y
+            anchors.fill: parent
             // Hidden rather than unmapped — the surface stays, only its
             // contents go. See gridWindow's comment for why that distinction
             // matters to Kodi.
