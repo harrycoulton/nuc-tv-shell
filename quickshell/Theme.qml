@@ -96,6 +96,16 @@ Singleton {
     // air beneath, so the pill never clips against the surface edge.
     readonly property int barSurfaceHeight: barTop + barHeightFocused + 60
 
+    // Bottom edge of the pill in its SMALLEST (dimmed) state, including the
+    // little upward lift that state carries. This is what the terminal
+    // workspaces reserve: the panes stop just under the small pill, and when
+    // the pill grows to its focused size it overlaps them by the difference
+    // (barHeightFocused - barHeightDimmed - barDimLiftY) rather than shoving
+    // every terminal down and back up again. Reserving the focused height
+    // instead would leave a permanent empty band above the panes; reserving
+    // nothing hides the top line of every terminal behind the pill.
+    readonly property int barDimmedBottom: barTop + barDimLiftY + barHeightDimmed
+
     // ---- Mercury selection ----
     // Three overlaid soft bodies, each spring-driven at a different stiffness,
     // smooth-unioned in the shader. The group stretches into a bridge, pinches

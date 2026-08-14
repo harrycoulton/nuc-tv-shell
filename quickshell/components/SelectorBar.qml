@@ -30,9 +30,15 @@ Item {
 
     required property var nav
 
-    // Focused = the bar owns the selection. Dimmed = focus has dropped into
-    // the grid and the bar has retracted out of the way.
-    readonly property bool focused: nav.state !== "grid"
+    // Focused = the bar owns the selection. Dimmed = focus has moved on and the
+    // bar has shrunk out of the way — into the grid, or down into a terminal
+    // workspace's panes.
+    //
+    // "app_running" is in here for the terminal workspaces, where the bar stays
+    // on screen rather than retracting: working in a terminal should give you
+    // the small pill, and stepping back up to the bar should grow it. Everywhere
+    // else app_running hides the bar entirely, so this changes nothing there.
+    readonly property bool focused: nav.state === "selector"
 
     readonly property int count: nav.workspaces ? nav.workspaces.length : 6
 
