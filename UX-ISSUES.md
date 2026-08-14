@@ -11,6 +11,12 @@ and how it was verified — not just "fixed".
 
 ## Open
 
+_(nothing currently open — add here as you find them)_
+
+---
+
+## Fixed
+
 ### UX-003 — BBC iPlayer 403s on some NordVPN servers (external, recurring)
 **Reported**: 2026-08-14 — "Kodi is throwing the 403 client error again".
 
@@ -52,9 +58,38 @@ curl -s "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/mediaset
 (T-004). It could also probe this endpoint and rotate on a `geolocation` result,
 which would make this self-healing rather than a manual reconnect.
 
----
+**FIXED 2026-08-14** — `vpn/nord-monitor.sh` now probes this endpoint every
+5 minutes and rotates the exit automatically when it sees `geolocation`, so the
+box keeps itself on a working UK server without anyone noticing.
 
-## Fixed
+Two safety rails, both deliberate:
+- **Never rotates while Kodi is playing.** Rotating tears down every connection
+  and would kill playback mid-stream. A blocked BBC exit does not stop
+  debrid/Umbrella content playing perfectly well, so this is a real scenario.
+  The rotation is deferred to a later cycle. Checked via Kodi's JSON-RPC, with
+  credentials read from whichever profile exists rather than hardcoded.
+- **Rate limited.** After 3 failed rotations it backs off for 30 minutes
+  instead of reconnecting in a tight loop.
+
+`bbc` state is published in `/tmp/vpn-status.json` alongside the existing
+fields, so the bar can surface it.
+
+**Verified end-to-end** by pointing `NORD_BBC_URL` at a local endpoint that
+always returns `{"result":"geolocation"}` (BBC's real blocking is dynamic —
+uk2012 was blocked at 18:09 and serving media again by 18:20, so waiting for a
+real block is not a usable test):
+```
+rotating VPN exit (BBC reports geolocation block)
+now on uk2110.nordvpn.com
+rotating VPN exit (BBC reports geolocation block)
+now on uk2243.nordvpn.com
+still blocked after 2 rotations — backing off 1800s
+```
+Also now reconnects on its own if the tunnel drops entirely — "we always need
+to be on one".
+
+
+---
 
 ### UX-002 — Picking an app opened the *previous* app instead
 **Reported**: 2026-08-14 — "when I open Kodi, it defaults back to the [previous]
