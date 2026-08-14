@@ -132,7 +132,14 @@ Scope {
         Region { id: barClickThrough }
         mask: steppedAside ? barClickThrough : null
 
-        WlrLayershell.layer: WlrLayer.Top
+        // Overlay, NOT Top. Since the bar stopped reserving space, gridWindow
+        // is anchored from y=0 too — and it is created after the bar, so on the
+        // same layer it stacked on top and painted straight over it. The bar
+        // vanished while `hyprctl layers` still reported it mapped, which is a
+        // confusing way to fail. Overlay puts it unambiguously above the grid.
+        // Safe over apps as well: when steppedAside it is transparent, empty
+        // and click-through, so it paints nothing and swallows nothing.
+        WlrLayershell.layer: WlrLayer.Overlay
         // Exclusive in selector/grid so bare arrow keys reach the shell without
         // a modifier (CLAUDE.md's core input rule). Released in app_running so
         // the app gets its keys — and released on demand via the "release"
@@ -220,9 +227,14 @@ Scope {
         // taskbarWindow already sets this; gridWindow was the one that didn't.
         WlrLayershell.exclusiveZone: 0
 
+        // Offset below the bar when it's visible. The grid surface spans the
+        // whole screen (the bar reserves no space any more), so without this
+        // the content centres in the full height and the top row of tiles is
+        // clipped behind the bar.
         ContentGrid {
+            y: barWindow.steppedAside ? 0 : barWindow.implicitHeight
             width: gridWindow.width
-            height: gridWindow.height
+            height: gridWindow.height - y
         }
 
         // Launch overlay — covers the grid from the moment Enter is pressed
