@@ -494,6 +494,37 @@ Item {
         command: ["sh", "-c", "pkill -9 -f kodi 2>/dev/null || true"]
     }
 
+    // Close every app window on the active workspace, gracefully.
+    //
+    // Replaces the old `pkill -9 -f kodi`, which was wrong twice over: it only
+    // ever killed KODI (so Chromium kiosks survived Home and the bar just drew
+    // over them), and `-9 -f kodi` is a blunt pattern match that also hits the
+    // launcher script path and anything else with "kodi" in its command line.
+    //
+    // SIGTERM, not SIGKILL, so Kodi saves its state and Chromium exits cleanly
+    // instead of leaving a crash-recovery prompt on the next launch.
+    Process { id: closeAppsProcess }
+
+    function closeAppsOnActiveWorkspace() {
+        // NEVER on terminal workspaces. ws5 holds the user's terminals and
+        // very possibly a live Claude session; ws7 is the dev scratch. Home
+        // there means "show me the bar", not "destroy my work".
+        if (isTerminalWorkspace) return
+        // ws6 is desktop/PC mode — its taskbar exists to switch between apps
+        // that stay open, so closing them would break that model.
+        if (activeWorkspace === 6) return
+
+        console.log("closeAppsOnActiveWorkspace: closing windows on ws", activeWorkspace)
+        closeAppsProcess.command = ["sh", "-c",
+            "hyprctl clients -j | python3 -c \"" +
+            "import json,sys,os,signal;" +
+            "ws=" + activeWorkspace + ";" +
+            "[os.kill(c['pid'], signal.SIGTERM) for c in json.load(sys.stdin) " +
+            "if c.get('workspace',{}).get('id')==ws and c.get('pid',0)>0]" +
+            "\" 2>/dev/null || true"]
+        closeAppsProcess.running = true
+    }
+
     // Escape hatch for the exclusive keyboard grab.
     //
     // In "selector" and "grid" the bar holds WlrKeyboardFocus.Exclusive, which
@@ -526,9 +557,15 @@ Item {
         if (activeWorkspace > 6) {
             switchWorkspace(1)
         }
-        killKodiProcess.running = true
+        // Home CLOSES the app rather than just hiding the shell over it.
+        // Previously this only killed Kodi, so pressing Home in a Chromium
+        // kiosk left it running underneath with the bar drawn on top — and
+        // worse, the leftover window then made the next tile launch focus it
+        // instead of opening the app the user actually chose (see
+        // launchFocusedTile).
+        closeAppsOnActiveWorkspace()
         requestBarFocus()
-        logTransition(from, "selector", "(bar shortcut / focusbar / kill kodi)")
+        logTransition(from, "selector", "(home / focusbar — apps on this workspace closed)")
     }
 
     function switchWorkspace(n) {
@@ -694,7 +731,39 @@ Item {
             ]
             tileLaunchProcess.running = true
         } else {
-            Hyprland.dispatch("hl.dsp.focus({ workspace = " + activeWorkspace + " })")
+            // Something is already open on this workspace. Previously this just
+            // focused it — which meant picking "Kodi" would silently show you
+            // whatever was left running instead, the single most confusing
+            // behaviour in the shell.
+            //
+            // Selecting a tile is an explicit instruction to open THAT app, so
+            // close what's there and launch the chosen one once it's gone. The
+            // grid's "Opening…" overlay covers the gap, and closeApps uses
+            // SIGTERM so the outgoing app shuts down cleanly.
+            console.log("launchFocusedTile: workspace not empty — closing existing app first")
+            closeAppsOnActiveWorkspace()
+            pendingLaunchCommand = tile.launch.command
+            relaunchTimer.restart()
+        }
+    }
+
+    // Command waiting for the outgoing app to exit before it starts.
+    property string pendingLaunchCommand: ""
+
+    Timer {
+        id: relaunchTimer
+        // Long enough for a SIGTERM'd Kodi/Chromium to unmap its window, short
+        // enough not to feel like a hang behind the "Opening…" overlay.
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (nav.pendingLaunchCommand.length === 0) return
+            tileLaunchProcess.command = [
+                "sh", "-c",
+                "setsid " + nav.pendingLaunchCommand + " >/dev/null 2>&1 </dev/null &"
+            ]
+            tileLaunchProcess.running = true
+            nav.pendingLaunchCommand = ""
         }
     }
 
