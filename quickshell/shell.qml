@@ -135,15 +135,33 @@ Scope {
         // Exclusive zone: reserve space below the bar for tiled workspaces (Terminals/PC),
         // but release it to 0 when an app is running or launching so fullscreen media apps
         // get the full screen without any reservation.
-        WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
+        // ---- Reserving space: terminal workspaces ONLY ----
+        //
+        // The bar is a FLOATING PILL, so on every normal workspace it reserves
+        // nothing and simply overlays whatever is on screen — that is what
+        // makes it read as floating rather than as a strip bolted to the top.
+        //
+        // The terminal workspaces are the deliberate exception. They are places
+        // you work, the terminals are tiled rather than fullscreen, and text
+        // sliding under the pill is not acceptable there. So ws5/ws7 still
+        // reserve the full surface height and the panes start beneath it.
+        //
+        // (Chosen explicitly on 2026-08-14: float over apps everywhere, but
+        // keep the terminals clear of the pill.)
+        WlrLayershell.exclusiveZone:
+            (!steppedAside && nav.isTerminalWorkspace) ? implicitHeight : 0
 
-        // Near-black ground, matching the top of the skin's backdrop gradient.
-        // The pill floats on this; the surface itself draws nothing else.
-        // It stays OPAQUE rather than letting the compositor show through,
-        // because on the terminal workspaces there is no grid surface behind
-        // this one and a transparent band would expose the bare Hyprland
-        // background above the tiled terminals.
-        color: steppedAside ? "transparent" : Theme.bg
+        // NEVER opaque. This surface used to paint a flat near-black band the
+        // full width of the screen, which is precisely the "dark strip along
+        // the top" the pill was supposed to float over — and because the band
+        // was flat while the backdrop below it carried a gradient and the
+        // halftone, the join between them read as a hard seam.
+        //
+        // With this transparent, the grid surface below is now full-height (it
+        // no longer gets pushed down by an exclusive zone), so on grid
+        // workspaces the dune backdrop, bloom and dither run continuously up to
+        // the top edge and the pill genuinely floats on them.
+        color: "transparent"
 
         // Empty region == click-through. Without this the invisible bar would
         // still swallow every pointer event across the top 300px of the app.

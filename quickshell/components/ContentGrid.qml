@@ -50,11 +50,17 @@ Item {
     readonly property real gridW: cols * tileW + Math.max(0, cols - 1) * gap
     readonly property real gridLeft: (width - gridW) / 2
 
-    // The mockup measures gridTop from the top of the SCREEN, but this surface
-    // starts below the bar (the bar's exclusiveZone pushes it down), so the
-    // bar's height comes back off. Getting this wrong double-counts the bar and
-    // pushes the top row of tiles down out of the layout.
-    readonly property real gridTop: Theme.sf(Theme.gridTop - Theme.barSurfaceHeight)
+    // The mockup measures gridTop from the top of the SCREEN, and this surface
+    // now IS full-screen: the bar stopped reserving space on grid workspaces
+    // when it became a floating pill, so nothing pushes this surface down any
+    // more. The authored value therefore applies directly.
+    //
+    // This previously subtracted the bar's height, and that was correct at the
+    // time — the bar reserved 280px and the compositor placed this surface
+    // below it. If the bar is ever made to reserve space on grid workspaces
+    // again, this has to go back, or the top row of tiles slides up under the
+    // pill.
+    readonly property real gridTop: Theme.sf(Theme.gridTop)
 
     function tileX(i) { return gridLeft + (i % cols) * (tileW + gap) }
     function tileY(i) { return gridTop + Math.floor(i / cols) * (tileH + gap) }
