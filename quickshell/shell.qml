@@ -389,10 +389,16 @@ Scope {
         //
         // On ws1-4 nothing changes: while you are browsing them there are no
         // windows, so the backdrop draws as before.
+        // ...EXCEPT while the launcher is up with nothing else running. Rofi is
+        // a layer surface with a translucent panel, so with the backdrop hidden
+        // it floated on bare compositor near-black. It is a menu over the
+        // desktop, not an app that owns the screen.
         readonly property bool contentHidden:
-            nav.state === "app_running"
-            || nav.isTerminalWorkspace
-            || nav.activeWorkspaceWindowCount > 0
+            (nav.launcherRunning && nav.activeWorkspaceWindowCount === 0)
+                ? false
+                : (nav.state === "app_running"
+                   || nav.isTerminalWorkspace
+                   || nav.activeWorkspaceWindowCount > 0)
 
         Region { id: gridClickThrough }
         mask: contentHidden ? gridClickThrough : null

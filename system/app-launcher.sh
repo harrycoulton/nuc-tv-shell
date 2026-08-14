@@ -1,16 +1,30 @@
 #!/usr/bin/env bash
-# app-launcher.sh — launches normal Rofi on Workspace 6 (PC / Apps).
+# app-launcher.sh — opens Rofi on the PC workspace (6).
+#
+#   app-launcher.sh [mode]
+#
+# `mode` is any mode enabled in system/rofi-dune.rasi — drun (default), run,
+# window, filebrowser, combi, keys. Rofi is a general launcher, not just an app
+# menu; this script used to hardcode `-show drun`, which is the only reason it
+# looked like one. Shift+Left / Shift+Right cycle modes from inside Rofi too.
+#
+# PATH/LD_LIBRARY_PATH are exported because rofi here is a user-local build in
+# ~/.local/bin against libs in ~/.local/lib, and this script is spawned by
+# Quickshell with the compositor's environment, which has neither.
 
 export LD_LIBRARY_PATH="/home/camelandpigeon/.local/lib:${LD_LIBRARY_PATH}"
 export PATH="/home/camelandpigeon/.local/bin:${PATH}"
+
+MODE="${1:-drun}"
+THEME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rofi-dune.rasi"
 
 # Ensure we are focused on Workspace 6 so any spawned app lands on WS6
 hyprctl dispatch "hl.dsp.focus({ workspace = 6 })" >/dev/null 2>&1 || true
 
 if command -v rofi >/dev/null 2>&1; then
-    rofi -show drun -theme /home/camelandpigeon/nuc-tv-shell/system/rofi-dune.rasi
+    exec rofi -show "$MODE" -theme "$THEME"
 elif command -v wofi >/dev/null 2>&1; then
-    wofi --show drun
+    exec wofi --show drun
 else
     echo "No app launcher (rofi/wofi) found." >&2
     exit 1

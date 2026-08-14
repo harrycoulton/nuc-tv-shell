@@ -213,13 +213,18 @@ Item {
         }
     }
 
-    // Util Workspace (Volume & VPN Live Monitor).
-    // Not skinned in this pass — the handoff doc leaves the Util widget design
-    // explicitly unresolved ("three placeholder rects only ... a later ticket").
+    // Util Workspace — superseded by system/control-center.sh (2026-08-15).
+    //
+    // Workspace 3's controls are now a Rofi menu, so these placeholder widgets
+    // no longer have a job: they were never skinned, and with the control centre
+    // open they showed through behind it as stray khaki rectangles. Kept
+    // instantiated but hidden rather than deleted — the file is the only record
+    // of the T-016 widget work, and reviving it is a `visible:` change if the
+    // page ever wants live gauges behind the menu.
     UtilWorkspace {
         id: utilWorkspace
         anchors.fill: parent
-        visible: nav.activeWorkspace === 3
+        visible: false
     }
 
     // PC Workspace: replaced with Rofi launcher

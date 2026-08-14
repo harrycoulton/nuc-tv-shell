@@ -4,17 +4,36 @@
  * Palette: #070807 near-black, #ECE7DC bone cream, #BDB76B khaki accent.
  */
 
+/* Rofi is not just an app menu — these are all real modes it ships with, and
+ * they are reachable in place with Shift+Left / Shift+Right without leaving the
+ * launcher. `combi` searches apps, commands and open windows at once, which is
+ * the one to use when you do not want to think about which list a thing is in.
+ *
+ * system/app-launcher.sh takes a mode name, so a keybind or the shell can open
+ * any of them directly. Modes NOT enabled: ssh (nothing to ssh to from the TV)
+ * and recursivebrowser (filebrowser already walks directories and is far less
+ * likely to hang on a big tree). */
 configuration {
-    modi:                       "drun,run";
+    modi:                       "drun,run,window,filebrowser,combi,keys";
+    combi-modes:                "drun,run,window";
     show-icons:                 true;
     display-drun:               "APPS";
     display-run:                "COMMAND";
+    display-window:             "WINDOWS";
+    display-filebrowser:        "FILES";
+    display-combi:              "ALL";
+    display-keys:               "KEYS";
     drun-display-format:        "{name}";
+    window-format:              "{c}  {t}";
     font:                       "Space Grotesk 24";
 }
 
 * {
-    bg:                         #070807FA;
+    /* Translucent, not near-opaque. The shell keeps its wallpaper drawn behind
+     * the launcher now, so this reads as glass over the desert rather than as a
+     * black slab. Do not push it much lower — the list has to stay legible at
+     * couch distance over an arbitrary photograph. */
+    bg:                         #070807CC;
     surface:                    #0E110EE6;
     surface-alt:                #161A16E6;
     bone:                       #D4C5A9;
@@ -34,7 +53,10 @@ window {
     anchor:                     center;
     fullscreen:                 false;
     width:                      1000px;
-    height:                     680px;
+    /* Tall enough for 9 rows. `lines` alone does nothing here: fixed-height is
+     * on, so the window height is what actually caps the list, and at 680px the
+     * control centre's last two entries were cut off. */
+    height:                     830px;
     x-offset:                   0px;
     y-offset:                   0px;
 
@@ -82,7 +104,10 @@ entry {
     background-color:           transparent;
     text-color:                 @bone;
     cursor:                     text;
-    placeholder:                "Search applications...";
+    /* Generic: this theme is used by the app launcher AND the control centre,
+     * so "Search applications..." was wrong half the time. The prompt on the
+     * left already says which list you are in. */
+    placeholder:                "Type to filter...";
     placeholder-color:          @bone-dim;
     font:                       "Space Grotesk 24";
 }
@@ -90,7 +115,9 @@ entry {
 listview {
     enabled:                    true;
     columns:                    1;
-    lines:                      7;
+    /* 9 fits the control centre's longest top-level menu without scrolling,
+     * which matters more here than on a TV app list you filter by typing. */
+    lines:                      9;
     cycle:                      true;
     dynamic:                    true;
     scrollbar:                  false;

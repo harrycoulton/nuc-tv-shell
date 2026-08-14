@@ -433,7 +433,11 @@ Item {
                 // something and got retired. Deciding that on `openApps`, which
                 // is refreshed asynchronously, sent the shell back to the bar on
                 // top of an app that had just opened. Ask the compositor.
-                if (activeWorkspace === 6 && liveWindowCountOnActiveWorkspace() === 0 && state !== "selector") {
+                // Not restricted to ws6 any more: the Util workspace opens the
+                // control centre through this same process, and dismissing it
+                // has to put the bar back there too. On the terminal workspaces
+                // the live count is never 0, so they are unaffected.
+                if (liveWindowCountOnActiveWorkspace() === 0 && state !== "selector") {
                     returnToBar()
                 }
             })
@@ -449,6 +453,12 @@ Item {
         closeRofiProcess.running = false
         closeRofiProcess.running = true
     }
+
+    // Rofi is a layer surface, so it never appears in openApps and the shell has
+    // no other way to know it is on screen. shell.qml needs this to keep the
+    // backdrop drawn underneath it — without it the launcher opened over bare
+    // compositor background and read as a panel floating on a black screen.
+    readonly property bool launcherRunning: appLauncherProcess.running
 
     // Second-chance focus, for the case where Down arrives on a workspace whose
     // window list has not come back yet: Hyprland says something is running here
@@ -467,6 +477,25 @@ Item {
     function launchAppLauncher() {
         console.log("launchAppLauncher: spawning rofi on ws6")
         beginAppLaunch()
+        appLauncherProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/app-launcher.sh"]
+        appLauncherProcess.running = false
+        appLauncherProcess.running = true
+    }
+
+    // The Util workspace's controls: volume, audio output, display, network,
+    // bluetooth, VPN, Hyprland settings, power. Same Rofi surface as the app
+    // launcher, so it inherits the theme, the arrow-key navigation and the
+    // backdrop handling for free.
+    //
+    // Reuses appLauncherProcess deliberately rather than adding a second one:
+    // shell.qml keys the backdrop off `launcherRunning`, the state machine keys
+    // "did the launcher just close with nothing running" off its exit, and a
+    // parallel process would have to duplicate both.
+    function launchControlCenter() {
+        console.log("launchControlCenter: spawning rofi settings menu")
+        state = "app_running"
+        pendingAppLaunch = false
+        appLauncherProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/control-center.sh"]
         appLauncherProcess.running = false
         appLauncherProcess.running = true
     }
@@ -681,7 +710,13 @@ Item {
                     logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
                     launchAppLauncher()
                 }
-            } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
+            } else if (activeWorkspace === 3 || (ws && ws.type === "widgets")) {
+                // Util: the settings menu, not a tile grid. Everything on this
+                // page (volume, outputs, network, VPN, Hyprland options) is a
+                // list you pick from, which is what Rofi already is.
+                logTransition("selector", "app_running", "(workspace 3, opening control centre)")
+                launchControlCenter()
+            } else if (ws && ws.type === "grid") {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace " + activeWorkspace + ", tile 0)")
