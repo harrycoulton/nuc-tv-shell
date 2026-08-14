@@ -1,141 +1,197 @@
-// PCTaskbar.qml — bottom strip for workspace 6 (PC), lists windows currently
-// open there so you can switch between them without going back to the
-// launcher grid first. Mouse-only (no keyboard grab) — matches CLAUDE.md's
-// "ws6 is mouse-driven via the Rii i8 touchpad" spec.
+// PCTaskbar.qml — TV-scale Floating App Dock for Workspace 5 & 6.
 //
-// Backed by NavigationController.openApps, which is rebuilt from live
-// Hyprland IPC state rather than tracked incrementally, so it also picks up
-// windows that ended up on ws6 some other way (e.g. leftovers from testing).
+// Shows open applications as interactive glass pills, provides quick focus
+// switching, window closing, and a direct "+ APPS" launcher button.
+// Follows Dune/Liquid-Glass design language: #ECE7DC bone cream, #0B0D0B dark glass surface.
 
 import QtQuick
+import "root:/"
 
-Rectangle {
+Item {
     id: root
     required property var nav
 
-    height: 88
-    color: "#121210"
+    anchors.fill: parent
 
+    // Floating Glass Dock Bar
     Rectangle {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 2
-        color: "#262622"
-    }
+        id: dockPill
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
+        height: 68
+        width: Math.min(parent.width - 80, contentRow.implicitWidth + 36)
+        radius: 34
 
-    Row {
-        anchors.centerIn: parent
-        spacing: 16
+        color: Qt.rgba(0.043, 0.051, 0.043, 0.92)
+        border.width: 1
+        border.color: Qt.rgba(0.925, 0.906, 0.863, 0.22)
 
-        Repeater {
-            // Index-based model, deliberately NOT `model: root.nav.openApps`
-            // with `modelData` in the delegate — confirmed via live testing
-            // 2026-08-13 that a Repeater bound directly to a plain JS array
-            // can leave delegates showing a stale snapshot after the array
-            // is reassigned (openApps gets a brand new array on every
-            // refresh). A pill kept showing an address that no longer
-            // existed in openApps, so every click on it failed to find a
-            // match — and the repeated failed clicks were what eventually
-            // landed on a different, freshly-reflowed pill and closed the
-            // wrong window. Reading root.nav.openApps[index] live on every
-            // access can't go stale the same way.
-            model: root.nav ? root.nav.openApps.length : 0
+        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
 
-            delegate: Rectangle {
-                id: pill
-                required property int index
-                readonly property var appData: (root.nav && index >= 0 && index < root.nav.openApps.length)
-                    ? root.nav.openApps[index] : null
+        Row {
+            id: contentRow
+            anchors.centerIn: parent
+            spacing: 12
 
-                readonly property bool isFocused: root.nav && appData
-                    && root.nav.state === "app_running"
-                    && root.nav.focusedAppAddress === appData.address
+            // "+ APPS" Launcher Button
+            Rectangle {
+                id: launchButton
+                height: 50
+                width: launchRow.implicitWidth + 28
+                radius: 25
+                anchors.verticalCenter: parent.verticalCenter
+                color: launchMouse.containsMouse ? Theme.khaki : Qt.rgba(0.925, 0.906, 0.863, 0.10)
+                border.width: 1
+                border.color: launchMouse.containsMouse ? Theme.khakiLight : Qt.rgba(0.925, 0.906, 0.863, 0.25)
 
-                visible: !!appData
-                width: appData ? Math.min(320, label.implicitWidth + closeButton.width + 64) : 0
-                height: 60
-                radius: 30
-                color: isFocused ? "#2A2A20" : "#1A1A17"
-                border.width: isFocused ? 2.5 : 1.5
-                border.color: isFocused ? "#BDB76B" : "#383832"
-
-                Behavior on color { ColorAnimation { duration: 140 } }
-                Behavior on border.color { ColorAnimation { duration: 140 } }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onPressed: console.log("pill pressed, index:", pill.index, "appData:", JSON.stringify(pill.appData))
-                    onClicked: {
-                        if (pill.appData) root.nav.toggleApp(pill.appData.address)
-                        else console.log("pill clicked but appData is null, index:", pill.index)
-                    }
-                }
+                Behavior on color { ColorAnimation { duration: 120 } }
+                Behavior on border.color { ColorAnimation { duration: 120 } }
 
                 Row {
+                    id: launchRow
                     anchors.centerIn: parent
-                    spacing: 10
+                    spacing: 8
 
-                    // Close (X) — to the left of the title, per spec. Must be
-                    // declared AFTER the full-pill MouseArea above: in QML,
-                    // later siblings paint on top and win hit-testing for
-                    // overlapping areas, so this is what makes the X actually
-                    // clickable instead of the full-pill area swallowing
-                    // every click first.
-                    Rectangle {
-                        id: closeButton
-                        width: 38
-                        height: 38
-                        radius: 19
+                    Text {
+                        text: "+"
+                        color: launchMouse.containsMouse ? Theme.ink : Theme.khaki
+                        font.family: Theme.fontMono
+                        font.pixelSize: 22
+                        font.bold: true
                         anchors.verticalCenter: parent.verticalCenter
-                        color: closeArea.containsMouse ? "#4A2323" : "transparent"
-
-                        Behavior on color { ColorAnimation { duration: 100 } }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✕"
-                            color: closeArea.containsMouse ? "#F5A0A0" : "#8E8E82"
-                            font.pixelSize: 19
-                        }
-
-                        MouseArea {
-                            id: closeArea
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onPressed: console.log("close X pressed, index:", pill.index, "appData:", JSON.stringify(pill.appData))
-                            onClicked: (mouse) => {
-                                mouse.accepted = true
-                                if (pill.appData) root.nav.closeApp(pill.appData.address)
-                                else console.log("close X clicked but appData is null, index:", pill.index)
-                            }
-                        }
                     }
 
                     Text {
-                        id: label
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(320 - closeButton.width - 64, implicitWidth)
-                        text: pill.appData ? ((pill.appData.title && pill.appData.title.length > 0) ? pill.appData.title : pill.appData.appClass) : ""
-                        color: isFocused ? "#ECE7DC" : "#A0A090"
+                        text: "ROFI"
+                        color: launchMouse.containsMouse ? Theme.ink : Theme.bone
+                        font.family: Theme.fontPrimary
                         font.pixelSize: 18
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
+                        font.weight: Font.Bold
+                        font.letterSpacing: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                MouseArea {
+                    id: launchMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.nav.launchAppLauncher()
+                }
+            }
+
+            // Divider
+            Rectangle {
+                width: 1
+                height: 32
+                anchors.verticalCenter: parent.verticalCenter
+                color: Qt.rgba(0.925, 0.906, 0.863, 0.18)
+                visible: root.nav && root.nav.openApps.length > 0
+            }
+
+            // Open App Pills
+            Repeater {
+                model: root.nav ? root.nav.openApps.length : 0
+
+                delegate: Rectangle {
+                    id: pill
+                    required property int index
+                    readonly property var appData: (root.nav && index >= 0 && index < root.nav.openApps.length)
+                        ? root.nav.openApps[index] : null
+
+                    readonly property bool isFocused: root.nav && appData
+                        && root.nav.focusedAppAddress === appData.address
+
+                    visible: !!appData
+                    height: 50
+                    width: appData ? Math.min(340, pillRow.implicitWidth + 32) : 0
+                    radius: 25
+
+                    color: isFocused
+                        ? Theme.bone
+                        : (pillMouse.containsMouse ? Qt.rgba(0.925, 0.906, 0.863, 0.16) : Qt.rgba(0.925, 0.906, 0.863, 0.07))
+
+                    border.width: 1
+                    border.color: isFocused
+                        ? Theme.khakiLight
+                        : (pillMouse.containsMouse ? Qt.rgba(0.925, 0.906, 0.863, 0.35) : Qt.rgba(0.925, 0.906, 0.863, 0.15))
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
+
+                    MouseArea {
+                        id: pillMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (pill.appData) root.nav.focusApp(pill.appData.address)
+                        }
+                    }
+
+                    Row {
+                        id: pillRow
+                        anchors.centerIn: parent
+                        spacing: 10
+
+                        // Active Indicator Dot
+                        Rectangle {
+                            width: 8
+                            height: 8
+                            radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: pill.isFocused ? Theme.ink : Theme.green
+                            visible: pill.isFocused
+                        }
+
+                        // App Label
+                        Text {
+                            id: label
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(220, implicitWidth)
+                            text: pill.appData ? ((pill.appData.title && pill.appData.title.length > 0) ? pill.appData.title : pill.appData.appClass) : ""
+                            color: pill.isFocused ? Theme.ink : Theme.bone
+                            font.family: Theme.fontPrimary
+                            font.pixelSize: 18
+                            font.weight: pill.isFocused ? Font.Bold : Font.Medium
+                            elide: Text.ElideRight
+                        }
+
+                        // Close (X) button
+                        Rectangle {
+                            id: closeBtn
+                            width: 28
+                            height: 28
+                            radius: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: closeMouse.containsMouse ? "#B91C1C" : (pill.isFocused ? Qt.rgba(0.04, 0.05, 0.04, 0.15) : Qt.rgba(0.925, 0.906, 0.863, 0.12))
+
+                            Behavior on color { ColorAnimation { duration: 100 } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "✕"
+                                color: closeMouse.containsMouse ? "#FFFFFF" : (pill.isFocused ? Theme.ink : Theme.bone)
+                                font.pixelSize: 14
+                                font.bold: true
+                            }
+
+                            MouseArea {
+                                id: closeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: (mouse) => {
+                                    mouse.accepted = true
+                                    if (pill.appData) root.nav.closeApp(pill.appData.address)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        // Empty-state hint — only shows while nothing's open yet.
-        Text {
-            visible: !root.nav || root.nav.openApps.length === 0
-            text: "No apps open on this workspace yet"
-            color: "#6E6E64"
-            font.pixelSize: 17
-            anchors.verticalCenter: parent.verticalCenter
         }
     }
 }

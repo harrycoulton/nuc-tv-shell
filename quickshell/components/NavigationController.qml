@@ -191,12 +191,12 @@ Item {
                         launchTimeout.stop()
                     }
                 }
-                if (pendingWs6Launch) {
+                if (pendingAppLaunch) {
                     const parts = event.data.split(",")
                     const addr = normalizeAddress(parts[0] || "")
                     const wsName = parts[1] || ""
-                    if (addr.length > 0 && wsName === "6") {
-                        pendingWs6Launch = false
+                    if (addr.length > 0 && (wsName === "5" || wsName === "6" || wsName === String(activeWorkspace))) {
+                        pendingAppLaunch = false
                         launchTimeoutTimer.stop()
                         focusApp(addr)
                     }
@@ -222,17 +222,10 @@ Item {
     signal requestLaunchApp(int index)
     signal requestBarFocus()
 
-    // ---- Workspace 6 (PC) open-app tracking, for the taskbar ----
-    // Windows currently open on workspace 6, as [{ address, title, appClass }].
-    // Rebuilt from Hyprland.toplevels whenever a relevant IPC event fires
-    // (see the rawEvent handler above) rather than tracked incrementally,
-    // so it stays accurate even for windows that ended up on ws6 some
-    // other way (e.g. a stray window left over from earlier testing).
+    // ---- Open-app tracking for floating dock / taskbar ----
     property var openApps: []
     property string focusedAppAddress: ""
-    // Armed right before spawning a new app from the ws6 grid; consumed by
-    // the next "openwindow" event that lands on workspace 6.
-    property bool pendingWs6Launch: false
+    property bool pendingAppLaunch: false
 
     function normalizeAddress(addr) {
         if (!addr) return ""
@@ -244,19 +237,9 @@ Item {
         const list = []
         for (let i = 0; i < all.length; i++) {
             const t = all[i]
-            if (!t || !t.workspace || t.workspace.id !== 6) continue
+            if (!t || !t.workspace || t.workspace.id !== activeWorkspace) continue
             const ipc = t.lastIpcObject || {}
             list.push({
-                // t.address from Hyprland.toplevels doesn't reliably carry the
-                // "0x" prefix hl.dsp.focus({window='address:...'}) requires.
-                // Normalizing here (not just in the openwindow event path)
-                // means PCTaskbar's click handler — which reads straight from
-                // this list — always gets a dispatchable address. Skipping
-                // this was the actual cause of the "navigation broken" issue
-                // earlier: focusApp() set state to app_running and released
-                // Quickshell's keyboard grab BEFORE checking whether the
-                // Hyprland-side focus dispatch actually succeeded, so a
-                // malformed address left nothing holding the keyboard at all.
                 address: normalizeAddress(t.address),
                 title: t.title || "",
                 appClass: ipc.class || "",
@@ -264,26 +247,18 @@ Item {
                 tileX: (ipc.at && ipc.at.length > 0) ? ipc.at[0] : 999999
             })
         }
-        // Taskbar order follows actual on-screen tile order (left to right)
-        // rather than raw Hyprland IPC list order, which doesn't necessarily
-        // match the tile layout. This is what keeps the taskbar pill order
-        // and the physical left/right tile order in sync.
         list.sort((a, b) => a.tileX - b.tileX)
         openApps = list
         activeWorkspaceWindowCount = countWindowsOnActiveWorkspace()
-        console.log("refreshOpenApps: ws6 window count =", list.length,
-                    "activeWorkspace =", activeWorkspace,
+        console.log("refreshOpenApps: ws" + activeWorkspace + " window count =", list.length,
                     "windowsOnActiveWs =", activeWorkspaceWindowCount)
 
         if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
             focusedAppAddress = ""
         }
 
-        // Nothing left open while we're sitting in app_running (e.g.
-        // the last app was closed) — fall back to the grid instead
-        // of showing a stuck-blank overlay.
-        if (state === "app_running" && activeWorkspace !== 5 && activeWorkspace !== 7) {
-            const count = (activeWorkspace === 6) ? list.length : countWindowsOnActiveWorkspace()
+        if (state === "app_running" && activeWorkspace !== 5 && activeWorkspace !== 7 && activeWorkspace !== 6) {
+            const count = countWindowsOnActiveWorkspace()
             if (count === 0) {
                 state = "grid"
                 logTransition("app_running", "grid", "(no windows left on workspace " + activeWorkspace + ")")
@@ -331,8 +306,7 @@ Item {
     function focusApp(address) {
         console.log("focusApp: called with", address, "current state:", state, "activeWorkspace:", activeWorkspace)
         if (!address) return
-        if (activeWorkspace !== 6) activeWorkspace = 6
-        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
+        Hyprland.dispatch("hl.dsp.focus({workspace = " + activeWorkspace + "})")
         state = "app_running"
         focusedAppAddress = address
         focusAppTimer.pendingAddress = address
@@ -340,10 +314,7 @@ Item {
         console.log("focusApp: state now", state, "- timer armed for", address)
     }
 
-    // Focuses the launched/clicked window by address — deliberately does NOT
-    // force fullscreen (reverted per user request 2026-08-13). ws6 apps now
-    // stay in normal dwindle tiling; the taskbar (PCTaskbar.qml) is how you
-    // switch between them, matching CLAUDE.md's "desktop mode" description.
+    // Focuses the launched/clicked window by address
     Timer {
         id: focusAppTimer
         interval: 180
@@ -357,18 +328,7 @@ Item {
         }
     }
 
-    // Fires a window-title focus dispatch after a short delay rather than in
-    // the same tick as releasing barWindow's exclusive keyboard grab
-    // (nav.state -> "app_running", see shell.qml's WlrLayershell.keyboardFocus
-    // binding). Same race as focusApp()/focusAppTimer above: dispatching in
-    // the same tick races the Wayland round-trip that hands real keyboard
-    // focus back from Quickshell's surface to a window, so the dispatch can
-    // silently no-op — and Hyprland then falls back to whatever window it
-    // last actually focused, which can be on a different workspace entirely
-    // (confirmed cause of "arrow-down on ws7 jumps back to ws5": ws7's
-    // terminal had never held real Hyprland focus before, so the fallback
-    // landed on ws5's nuc-ai-terminal instead). Used by both the ws5 and
-    // ws7 selector-Down handlers.
+    // Fires a window-title focus dispatch after a short delay
     Timer {
         id: focusWindowTitleTimer
         interval: 180
@@ -381,13 +341,7 @@ Item {
         }
     }
 
-    // Closes a specific ws6 window by PID rather than Hyprland's own
-    // window.close({window=...}) dispatcher — checkpoint history (T-008)
-    // found that dispatcher only reliably closes whatever's currently
-    // focused and silently ignores an explicit target otherwise. Killing by
-    // PID (SIGTERM, which well-behaved GUI apps treat as a graceful close
-    // request, same as terminal-layout.sh already relies on) works
-    // regardless of focus.
+    // Closes a specific window by PID
     function closeApp(address) {
         console.log("closeApp: called with", address, "openApps addresses:", JSON.stringify(openApps.map(a => a.address)))
         if (!address) return
@@ -403,32 +357,19 @@ Item {
         onExited: Qt.callLater(refreshOpenApps)
     }
 
-    // Taskbar-click entry point. Minimize/restore was attempted (float the
-    // window out of the tile + shrink it) and reverted 2026-08-13: the
-    // no-window-param dispatchers this needs (float(), etc.) only ever act
-    // on whatever Hyprland currently considers "the active window", and
-    // that repeatedly proved unreliable to steer correctly even after an
-    // explicit focus-by-address — it landed on the wrong window more than
-    // once during testing, including this session's own terminal, twice.
-    // Not safe to ship on this Hyprland build's API as currently understood.
-    // Plain focus-switching (below) is solid and doesn't touch floating at
-    // all. Named toggleApp() rather than inlined into PCTaskbar so a future,
-    // more reliable minimize/restore implementation has just this one
-    // function to change.
     function toggleApp(address) {
         console.log("toggleApp: called with", address)
         focusApp(address)
     }
 
-    // Called before launching an app on ws6 or opening Rofi.
+    // Called before launching an app or opening Rofi.
     // Order matters: workspace + keyboard-grab release happen BEFORE the
     // process is spawned, not after, so the new window doesn't map while
     // Quickshell is still holding exclusive keyboard focus.
     function beginAppLaunch() {
-        if (activeWorkspace !== 6) activeWorkspace = 6
-        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
+        Hyprland.dispatch("hl.dsp.focus({workspace = " + activeWorkspace + "})")
         state = "app_running"
-        pendingWs6Launch = true
+        pendingAppLaunch = true
         launchTimeoutTimer.restart()
     }
 
@@ -439,15 +380,20 @@ Item {
             console.log("app-launcher.sh exited with code:", code)
             Qt.callLater(() => {
                 refreshOpenApps()
-                if (activeWorkspace === 6 && countWindowsOnActiveWorkspace() === 0 && state !== "selector") {
+                if ((activeWorkspace === 5 || activeWorkspace === 6) && countWindowsOnActiveWorkspace() === 0 && state !== "selector") {
                     returnToBar()
                 }
             })
         }
     }
 
+    Process {
+        id: closeRofiProcess
+        command: ["sh", "-c", "pkill -x rofi 2>/dev/null || true"]
+    }
+
     function launchAppLauncher() {
-        console.log("launchAppLauncher: spawning rofi/app-launcher.sh")
+        console.log("launchAppLauncher: spawning rofi on ws" + activeWorkspace)
         beginAppLaunch()
         appLauncherProcess.running = false
         appLauncherProcess.running = true
@@ -458,10 +404,10 @@ Item {
         interval: 15000
         repeat: false
         onTriggered: {
-            if (!pendingWs6Launch) return
-            pendingWs6Launch = false
-            console.log("ws6: timed out waiting for the launched app's window")
-            if (activeWorkspace === 6 && state === "app_running" && countWindowsOnActiveWorkspace() === 0) {
+            if (!pendingAppLaunch) return
+            pendingAppLaunch = false
+            console.log("app launch: timed out waiting for the launched app's window")
+            if ((activeWorkspace === 5 || activeWorkspace === 6) && state === "app_running" && countWindowsOnActiveWorkspace() === 0) {
                 returnToBar()
             }
         }
@@ -568,6 +514,8 @@ Item {
     }
 
     function returnToBar() {
+        closeRofiProcess.running = false
+        closeRofiProcess.running = true
         const from = state
         // Taking focus back implies un-releasing it, otherwise the bar would
         // become visibly focused while still ignoring every key.
@@ -576,12 +524,6 @@ Item {
         if (activeWorkspace > 6) {
             switchWorkspace(1)
         }
-        // Home CLOSES the app rather than just hiding the shell over it.
-        // Previously this only killed Kodi, so pressing Home in a Chromium
-        // kiosk left it running underneath with the bar drawn on top — and
-        // worse, the leftover window then made the next tile launch focus it
-        // instead of opening the app the user actually chose (see
-        // launchFocusedTile).
         closeAppsOnActiveWorkspace()
         requestBarFocus()
         logTransition(from, "selector", "(home / focusbar — apps on this workspace closed)")
@@ -589,10 +531,13 @@ Item {
 
     function switchWorkspace(n) {
         if (n === activeWorkspace) return
+        closeRofiProcess.running = false
+        closeRofiProcess.running = true
         activeWorkspace = n
         focusedTile = 0
         searchQuery = ""
         Hyprland.dispatch("hl.dsp.focus({workspace = " + n + "})")
+        Qt.callLater(refreshOpenApps)
     }
 
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
