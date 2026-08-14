@@ -404,8 +404,34 @@ Item {
         command: ["sh", "-c", "pkill -9 -f kodi 2>/dev/null || true"]
     }
 
+    // Escape hatch for the exclusive keyboard grab.
+    //
+    // In "selector" and "grid" the bar holds WlrKeyboardFocus.Exclusive, which
+    // takes ALL keyboard input system-wide. Hyprland's own keybinds still fire
+    // (that's why Super+Return can always get you a terminal), but every
+    // application on screen is starved until the shell gives the grab up.
+    //
+    // Before this existed the only way out was `pkill quickshell` — which
+    // throws away the whole shell, and its layer surfaces, to solve what is
+    // really just a focus problem. This releases the grab while leaving the
+    // process, its state and its surfaces completely intact.
+    //
+    // NOTE: this only helps while Quickshell's event loop is still running. If
+    // the process is genuinely hung it cannot process the shortcut either, and
+    // `pkill -x quickshell` remains the last resort — but that is now the
+    // exception, not the documented normal route.
+    property bool keyboardReleased: false
+
+    function releaseKeyboard() {
+        keyboardReleased = true
+        console.log("KEYBOARD: grab released by user shortcut — press the focusbar bind to take it back")
+    }
+
     function returnToBar() {
         const from = state
+        // Taking focus back implies un-releasing it, otherwise the bar would
+        // become visibly focused while still ignoring every key.
+        keyboardReleased = false
         state = "selector"
         if (activeWorkspace > 6) {
             switchWorkspace(1)

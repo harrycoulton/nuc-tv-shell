@@ -56,3 +56,17 @@ hl.bind(mainMod .. " + Space", hl.dsp.global("quickshell:focusbar"))
 hl.bind(mainMod .. " + Escape", hl.dsp.global("quickshell:focusbar"))
 hl.bind(mainMod .. " + H", hl.dsp.global("quickshell:focusbar"))
 hl.bind(mainMod .. " + BackSpace", hl.dsp.global("quickshell:focusbar"))
+
+-- Escape hatch: hand the exclusive keyboard grab back to Hyprland WITHOUT
+-- killing Quickshell.
+--
+-- Every bind above takes focus *into* the bar. Until this existed there was no
+-- bind that gave it up, so the only documented way out of a stuck grab was
+-- `pkill quickshell` — throwing away the entire shell to solve a focus problem.
+-- Super+Shift+Escape releases it; any focusbar bind above takes it back.
+--
+-- `locked = true` so it still works with an input inhibitor / lockscreen active,
+-- which is exactly when being unable to release the grab would hurt most.
+-- `pkill -x quickshell` remains the last resort for a genuinely hung process,
+-- since a hung event loop cannot handle this shortcut either.
+hl.bind(mainMod .. " + SHIFT + Escape", hl.dsp.global("quickshell:release"), { locked = true })

@@ -30,6 +30,18 @@ Scope {
         }
     }
 
+    // Counterpart to focusbar: hands the exclusive keyboard grab back to
+    // Hyprland without killing the shell. See NavigationController's
+    // releaseKeyboard() for why this exists.
+    GlobalShortcut {
+        name: "release"
+        description: "Release Quickshell's exclusive keyboard grab"
+        onPressed: {
+            console.log("[GlobalShortcut] release triggered!")
+            nav.releaseKeyboard()
+        }
+    }
+
     // ---- Bar: always mapped, all workspaces ----
     PanelWindow {
         id: barWindow
@@ -52,7 +64,13 @@ Scope {
         color: "#121210"
 
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.keyboardFocus: nav.state === "app_running" ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+        // Exclusive in selector/grid so bare arrow keys reach the shell without
+        // a modifier (CLAUDE.md's core input rule). Released in app_running so
+        // the app gets its keys — and released on demand via the "release"
+        // global shortcut, so a stuck grab no longer means killing the shell.
+        WlrLayershell.keyboardFocus: (nav.state === "app_running" || nav.keyboardReleased)
+            ? WlrKeyboardFocus.None
+            : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
         SelectorBar {
