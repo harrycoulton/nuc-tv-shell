@@ -209,6 +209,17 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.namespace: "nuc-tv-shell-grid"
 
+        // Must be explicit. This surface is anchored on all four edges, and
+        // without this it takes a default exclusive zone and reserves screen
+        // space while mapped. Apps starting during selector/grid state then
+        // size themselves to the reduced area — Kodi's Wayland surface went
+        // 3840x2160 -> 3830x2117 (and 2560x1440 -> 2550x1397 at 1440p: the
+        // same constant 10px/43px loss at any resolution) and NEVER recovered
+        // when the grid unmapped, leaving it alive, responsive over JSON-RPC,
+        // reporting "Home" — and drawing black.
+        // taskbarWindow already sets this; gridWindow was the one that didn't.
+        WlrLayershell.exclusiveZone: 0
+
         ContentGrid {
             width: gridWindow.width
             height: gridWindow.height

@@ -68,7 +68,7 @@
 -- interface keeps its physical size on the TV at any of these modes.
 hl.monitor({
     output   = MONITOR1,
-    mode     = "2560x1440@59.95",
+    mode     = "3840x2160@60",
     position = "auto",
     scale    = "auto",
 })

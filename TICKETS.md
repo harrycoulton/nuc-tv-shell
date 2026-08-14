@@ -2582,3 +2582,35 @@ layer Top) maps/unmaps around the app launch, and that may make Hyprland send
 Kodi a configure event it mishandles. Try making `gridWindow` never unmap —
 hide its contents instead of setting `visible: false` — and see if Kodi
 recovers its surface size.
+
+**Further eliminations, same day — the picture narrowed considerably:**
+- **Not resolution.** Identical at 4K and 1440p. The loss is a CONSTANT
+  **10px wide / 43px tall** at both: `3840x2160 -> 3830x2117` and
+  `2560x1440 -> 2550x1397`. That constant is the strongest remaining clue and
+  matches no gap, border or reservation found so far.
+- **Not the grid surface covering it.** When Kodi is black, `hyprctl layers`
+  shows ONLY `nuc-tv-shell-bar` mapped — the grid is correctly unmapped and
+  the state is `app_running`. Kodi's window is the full 3838x2158.
+- **Not gridWindow's exclusive zone** either. It was missing an explicit
+  `exclusiveZone: 0` (taskbarWindow had one, gridWindow didn't) — added, and
+  `reserved` is `0 0 0 0` even with the grid mapped. Still black. The fix is
+  kept because it is correct regardless.
+- **Killing Quickshell while Kodi is already black does NOT restore it.** Once
+  Kodi has resized down it stays black permanently. So the shell is not
+  *covering* Kodi — it is causing an unrecoverable state at startup.
+
+**Refined model of the bug**: the shrink to (screen −10, −43) happens in BOTH
+cases, with and without the shell. Without a shell, a further configure
+follows (`2550x1397 -> 2560x1440`) and Kodi renders. With the shell running,
+that second configure never arrives or is ignored, and Kodi is left rendering
+into a stale surface — alive, responsive, drawing nothing.
+
+**Next step — stop guessing, trace the protocol**:
+`WAYLAND_DEBUG=1 KODI_FLAVOUR=native ~/nuc-tv-shell/apps/launch-kodi.sh 2>&1 | tee /tmp/wl.log`
+once with the shell running and once without, then diff the
+`xdg_toplevel.configure` / `xdg_surface.configure` sequences. The difference
+between the two traces IS the bug. This is a focused hour, not open-ended.
+
+**Meanwhile — Kodi is usable**: `~/shells/switch-shell.sh none` then launch
+Kodi. It renders and runs correctly with no shell. Chromium kiosks (YouTube,
+Mubi, Channel 4) are UNAFFECTED and work fine with the shell running.
