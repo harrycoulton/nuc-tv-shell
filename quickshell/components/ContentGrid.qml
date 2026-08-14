@@ -4,10 +4,37 @@ import "../workspaces"
 Item {
     id: contentGrid
 
-    // Reference height is 2160, so uiScale is 1.0 at 4K, 0.667 at 1440p and
-    // 0.5 at 1080p. Everything sized off this keeps its physical size on the
-    // TV regardless of the resolution the panel is driven at.
+    // Reference height is 2160, used only for the backdrop's gradient sheen.
     readonly property real uiScale: height > 0 ? height / 2160 : 1.0
+
+    // --- Tile sizing: derived from the space actually available ---
+    //
+    // Tiles used to be a fixed 480x420 regardless of resolution or tile count,
+    // which left them floating in the middle of the screen surrounded by dead
+    // space and made the icons look small on a TV. Now the grid decides how big
+    // a tile can be so the whole set fills a target share of the surface, and
+    // Tile.qml derives everything inside from that. No absolute pixel sizes and
+    // no reference resolution anywhere in the chain.
+    readonly property real gridWidthFraction: 0.74
+    readonly property real gridHeightFraction: 0.82
+    readonly property real tileAspect: 1.14        // width / height
+
+    readonly property int tileCount: tiles ? tiles.length : 0
+    readonly property int tileCols: Math.max(1, nav.gridColumns)
+    readonly property int tileRows: Math.max(1, Math.ceil(tileCount / tileCols))
+
+    readonly property real tileSpacing: width * 0.022
+
+    // Height the tiles may occupy, then the width that implies at our aspect.
+    // Take whichever constraint binds so the grid never overflows either axis.
+    readonly property real maxTileHeight:
+        (height * gridHeightFraction - tileSpacing * (tileRows - 1)) / tileRows
+    readonly property real maxTileWidth:
+        (width * gridWidthFraction - tileSpacing * (tileCols - 1)) / tileCols
+
+    readonly property real tileHeight:
+        Math.max(1, Math.min(maxTileHeight, maxTileWidth / tileAspect))
+    readonly property real tileWidth: tileHeight * tileAspect
 
     readonly property var workspaceConfig: nav.currentWorkspaceConfig()
     readonly property var tiles: (workspaceConfig && workspaceConfig.type === "grid") ? workspaceConfig.tiles : []
@@ -73,12 +100,13 @@ Item {
         Grid {
             anchors.centerIn: parent
             columns: nav.gridColumns
-            spacing: Math.round(48 * contentGrid.uiScale)
+            spacing: contentGrid.tileSpacing
 
             Repeater {
                 model: contentGrid.tiles
                 delegate: Tile {
-                    uiScale: contentGrid.uiScale
+                    width: contentGrid.tileWidth
+                    height: contentGrid.tileHeight
                     label: modelData.label
                     icon: modelData.icon || modelData.id
                     focused: nav.state === "grid" && index === nav.focusedTile
