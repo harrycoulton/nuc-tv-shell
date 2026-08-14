@@ -34,6 +34,19 @@
 #
 # The probe interval is deliberately slow (5 min). It is a health check, not
 # something to run every 10s against someone else's API.
+#
+# ---------------------------------------------------------------------------
+# WHAT HAPPENS IF EVERY UK EXIT IS BLOCKED
+# ---------------------------------------------------------------------------
+# We STAY on UK and BBC is simply unavailable until it clears. We do NOT fall
+# back to another country: the whole point of the UK exit is UK content, and a
+# German exit would break iPlayer just as thoroughly while also moving debrid
+# traffic somewhere unintended.
+#
+# Critically, the back-off NEVER disconnects. It only stops rotating. The
+# tunnel stays up, the kill switch stays armed, and debrid traffic stays
+# protected throughout — the box is never left without a VPN. The only thing
+# degraded is iPlayer.
 
 STATUS_FILE="/tmp/vpn-status.json"
 
@@ -56,10 +69,13 @@ MAX_CONSEC_ROTATIONS="${NORD_MAX_ROTATIONS:-3}"
 # earlier in this project.
 VPN_COUNTRY="United_Kingdom"
 
+RECONNECT_RETRY="${NORD_RECONNECT_RETRY:-30}"   # min seconds between reconnect attempts
+
 bbc_state="unknown"       # unknown | ok | blocked | unreachable
 last_bbc_probe=0
 consec_rotations=0
-cooldown_until=0
+cooldown_until=0          # gates BBC ROTATION only — never the reconnect above
+last_reconnect_attempt=0
 
 log() { printf '%s nord-monitor: %s\n' "$(date -Is)" "$*"; }
 
@@ -158,8 +174,18 @@ EOF
     # "We always need to be on one" — if the tunnel has dropped entirely, bring
     # it back. The kill switch means traffic is blocked meanwhile, so this is
     # restoring service rather than exposing anything.
-    if [ "$is_connected" = false ] && [ "$(date +%s)" -ge "$cooldown_until" ]; then
-        log "VPN disconnected — reconnecting to $VPN_COUNTRY"
+    #
+    # DELIBERATELY NOT gated by $cooldown_until. That cooldown exists to stop
+    # BBC-driven ROTATION hammering; it must never stop us restoring a dropped
+    # tunnel. Conflating the two meant a drop during a 30-minute BBC back-off
+    # left the box with no VPN at all — the one state that must never happen,
+    # because debrid traffic runs over it.
+    #
+    # Its own short guard so a broken nordvpnd can't be spammed.
+    local now; now=$(date +%s)
+    if [ "$is_connected" = false ] && [ $(( now - last_reconnect_attempt )) -ge "$RECONNECT_RETRY" ]; then
+        last_reconnect_attempt=$now
+        log "VPN DISCONNECTED — reconnecting to $VPN_COUNTRY (kill switch is holding traffic)"
         nordvpn connect "$VPN_COUNTRY" >/dev/null 2>&1
     fi
 }
