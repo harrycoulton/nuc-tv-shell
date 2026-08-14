@@ -342,14 +342,14 @@ Scope {
 
     }
 
-    // ---- Taskbar: Workspace 6 (PC/Apps) & WS5 ----
+    // ---- Taskbar: Workspace 6 (PC/Apps) ----
     // Overlay layer (above Top, where bar/grid live) so it always paints on
     // top of windows and remains fully interactive.
     // Mouse-only — never takes keyboard focus.
     PanelWindow {
         id: taskbarWindow
 
-        visible: (nav.activeWorkspace === 6 || (nav.activeWorkspace === 5 && nav.openApps.length > 0))
+        visible: (nav.activeWorkspace === 6)
 
         anchors {
             bottom: true
