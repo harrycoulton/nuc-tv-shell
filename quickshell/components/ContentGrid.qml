@@ -383,7 +383,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Theme.sf(34)
                 text: statusBlock.currentZone
-                color: Qt.rgba(0.925, 0.906, 0.863, 0.55)
+                color: Qt.rgba(0.831, 0.773, 0.663, 0.55)
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.s(Theme.fsMeta)
                 font.letterSpacing: Theme.sf(6)
@@ -393,7 +393,7 @@ Item {
         Text {
             anchors.right: parent.right
             text: statusBlock.currentDate
-            color: Qt.rgba(0.925, 0.906, 0.863, 0.65)
+            color: Qt.rgba(0.831, 0.773, 0.663, 0.65)
             font.family: Theme.fontMono
             font.pixelSize: Theme.s(Theme.fsMeta)
             font.letterSpacing: Theme.sf(8)

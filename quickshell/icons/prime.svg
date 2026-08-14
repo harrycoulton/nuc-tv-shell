@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
   <rect width="512" height="512" rx="96" fill="#0f172a" />
   <rect width="504" height="504" x="4" y="4" rx="92" fill="none" stroke="#1e293b" stroke-width="4" />
-  <text x="256" y="240" font-family="system-ui, sans-serif" font-weight="800" font-size="64" fill="#ECE7DC" text-anchor="middle">prime video</text>
+  <text x="256" y="240" font-family="system-ui, sans-serif" font-weight="800" font-size="64" fill="#D4C5A9" text-anchor="middle">prime video</text>
   <path d="M 120 280 Q 256 340 390 280 L 370 300 Q 256 360 140 300 Z" fill="#00a8e1" />
-  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="800" font-size="34" fill="#ECE7DC" text-anchor="middle" letter-spacing="3">PRIME VIDEO</text>
+  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="800" font-size="34" fill="#D4C5A9" text-anchor="middle" letter-spacing="3">PRIME VIDEO</text>
 </svg>

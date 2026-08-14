@@ -46,10 +46,11 @@ Singleton {
     readonly property color bg:        "#070807"
     readonly property color bgLow:     "#040504"
     readonly property color surface:   "#0B0D0B"
-    readonly property color bone:      "#ECE7DC"
-    readonly property color boneDim:   Qt.rgba(0.925, 0.906, 0.863, 0.45)
+    readonly property color bone:      "#D4C5A9"
+    readonly property color boneDim:   Qt.rgba(0.831, 0.773, 0.663, 0.45)
     readonly property color ink:       "#0A0C0B"
     readonly property color khaki:     "#BDB76B"
+    readonly property color khakiLight: "#D4C98A"
     readonly property color green:     "#4ADE80"
     readonly property color amber:     "#E8A04C"
     readonly property color violet:    "#9B72CF"

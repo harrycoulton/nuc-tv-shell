@@ -17,12 +17,12 @@ configuration {
     bg:                         #070807FA;
     surface:                    #0E110EE6;
     surface-alt:                #161A16E6;
-    bone:                       #ECE7DC;
-    bone-dim:                   #ECE7DC80;
+    bone:                       #D4C5A9;
+    bone-dim:                   #D4C5A980;
     khaki:                      #BDB76B;
     khaki-light:                #D4C98A;
     ink:                        #0A0C0B;
-    border-col:                 #ECE7DC33;
+    border-col:                 #D4C5A933;
     
     background-color:           transparent;
     text-color:                 @bone;

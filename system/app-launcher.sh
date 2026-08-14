@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# app-launcher.sh — launches normal Rofi on Workspace 5 with bone cream styling.
+# app-launcher.sh — launches normal Rofi on Workspace 6 (PC / Apps).
 
 export LD_LIBRARY_PATH="/home/camelandpigeon/.local/lib:${LD_LIBRARY_PATH}"
 export PATH="/home/camelandpigeon/.local/bin:${PATH}"
 
-# Ensure we are focused on Workspace 5 so any spawned app lands on WS5
-hyprctl dispatch "hl.dsp.focus({ workspace = 5 })" >/dev/null 2>&1 || true
+# Ensure we are focused on Workspace 6 so any spawned app lands on WS6
+hyprctl dispatch "hl.dsp.focus({ workspace = 6 })" >/dev/null 2>&1 || true
 
 if command -v rofi >/dev/null 2>&1; then
     rofi -show drun -theme /home/camelandpigeon/nuc-tv-shell/system/rofi-dune.rasi

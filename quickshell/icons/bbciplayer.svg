@@ -9,5 +9,5 @@
     <path d="M 0 100 L 150 175 L 0 250 Z" fill="#ff1493" />
     <path d="M 90 100 L 240 175 L 90 250 Z" fill="#f54900" opacity="0.8" />
   </g>
-  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="800" font-size="34" fill="#ECE7DC" text-anchor="middle" letter-spacing="3">BBC iPLAYER</text>
+  <text x="256" y="460" font-family="system-ui, sans-serif" font-weight="800" font-size="34" fill="#D4C5A9" text-anchor="middle" letter-spacing="3">BBC iPLAYER</text>
 </svg>

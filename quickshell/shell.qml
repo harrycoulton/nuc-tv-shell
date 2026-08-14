@@ -342,22 +342,21 @@ Scope {
 
     }
 
-    // ---- Taskbar: workspace 5 & 6, switches between open apps ----
+    // ---- Taskbar: Workspace 6 (PC/Apps) & WS5 ----
     // Overlay layer (above Top, where bar/grid live) so it always paints on
-    // top of gridWindow's opaque background regardless of surface z-order,
-    // and stays visible even while an app is fullscreen on top of it.
+    // top of windows and remains fully interactive.
     // Mouse-only — never takes keyboard focus.
     PanelWindow {
         id: taskbarWindow
 
-        visible: (nav.activeWorkspace === 5 || nav.activeWorkspace === 6) && nav.openApps.length > 0
+        visible: (nav.activeWorkspace === 6 || (nav.activeWorkspace === 5 && nav.openApps.length > 0))
 
         anchors {
             bottom: true
             left: true
             right: true
         }
-        implicitHeight: 88
+        implicitHeight: 96
 
         color: "transparent"
 

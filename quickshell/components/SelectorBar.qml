@@ -112,7 +112,7 @@ Item {
             gradient: Gradient {
                 GradientStop {
                     position: 0.0
-                    color: Qt.rgba(0.925, 0.906, 0.863, bar.focused ? 0.075 : 0.035)
+                    color: Qt.rgba(0.831, 0.773, 0.663, bar.focused ? 0.075 : 0.035)
                 }
                 GradientStop {
                     position: 1.0
@@ -121,7 +121,7 @@ Item {
             }
 
             border.width: 1
-            border.color: Qt.rgba(0.925, 0.906, 0.863, bar.focused ? 0.17 : 0.07)
+            border.color: Qt.rgba(0.831, 0.773, 0.663, bar.focused ? 0.17 : 0.07)
 
             Behavior on border.color { ColorAnimation { duration: 500 } }
         }
@@ -139,7 +139,7 @@ Item {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.00; color: "transparent" }
                 GradientStop { position: 0.22; color: Qt.rgba(0.910, 0.627, 0.298, 0.30 * Theme.refraction * 3) }
-                GradientStop { position: 0.50; color: Qt.rgba(0.925, 0.906, 0.863, 0.40) }
+                GradientStop { position: 0.50; color: Qt.rgba(0.831, 0.773, 0.663, 0.40) }
                 GradientStop { position: 0.78; color: Qt.rgba(0.608, 0.447, 0.812, 0.30 * Theme.refraction * 3) }
                 GradientStop { position: 1.00; color: "transparent" }
             }
@@ -224,8 +224,8 @@ Item {
                         // the mercury body underneath it.
                         colorizationColor: cellItem.selected
                             ? Theme.ink
-                            : (bar.focused ? Qt.rgba(0.925, 0.906, 0.863, 0.82)
-                                           : Qt.rgba(0.925, 0.906, 0.863, 0.45))
+                            : (bar.focused ? Qt.rgba(0.831, 0.773, 0.663, 0.82)
+                                           : Qt.rgba(0.831, 0.773, 0.663, 0.45))
 
                         // The invert lands 140ms LATE when an icon becomes
                         // selected, so the mercury arrives underneath it before

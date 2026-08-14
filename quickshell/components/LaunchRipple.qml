@@ -49,7 +49,7 @@ Item {
                 shapeIndex: index === 0 ? 0 : 7
                 fillColor: "transparent"
                 strokeColor: index === 0
-                    ? Qt.rgba(0.925, 0.906, 0.863, 0.70)
+                    ? Qt.rgba(0.831, 0.773, 0.663, 0.70)
                     : Qt.rgba(0.741, 0.718, 0.420, 0.50)
                 strokeWidth: Theme.sf(index === 0 ? 4 : 3)
 
@@ -88,8 +88,8 @@ Item {
         width: Theme.sf(900)
         height: Theme.sf(520)
         shapeIndex: 4
-        fillColor: Qt.rgba(0.925, 0.906, 0.863, 0.10)
-        strokeColor: Qt.rgba(0.925, 0.906, 0.863, 0.40)
+        fillColor: Qt.rgba(0.831, 0.773, 0.663, 0.10)
+        strokeColor: Qt.rgba(0.831, 0.773, 0.663, 0.40)
         strokeWidth: 1
     }
 

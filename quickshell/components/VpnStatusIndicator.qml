@@ -90,8 +90,8 @@ Item {
                     }
 
                     color: index < bars
-                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.925, 0.906, 0.863, 0.65))
-                        : Qt.rgba(0.925, 0.906, 0.863, 0.20)
+                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.831, 0.773, 0.663, 0.65))
+                        : Qt.rgba(0.831, 0.773, 0.663, 0.20)
 
                     Behavior on color { ColorAnimation { duration: 250 } }
                 }
@@ -114,7 +114,7 @@ Item {
             }
             // Amber, not red, when down: red is not in this palette.
             color: indicator.vpnConnected
-                ? Qt.rgba(0.925, 0.906, 0.863, 0.65)
+                ? Qt.rgba(0.831, 0.773, 0.663, 0.65)
                 : Theme.amber
             font.family: Theme.fontMono
             font.pixelSize: Theme.s(Theme.fsMeta)

@@ -102,8 +102,8 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0.925, 0.906, 0.863, 0.22) }
-                    GradientStop { position: 0.55; color: Qt.rgba(0.925, 0.906, 0.863, 0.10) }
+                    GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.22) }
+                    GradientStop { position: 0.55; color: Qt.rgba(0.831, 0.773, 0.663, 0.10) }
                     GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.52) }
                 }
             }

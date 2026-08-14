@@ -232,100 +232,46 @@ Item {
         return addr.startsWith("0x") ? addr : "0x" + addr
     }
 
-    function refreshOpenApps() {
-        const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
-        const list = []
-        for (let i = 0; i < all.length; i++) {
-            const t = all[i]
-            if (!t || !t.workspace || t.workspace.id !== activeWorkspace) continue
-            const ipc = t.lastIpcObject || {}
-            list.push({
-                address: normalizeAddress(t.address),
-                title: t.title || "",
-                appClass: ipc.class || "",
-                pid: ipc.pid || 0,
-                tileX: (ipc.at && ipc.at.length > 0) ? ipc.at[0] : 999999
-            })
-        }
-        list.sort((a, b) => a.tileX - b.tileX)
-        openApps = list
-        activeWorkspaceWindowCount = countWindowsOnActiveWorkspace()
-        console.log("refreshOpenApps: ws" + activeWorkspace + " window count =", list.length,
-                    "windowsOnActiveWs =", activeWorkspaceWindowCount)
-
-        if (focusedAppAddress.length > 0 && !list.some(a => a.address === focusedAppAddress)) {
-            focusedAppAddress = ""
-        }
-
-        if (state === "app_running" && activeWorkspace !== 5 && activeWorkspace !== 7 && activeWorkspace !== 6) {
-            const count = countWindowsOnActiveWorkspace()
-            if (count === 0) {
-                state = "grid"
-                logTransition("app_running", "grid", "(no windows left on workspace " + activeWorkspace + ")")
+    Process {
+        id: wmListProcess
+        command: ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", String(activeWorkspace)]
+        stdout: SplitParser {
+            onRead: (data) => {
+                try {
+                    const list = JSON.parse(data)
+                    openApps = list
+                    activeWorkspaceWindowCount = list.length
+                    console.log("refreshOpenApps(wmList): ws" + activeWorkspace + " window count =", list.length)
+                } catch(e) {}
             }
         }
     }
 
-    // Reactive mirror of countWindowsOnActiveWorkspace(), refreshed by
-    // refreshOpenApps() on every open/close/move event.
-    //
-    // shell.qml's bar binds its exclusive zone to this. A plain function call
-    // can't be used there — QML bindings don't re-evaluate when the underlying
-    // Hyprland state changes, so the bar would keep reserving 300px after an
-    // app opened and the app would tile to 3838x1858 forever.
-    //
-    // Deliberately NOT driven off nav.state: state only reaches "app_running"
-    // when the shell itself launched the app, so anything started from a
-    // terminal, a script or an autostart would never release the zone.
+    function refreshOpenApps() {
+        wmListProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", String(activeWorkspace)]
+        wmListProcess.running = false
+        wmListProcess.running = true
+    }
+
     property int activeWorkspaceWindowCount: 0
 
     function countWindowsOnActiveWorkspace() {
-        const all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
-        let count = 0
-        for (let i = 0; i < all.length; i++) {
-            if (all[i] && all[i].workspace && all[i].workspace.id === activeWorkspace) {
-                count++
-            }
-        }
-        return count
+        return openApps.length
     }
 
-    // Brings a specific open ws6 window to the front: focuses workspace 6,
-    // releases Quickshell's keyboard grab, then (after a short delay — see
-    // focusAppTimer) focuses and fullscreens the window by address.
-    //
-    // The delay is necessary, not cosmetic: Hyprland's window-targeted
-    // dispatchers (focus-by-selector, fullscreen) only affect the ACTUAL
-    // compositor-focused window, and while Quickshell's bar surface holds
-    // WlrKeyboardFocus.Exclusive (selector/grid states) `hyprctl
-    // activewindow` reports none at all — confirmed live via `hyprctl
-    // repl`/`hyprctl activewindow` while testing. Firing the dispatch in
-    // the same tick as releasing the grab races the Wayland round-trip
-    // that actually hands focus back to a real window, so the dispatch
-    // silently no-ops. Waiting one short timer tick avoids that race.
+    Process {
+        id: wmFocusProcess
+        onExited: Qt.callLater(refreshOpenApps)
+    }
+
     function focusApp(address) {
-        console.log("focusApp: called with", address, "current state:", state, "activeWorkspace:", activeWorkspace)
+        console.log("focusApp: called with", address, "activeWorkspace:", activeWorkspace)
         if (!address) return
-        Hyprland.dispatch("hl.dsp.focus({workspace = " + activeWorkspace + "})")
-        state = "app_running"
         focusedAppAddress = address
-        focusAppTimer.pendingAddress = address
-        focusAppTimer.restart()
-        console.log("focusApp: state now", state, "- timer armed for", address)
-    }
-
-    // Focuses the launched/clicked window by address
-    Timer {
-        id: focusAppTimer
-        interval: 180
-        repeat: false
-        property string pendingAddress: ""
-        onTriggered: {
-            if (pendingAddress.length === 0) return
-            console.log("focusAppTimer: dispatching window focus for", pendingAddress)
-            Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + pendingAddress + "' })")
-            pendingAddress = ""
-        }
+        state = "app_running"
+        wmFocusProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "focus", address]
+        wmFocusProcess.running = false
+        wmFocusProcess.running = true
     }
 
     // Fires a window-title focus dispatch after a short delay
@@ -341,33 +287,42 @@ Item {
         }
     }
 
-    // Closes a specific window by PID
-    function closeApp(address) {
-        console.log("closeApp: called with", address, "openApps addresses:", JSON.stringify(openApps.map(a => a.address)))
-        if (!address) return
-        const app = openApps.find(a => a.address === address)
-        if (!app || !app.pid) return
-        console.log("closeApp: killing pid", app.pid)
-        closeAppProcess.command = ["kill", String(app.pid)]
-        closeAppProcess.running = true
-    }
-
     Process {
-        id: closeAppProcess
+        id: wmCloseProcess
         onExited: Qt.callLater(refreshOpenApps)
     }
 
+    function closeApp(address) {
+        console.log("closeApp: called with", address)
+        if (!address) return
+        const app = openApps.find(a => a.address === address)
+        const pid = (app && app.pid) ? String(app.pid) : ""
+        wmCloseProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "close", address, pid]
+        wmCloseProcess.running = false
+        wmCloseProcess.running = true
+    }
+
+    Process {
+        id: wmToggleProcess
+        onExited: Qt.callLater(refreshOpenApps)
+    }
+
+    function minimizeApp(address) {
+        console.log("minimizeApp: called with", address)
+        if (!address) return
+        wmToggleProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "minimize", address]
+        wmToggleProcess.running = false
+        wmToggleProcess.running = true
+    }
+
     function toggleApp(address) {
-        console.log("toggleApp: called with", address)
-        focusApp(address)
+        minimizeApp(address)
     }
 
     // Called before launching an app or opening Rofi.
-    // Order matters: workspace + keyboard-grab release happen BEFORE the
-    // process is spawned, not after, so the new window doesn't map while
-    // Quickshell is still holding exclusive keyboard focus.
     function beginAppLaunch() {
-        Hyprland.dispatch("hl.dsp.focus({workspace = " + activeWorkspace + "})")
+        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
+        activeWorkspace = 6
         state = "app_running"
         pendingAppLaunch = true
         launchTimeoutTimer.restart()
@@ -380,7 +335,7 @@ Item {
             console.log("app-launcher.sh exited with code:", code)
             Qt.callLater(() => {
                 refreshOpenApps()
-                if ((activeWorkspace === 5 || activeWorkspace === 6) && countWindowsOnActiveWorkspace() === 0 && state !== "selector") {
+                if (activeWorkspace === 6 && openApps.length === 0 && state !== "selector") {
                     returnToBar()
                 }
             })
@@ -393,7 +348,7 @@ Item {
     }
 
     function launchAppLauncher() {
-        console.log("launchAppLauncher: spawning rofi on ws" + activeWorkspace)
+        console.log("launchAppLauncher: spawning rofi on ws6")
         beginAppLaunch()
         appLauncherProcess.running = false
         appLauncherProcess.running = true
@@ -407,7 +362,7 @@ Item {
             if (!pendingAppLaunch) return
             pendingAppLaunch = false
             console.log("app launch: timed out waiting for the launched app's window")
-            if ((activeWorkspace === 5 || activeWorkspace === 6) && state === "app_running" && countWindowsOnActiveWorkspace() === 0) {
+            if (activeWorkspace === 6 && state === "app_running" && openApps.length === 0) {
                 returnToBar()
             }
         }
