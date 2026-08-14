@@ -159,8 +159,19 @@ Singleton {
     readonly property real appsBlobFraction:  0.62
 
     // ---- Halftone ----
-    // Rides over the whole frame and over each tile blob. Per the handoff doc
-    // this is what stops the glass reading as Apple — keep it.
+    //
+    // OFF. The handoff doc argues for it ("keep it — it is what stops the glass
+    // reading as Apple"), and it does do that, but on the actual TV a 7px dot
+    // grid across the whole frame reads as a CRT shadow mask. User called it
+    // on sight, 2026-08-14, and on a 55" panel at couch distance they are
+    // right: what looks like fine print texture in a 3840px mockup viewed on a
+    // desktop becomes visible scanlines on a television.
+    //
+    // Kept as a switch rather than deleted, because the doc's reasoning is
+    // sound and it may be worth revisiting at a much lower opacity or a coarser
+    // pitch once hyprglass gives the glass some real depth of its own.
+    readonly property bool halftoneEnabled: false
+
     readonly property int  halftoneFrameGrid: 7
     readonly property int  halftoneTileGrid:  8
     readonly property real halftoneFrameOpacity: 0.45

@@ -39,5 +39,9 @@ Image {
     mipmap: false
     cache: true
 
+    // Off by default — see Theme.halftoneEnabled for why. `visible: false`
+    // rather than removing the callers, so it is one flag to bring back.
+    visible: Theme.halftoneEnabled
+
     opacity: variant === "tile" ? Theme.halftoneTileOpacity : Theme.halftoneFrameOpacity
 }
