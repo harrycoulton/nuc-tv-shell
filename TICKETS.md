@@ -438,12 +438,29 @@ credited to a `fullscreen_state = 2` rule; it was actually entirely due to
 been stripped from `windowrules.lua` and replaced with a header explaining why,
 so they don't get re-added.
 
-**Fullscreen is now the application's job, via its own launch flag:**
+**App launch flags are NOT sufficient either — `--kiosk` does not fullscreen.**
+Verified 2026-08-14: a `--kiosk` YouTube TV window came up **tiled at 3838x1858**
+under the bar with `fullscreen: 0`, losing 300px of a 4K panel. The assumption
+that `--kiosk` was enough was wrong.
+
+**What actually works: the dispatcher.** Confirmed live on that same window —
+`hl.dsp.window.fullscreen()` took it straight to `fullscreen: 2`, `3840x2160`.
+So fullscreen is now applied imperatively in new `hyprland/config/fullscreen.lua`,
+on the `window.open` event, matching `win.class` against a pattern list.
+
+Two guards in that handler, both load-bearing:
+- **Skip floating windows.** Nicotine+'s "Setup Assistant" and Mixxx's "Choose
+  music library directory" share their parent's class; fullscreening a first-run
+  dialog would strand the user with no way to complete it from the couch.
+  Verified: Setup Assistant stayed floating at 720x450.
+- **Skip already-fullscreen windows**, so `kodi -fs` winning the race isn't
+  toggled back off.
+
 | App | Mechanism | Status |
 |---|---|---|
-| Kodi | `kodi -fs` | ✅ verified fullscreen 3840x2160 on ws1 |
-| Chromium kiosks | `--kiosk` | unverified, but `--kiosk` is reliable |
-| Mixxx | `mixxx --full-screen` (new `apps/launch-mixxx.sh`) | ⛔ blocked, see below |
+| Kodi | `kodi -fs` + handler as backstop | ✅ verified 3840x2160 on ws1 |
+| Chromium kiosks | `fullscreen.lua` handler (`--kiosk` alone is NOT enough) | ✅ verified 3840x2160 on ws1 |
+| Mixxx | `mixxx --full-screen` + handler | ⛔ blocked on first-run, see below |
 | Steam | `steam -bigpicture` | unverified |
 
 **Class discovery status** (2026-08-14):
@@ -473,7 +490,18 @@ until then the Mixxx fullscreen criterion cannot be verified either way.
       size=[3840,2160], floating=False`. Checked via the external effect, not
       application logs. NB: the fullscreen comes from `kodi -fs`, not from a
       window rule — the earlier attribution to `fullscreen_state = 2` was wrong.
-- [ ] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1 fullscreen
+- [x] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1
+      fullscreen — **VERIFIED on-hardware 2026-08-14.** Class confirmed live as
+      `chrome-www.youtube.com__tv-Default`, which the existing pattern matches.
+      Launched fresh after wiring up `fullscreen.lua`: `ws=1, fullscreen=2,
+      size=[3840,2160]`. Before the handler existed the same launch produced
+      `fullscreen=0, size=[3838,1858]`, so this criterion was genuinely failing
+      and is now genuinely passing.
+- [x] Nicotine+ class confirmed live — `org.nicotine_plus.Nicotine`, matching the
+      existing rule; lands on ws2. Its "Setup Assistant" dialog shares that class
+      and correctly stays floating (720x450). NB: Nicotine+ has **also** never
+      completed first-run setup. Deliberately NOT added to `fullscreen.lua`'s
+      pattern list — it's a utility app, not a 10-foot one.
 - [~] Mixxx appears on workspace 2 fullscreen — **workspace placement VERIFIED**
       (landed on ws2, both classes confirmed live). **Fullscreen BLOCKED**: Mixxx
       is stuck on its first-run library wizard and won't fullscreen until that's
