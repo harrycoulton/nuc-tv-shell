@@ -120,7 +120,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(320 - closeButton.width - 64, implicitWidth)
                         text: pill.appData ? ((pill.appData.title && pill.appData.title.length > 0) ? pill.appData.title : pill.appData.appClass) : ""
-                        color: isFocused ? "#FFFFFF" : "#D8D8CC"
+                        color: isFocused ? "#ECE7DC" : "#A0A090"
                         font.pixelSize: 18
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight

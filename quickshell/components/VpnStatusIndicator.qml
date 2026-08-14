@@ -63,20 +63,20 @@ Item {
     Row {
         id: row
         anchors.right: parent.right
-        spacing: Theme.sf(20)
+        spacing: Theme.sf(24)
 
         // Latency as a four-bar signal meter. The number LIT tracks real latency.
         Row {
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.sf(6)
+            spacing: Theme.sf(8)
 
             Repeater {
                 model: 4
                 delegate: Rectangle {
                     anchors.bottom: parent.bottom
-                    width: Theme.sf(10)
-                    height: Theme.sf(14 + index * 8)
-                    radius: 2
+                    width: Theme.sf(14)
+                    height: Theme.sf(20 + index * 10)
+                    radius: 3
 
                     // 0 bars when down; otherwise fewer bars the worse the latency.
                     readonly property int bars: {
@@ -118,7 +118,7 @@ Item {
                 : Theme.amber
             font.family: Theme.fontMono
             font.pixelSize: Theme.s(Theme.fsMeta)
-            font.letterSpacing: Theme.sf(5)
+            font.letterSpacing: Theme.sf(6)
 
             // Only pulses when something is actually wrong.
             SequentialAnimation on opacity {

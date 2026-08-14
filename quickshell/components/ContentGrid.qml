@@ -343,10 +343,10 @@ Item {
     Column {
         id: statusBlock
         anchors.right: parent.right
-        anchors.rightMargin: Theme.sf(150)
+        anchors.rightMargin: Theme.sf(140)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.sf(126)
-        spacing: Theme.sf(14)
+        anchors.bottomMargin: Theme.sf(100)
+        spacing: Theme.sf(16)
 
         property string currentTime: "00:00"
         property string currentDate: ""
@@ -369,7 +369,7 @@ Item {
 
         Row {
             anchors.right: parent.right
-            spacing: Theme.sf(22)
+            spacing: Theme.sf(24)
 
             Text {
                 text: statusBlock.currentTime
@@ -381,12 +381,12 @@ Item {
 
             Text {
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: Theme.sf(24)
+                anchors.bottomMargin: Theme.sf(34)
                 text: statusBlock.currentZone
                 color: Qt.rgba(0.925, 0.906, 0.863, 0.55)
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.s(Theme.fsMeta)
-                font.letterSpacing: Theme.sf(5)
+                font.letterSpacing: Theme.sf(6)
             }
         }
 
@@ -396,7 +396,7 @@ Item {
             color: Qt.rgba(0.925, 0.906, 0.863, 0.65)
             font.family: Theme.fontMono
             font.pixelSize: Theme.s(Theme.fsMeta)
-            font.letterSpacing: Theme.sf(7)
+            font.letterSpacing: Theme.sf(8)
         }
 
         VpnStatusIndicator {
@@ -414,11 +414,10 @@ Item {
         visible: nav.activeWorkspace === 3
     }
 
-    // PC Workspace (apps launcher with live search). Also not skinned yet — the
-    // mockup's 6-column blob launcher is a separate job from the standard grid.
+    // PC Workspace: replaced with Rofi launcher
     PCWorkspace {
         id: pcWorkspace
         anchors.fill: parent
-        visible: nav.activeWorkspace === 6
+        visible: false
     }
 }

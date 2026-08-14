@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
+import "root:/"
 
 Item {
     id: root
@@ -217,7 +218,7 @@ Item {
                         Text {
                             id: searchText
                             text: (nav && nav.searchQuery && nav.searchQuery.length > 0) ? nav.searchQuery : ""
-                            color: "#FFFFFF"
+                            color: "#ECE7DC"
                             font.pixelSize: 26
                             font.weight: Font.DemiBold
                             visible: text.length > 0
@@ -386,7 +387,7 @@ Item {
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
                     text: appItem.name || ""
-                    color: appDelegate.isFocused ? "#FFFFFF" : "#ECECE0"
+                    color: appDelegate.isFocused ? "#ECE7DC" : "#ECE7DCB3"
                     font.pixelSize: 22
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter

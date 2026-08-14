@@ -420,12 +420,10 @@ Item {
         focusApp(address)
     }
 
-    // Called by PCWorkspace right before it actually spawns a new app.
+    // Called before launching an app on ws6 or opening Rofi.
     // Order matters: workspace + keyboard-grab release happen BEFORE the
     // process is spawned, not after, so the new window doesn't map while
-    // Quickshell is still holding exclusive keyboard focus (the same race
-    // described on focusApp() above, but for a window that doesn't exist
-    // yet — this is why launchApp() used to set state after execute()).
+    // Quickshell is still holding exclusive keyboard focus.
     function beginAppLaunch() {
         if (activeWorkspace !== 6) activeWorkspace = 6
         Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
@@ -434,16 +432,37 @@ Item {
         launchTimeoutTimer.restart()
     }
 
+    Process {
+        id: appLauncherProcess
+        command: ["/home/camelandpigeon/nuc-tv-shell/system/app-launcher.sh"]
+        onExited: (code, status) => {
+            console.log("app-launcher.sh exited with code:", code)
+            Qt.callLater(() => {
+                refreshOpenApps()
+                if (activeWorkspace === 6 && countWindowsOnActiveWorkspace() === 0 && state !== "selector") {
+                    returnToBar()
+                }
+            })
+        }
+    }
+
+    function launchAppLauncher() {
+        console.log("launchAppLauncher: spawning rofi/app-launcher.sh")
+        beginAppLaunch()
+        appLauncherProcess.running = false
+        appLauncherProcess.running = true
+    }
+
     Timer {
         id: launchTimeoutTimer
-        interval: 10000
+        interval: 15000
         repeat: false
         onTriggered: {
             if (!pendingWs6Launch) return
             pendingWs6Launch = false
             console.log("ws6: timed out waiting for the launched app's window")
-            if (activeWorkspace === 6 && state === "app_running") {
-                state = "grid"
+            if (activeWorkspace === 6 && state === "app_running" && countWindowsOnActiveWorkspace() === 0) {
+                returnToBar()
             }
         }
     }
@@ -610,10 +629,8 @@ Item {
                 focusWindowTitleTimer.pendingTitle = "nuc-dev-terminal"
                 focusWindowTitleTimer.restart()
             } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
-                searchQuery = ""
-                focusedTile = 0
-                state = "grid"
-                logTransition("selector", "grid", "(workspace 6 apps list, tile 0)")
+                logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
+                launchAppLauncher()
             } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
                 focusedTile = 0
                 state = "grid"

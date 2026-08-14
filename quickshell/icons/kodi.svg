@@ -27,9 +27,9 @@
     <!-- Right diamond -->
     <polygon points="0,0 75,-75 150,0 75,75" fill="#17b978" />
     <!-- Inner K accent -->
-    <polygon points="-75,-75 0,-75 -37.5,-37.5" fill="#ffffff" opacity="0.3" />
+    <polygon points="-75,-75 0,-75 -37.5,-37.5" fill="#ECE7DC" opacity="0.3" />
   </g>
 
   <!-- Text -->
-  <text x="256" y="460" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="38" fill="#ffffff" text-anchor="middle" letter-spacing="4">KODI</text>
+  <text x="256" y="460" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="38" fill="#ECE7DC" text-anchor="middle" letter-spacing="4">KODI</text>
 </svg>
