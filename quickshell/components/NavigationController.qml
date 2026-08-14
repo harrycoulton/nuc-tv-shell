@@ -74,6 +74,27 @@ Item {
     // first few hundred milliseconds.
     property bool userInteracted: false
 
+    // A launch is in flight: the command has been run but the window hasn't
+    // mapped yet. Keeps the grid backdrop up so the bare desktop never shows
+    // through, and lets the UI say what it's waiting for.
+    property bool launching: false
+    property string launchingLabel: ""
+
+    // Fallback so a failed launch can't strand the user on a "Launching…"
+    // screen forever — if no window has mapped by now, drop back to the grid.
+    Timer {
+        id: launchTimeout
+        interval: 30000
+        repeat: false
+        onTriggered: {
+            if (nav.launching) {
+                console.log("LAUNCH TIMEOUT: no window mapped for", nav.launchingLabel, "- returning to grid")
+                nav.launching = false
+                nav.launchingLabel = ""
+            }
+        }
+    }
+
     // Promote into app_running when a real window is already mapped on the
     // active workspace. Deliberately NOT called from refreshOpenApps(): sitting
     // in "grid" with an app running behind is a legitimate state, and promoting
@@ -150,6 +171,12 @@ Item {
                     if (wsName === String(activeWorkspace) && state !== "app_running") {
                         logTransition(state, "app_running",
                                       "(window opened on active workspace " + activeWorkspace + ")")
+                        // Clear the launch flag in the SAME step as the state
+                        // change, so the backdrop and the app swap in one frame
+                        // rather than briefly showing the desktop between them.
+                        launching = false
+                        launchingLabel = ""
+                        launchTimeout.stop()
                         state = "app_running"
                     }
                 }
@@ -611,12 +638,39 @@ Item {
         if (!tile.launch || !tile.launch.command) return
         console.log("launchFocusedTile:", tile.label, "->", tile.launch.command, "on ws:", activeWorkspace)
 
-        state = "app_running"
-        logTransition("grid", "app_running", "(" + tile.label + ")")
+        // Do NOT jump to "app_running" here. That unmaps the grid and steps the
+        // bar aside immediately, but the app's window doesn't exist yet —
+        // Chromium takes 15-20s to map one — so the user was left staring at
+        // bare Hyprland background for the whole launch. That gap was the
+        // single most visible defect in the shell.
+        //
+        // Instead: stay in "grid" so its backdrop keeps covering the desktop,
+        // flag that a launch is in flight, and let the openwindow handler
+        // promote to "app_running" once the window actually maps. The handover
+        // then happens with something on screen at every instant.
+        launching = true
+        launchingLabel = tile.label
+        launchTimeout.restart()
 
         const hasWindow = countWindowsOnActiveWorkspace() > 0
         if (!hasWindow) {
-            tileLaunchProcess.command = ["sh", "-c", tile.launch.command]
+            // DETACH the app from Quickshell. Quickshell's Process owns its
+            // child's lifetime and SIGKILLs it when the Process is reused,
+            // torn down, or the shell restarts — observed on-hardware
+            // 2026-08-14: a Chromium kiosk launched from a tile mapped its
+            // window and was then killed (the log's "tileLaunchProcess exited
+            // with code 9" is that SIGKILL), while the identical command run
+            // directly stayed up indefinitely.
+            //
+            // That matters more than it sounds: quickshell-watchdog.sh can
+            // restart the shell at any time, which would have killed whatever
+            // the user was watching. `setsid … &` puts the app in its own
+            // session and lets sh exit immediately, so the app outlives the
+            // shell entirely.
+            tileLaunchProcess.command = [
+                "sh", "-c",
+                "setsid " + tile.launch.command + " >/dev/null 2>&1 </dev/null &"
+            ]
             tileLaunchProcess.running = true
         } else {
             Hyprland.dispatch("hl.dsp.focus({ workspace = " + activeWorkspace + " })")

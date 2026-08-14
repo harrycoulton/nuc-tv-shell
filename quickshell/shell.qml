@@ -88,7 +88,10 @@ Scope {
         // NavigationController now promotes to "app_running" whenever a window
         // opens on the active workspace, so externally-launched apps reach this
         // state too.
-        readonly property bool steppedAside: nav.state === "app_running"
+        // Also step aside while a launch is in flight, so the app's window maps
+        // straight into the full screen instead of tiling into 3838x1858 and
+        // then visibly resizing once the zone is released.
+        readonly property bool steppedAside: nav.state === "app_running" || nav.launching
 
         WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
         color: steppedAside ? "transparent" : "#121210"
@@ -178,6 +181,48 @@ Scope {
         ContentGrid {
             width: gridWindow.width
             height: gridWindow.height
+        }
+
+        // Launch overlay — covers the grid from the moment Enter is pressed
+        // until the app's window actually maps. Without it the user pressed
+        // Enter and got bare Hyprland desktop for as long as the app took to
+        // start (15-20s for Chromium).
+        Rectangle {
+            anchors.fill: parent
+            visible: nav.launching
+            color: "#0A0A0A"
+
+            Column {
+                anchors.centerIn: parent
+                spacing: 36
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: nav.launchingLabel
+                    color: "#F5F5F0"
+                    font.pixelSize: 72
+                    font.letterSpacing: 2
+                }
+
+                Text {
+                    id: launchDots
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: "#BDB76B"
+                    font.pixelSize: 40
+                    opacity: 0.85
+                    property int tick: 0
+                    text: "Opening" + ".".repeat(1 + (tick % 3))
+                }
+            }
+
+            // Cheap animated affordance — no shader, no image, just proof the
+            // box hasn't frozen while a slow app starts.
+            Timer {
+                running: nav.launching
+                interval: 450
+                repeat: true
+                onTriggered: launchDots.tick++
+            }
         }
 
 
