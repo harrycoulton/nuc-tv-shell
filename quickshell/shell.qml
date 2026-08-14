@@ -106,7 +106,25 @@ Scope {
         readonly property bool steppedAside:
             (nav.state === "app_running" || nav.launching) && !nav.isTerminalWorkspace
 
-        WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
+        // NEVER reserve space. Not "reserve it, then release it when an app
+        // runs" — never at all.
+        //
+        // The toggling version caused a genuinely nasty bug. Apps start while
+        // the zone is released, get the full screen, and then a single frame
+        // where the zone comes back resizes them smaller. Kodi does not
+        // recover from that: its Wayland surface went 2560x1440 -> 2550x1397
+        // and stayed, rendering BLACK for the rest of the session while
+        // remaining fully alive and responsive over JSON-RPC. It looked like a
+        // Flatpak or GPU fault and was neither. Any transient — binding
+        // re-evaluation order, the grid surface unmapping, a workspace switch —
+        // reintroduces it.
+        //
+        // With a permanent zero zone, every app tiles to the full screen from
+        // the moment it maps and is never resized by the shell. The bar simply
+        // draws on top when it's visible, and it's only visible in
+        // selector/grid state where the grid's opaque backdrop covers the
+        // screen anyway. Nothing is lost and an entire bug class goes away.
+        WlrLayershell.exclusiveZone: 0
         color: steppedAside ? "transparent" : "#121210"
 
         // Empty region == click-through. Without this the invisible bar would

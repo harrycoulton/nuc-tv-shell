@@ -171,13 +171,24 @@ Item {
                     if (wsName === String(activeWorkspace) && state !== "app_running") {
                         logTransition(state, "app_running",
                                       "(window opened on active workspace " + activeWorkspace + ")")
-                        // Clear the launch flag in the SAME step as the state
-                        // change, so the backdrop and the app swap in one frame
-                        // rather than briefly showing the desktop between them.
+                        // ORDER IS LOAD-BEARING — set the state FIRST.
+                        //
+                        // shell.qml's `steppedAside` is
+                        //     (state === "app_running" || launching) && !terminal
+                        // and QML re-evaluates bindings on every assignment. So
+                        // clearing `launching` before setting the state leaves
+                        // one frame where BOTH are false, the bar reclaims its
+                        // exclusive zone, and the app is resized smaller. Kodi
+                        // does not recover from that: its Wayland surface went
+                        // 2560x1440 -> 2550x1397 and stayed there, rendering a
+                        // black screen for the rest of the session while
+                        // remaining fully alive and responsive over JSON-RPC.
+                        // That cost hours of misdiagnosis — it looked like a
+                        // Flatpak/GPU problem and was neither.
+                        state = "app_running"
                         launching = false
                         launchingLabel = ""
                         launchTimeout.stop()
-                        state = "app_running"
                     }
                 }
                 if (pendingWs6Launch) {

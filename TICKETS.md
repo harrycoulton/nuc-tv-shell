@@ -2453,3 +2453,132 @@ Once it falls back to that placeholder screen it never re-binds to the real outp
 - [x] `bash -n` clean, `luac -p` clean on the autostart change
 - [x] Running live now (started manually so today is covered, not just after the next Hyprland restart)
 - [ ] Survives a real monitor hotplug end-to-end — **not yet tested against an actual replug**, only against the synthetic trigger. Test next time the cable moves.
+
+---
+
+### [~] T-044: Move Kodi off system Python 3.14 (Flatpak)
+
+**Description**: Kodi segfaults repeatedly because Arch builds `kodi 21.3` against `python 3.14`, which Kodi 21 (Omega) does not support. Run the Flatpak build instead, which ships its own Python 3.12 runtime.
+
+**The problem, precisely**:
+- Crash signature is always the same — `CPythonInvoker::onExecutionDone()` ->
+  `CLanguageInvokerThread::OnExit()` -> `libpython3.14.so`, on the
+  `LanguageInvoker` thread. It fires when an **addon script finishes**, so it
+  hits during ordinary use: loading the home screen, opening a listing,
+  starting playback.
+- **Nine crashes on 2026-08-14 alone**, several within ~15s of launch with no
+  user input at all.
+- Kodi 21 targets Python 3.8–3.11. Python 3.12+ changed the sub-interpreter and
+  thread-state teardown rules Kodi's invoker depends on.
+- Confirmed linkage: `ldd /usr/lib/kodi/kodi.bin | grep python` ->
+  `libpython3.14.so.1.0`.
+
+**Why this was misdiagnosed for a long time** (do not repeat):
+- It presented as "the shell keeps going back to the wallpaper between apps".
+  It isn't a shell bug — Kodi dies, `refreshOpenApps()` sees no windows left on
+  the workspace, and correctly falls back to the grid. Verified by capturing the
+  state log during a launch: `grid -> app_running` on the window mapping, then
+  `app_running -> grid  (no windows left on workspace 1)` moments later,
+  matching a fresh SIGSEGV coredump.
+- An earlier theory blamed 4K HEVC playback. Wrong — HEVC playback merely
+  coincided with an addon script exiting.
+- Disabling the Trakt home widgets (see below) helped a lot but was **not** a
+  cure: uptime went from ~15s to 3+ minutes, and the crash signature then also
+  appeared as `CPythonInvoker::execute` -> `PyEval_RestoreThread` (script
+  *start* rather than teardown).
+
+**Related, already done**: all 8 Arctic Horizon 2 home widgets called
+user-specific Trakt endpoints while Umbrella's Trakt is unauthorised, so each
+404'd and retried every ~20s — every retry an addon script that runs and tears
+down, i.e. a roll of the dice on the segfault. Moved aside to
+`~/.kodi/userdata/addon_data/script.skinshortcuts/traktDisabled-20260814/`
+(with a README and restore instructions). Restore once Umbrella's Trakt is
+authorised — note that the standalone `script.trakt` addon is a SEPARATE
+authorisation and does not cover Umbrella.
+
+**Why not rebuild Kodi against python311/312 instead?** Possible — both exist in
+the AUR — but Kodi's addons need Python modules importable by *its* interpreter
+(pillow, pycryptodomex, simplejson), and Arch's are built for 3.14. So it means
+rebuilding those too, then a ~2–3h C++ build on this 4-thread i5, repeated on
+every Kodi or Python update. The Flatpak is that work already done and
+maintained: its manifest builds pycryptodome and pillow into the app.
+
+**What to do**:
+- `flatpak install --user flathub tv.kodi.Kodi` (app id is `tv.kodi.Kodi`, NOT
+  `org.xbmc.Kodi`; runtime is `org.freedesktop.Platform 24.08` = Python 3.12)
+- COPY `~/.kodi` into the Flatpak's data dir — do not share it. Two Kodis
+  writing one profile is the reliable way to corrupt it.
+- Delete any profile-level copy of `inputstream.adaptive`: it is a **compiled**
+  addon built against the native Kodi, and the Flatpak ships its own.
+- `apps/launch-kodi.sh` takes `KODI_FLAVOUR=flatpak|native` so both can be A/B'd
+  without editing anything. Native package deliberately left installed.
+
+**Acceptance criteria**:
+- [ ] Flatpak Kodi launches and reaches the home screen
+- [ ] Runs on native Wayland, not XWayland — `hyprctl clients -j` must report
+      `xwayland: false` for the Kodi window
+- [ ] Fullscreen at the full screen size on ws1
+- [ ] **VAAPI hardware decode confirmed** — measure CPU during 1080p/4K playback
+      by sampling `/proc/<pid>/stat` fields 14+15 as a delta. `ps -o %cpu` is a
+      lifetime average and useless here. Software 4K decode would be ~300%+;
+      hardware should be well under 150%
+- [ ] Addons load — Umbrella, cocoscrapers, themoviedb.helper, Arctic Horizon 2
+- [ ] **Survives 30+ minutes of ordinary use with no SIGSEGV** (`coredumpctl
+      list`). This is the criterion that actually matters
+- [ ] Native Kodi still launches via `KODI_FLAVOUR=native` (rollback intact)
+
+**Rollback**: `flatpak uninstall --user tv.kodi.Kodi`,
+`flatpak remote-delete --user flathub`, set `DEFAULT_FLAVOUR=native` in
+`apps/launch-kodi.sh`. `~/.kodi` is untouched throughout — the Flatpak profile
+is a copy.
+
+**⛔ BLOCKER FOUND 2026-08-14 — Kodi renders BLACK whenever Quickshell is running.**
+
+This is **not** Flatpak-specific and **not** the Python problem. It reproduces
+identically with the native package.
+
+**Reproduction / evidence:**
+- Flatpak Kodi with **no shell running**: renders perfectly. Arctic Horizon 2
+  home screen, menus, clock — all correct. Kodi reports `Python: v3.12.13`.
+- Flatpak Kodi **with the shell running**: black screen.
+- **Native Kodi with the shell running: identical black screen.**
+- Kodi is fully ALIVE and RESPONSIVE throughout — JSON-RPC `Ping` returns
+  `pong`, `GUI.GetProperties` reports `currentwindow: {id: 10000, label:
+  "Home"}` and the correct skin. It thinks it is drawing the home screen.
+
+**The signature**, from Kodi's own log, in every failing case:
+```
+UpdateSizeVariables: Surface size changed: 0x0 -> 2560x1440
+UpdateSizeVariables: Surface size changed: 2560x1440 -> 2550x1397
+```
+It takes the full screen, is resized down to **2550x1397**, and never recovers.
+With no shell running the second line is followed by
+`2550x1397 -> 2560x1440` and it renders fine. **The failure is the missing
+recovery, not the resize itself.**
+
+**Ruled out — do NOT re-test these:**
+- **The bar's exclusive zone.** Set to a permanent 0 (`hyprctl monitors` shows
+  `reserved: 0 0 0 0` at all times) and the shrink STILL happens.
+- **Binding-order transient** where `launching` cleared before `state` was set,
+  briefly reasserting the zone. Fixed (state is now set first) — didn't help.
+- **`videoscreen.fakefullscreen`.** Flipped false -> true (windowed fullscreen,
+  the Wayland-friendly mode) — didn't help.
+- **A saved window size in guisettings** — there is no `windowwidth`/
+  `windowheight` setting in the profile.
+- **The Flatpak sandbox / GPU.** GL initialises correctly inside it (Mesa 26.1.5,
+  Iris Plus 640, OpenGL 4.6, native Wayland, `xwayland: false`).
+
+**Unexplained and worth attacking first:** where does **2550x1397** come from?
+It is 10px narrower and 43px shorter than the screen, which matches no gap,
+bar height or reservation in this config.
+
+**Bisect hint:** native Kodi rendered CORRECTLY with the shell running earlier
+the same day, at 4K (screenshot exists). So the regression arrived with either
+the 1440p switch or one of the shell changes made after it. Testing native Kodi
++ shell at 3840x2160 would split that in one step.
+
+**Next hypothesis to test:** the `nuc-tv-shell-grid` layer surface (fullscreen,
+layer Top) maps/unmaps around the app launch, and that may make Hyprland send
+Kodi a configure event it mishandles. Try making `gridWindow` never unmap —
+hide its contents instead of setting `visible: false` — and see if Kodi
+recovers its surface size.
