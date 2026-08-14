@@ -11,7 +11,46 @@ and how it was verified — not just "fixed".
 
 ## Open
 
-_(nothing currently open — add here as you find them)_
+### UX-003 — BBC iPlayer 403s on some NordVPN servers (external, recurring)
+**Reported**: 2026-08-14 — "Kodi is throwing the 403 client error again".
+
+**Not a shell or Kodi bug.** `plugin.video.iplayerwww` calls BBC's mediaselector
+and BBC replies 403 with a body that says exactly why:
+
+```json
+{"result":"geolocation"}
+```
+
+The VPN was genuinely UK at the time (`nordvpn status` = United Kingdom #2012,
+London; `ipinfo.io` = 185.216.146.184, GB, London). BBC blocks known commercial
+VPN/datacentre ranges regardless of what country the IP nominally sits in, so a
+UK IP is not sufficient — that *particular server* was blacklisted.
+
+**Confirmed it is per-server, not per-provider.** Same request, same moment:
+
+| Server | Exit IP | BBC mediaselector |
+|---|---|---|
+| uk2012 | 195.206.183.181 | 403 `geolocation` |
+| uk1911 | 77.75.120.131 | media returned |
+| uk1999 | 195.206.183.250 | media returned |
+| uk2039 | 109.70.144.149 | media returned |
+
+All four mediasets (`pc`, `iptv-all`, `web-vod-full-pc-h264`,
+`mobile-tablet-main`) failed on the bad server, so it is not a deprecated
+endpoint either.
+
+**Workaround**: `nordvpn connect United_Kingdom` to get a different exit, then
+retry. Expect this to recur — BBC re-blocks ranges continuously.
+
+**Quick diagnostic** (no Kodi needed):
+```bash
+curl -s "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/mediaset/pc/vpid/bbc_one_hd/format/json/cors/1" | head -c 200
+```
+`"result":"geolocation"` = blocked exit, reconnect. Anything else = fine.
+
+**Possible future work**: `vpn/nord-monitor.sh` already rotates on poor latency
+(T-004). It could also probe this endpoint and rotate on a `geolocation` result,
+which would make this self-healing rather than a manual reconnect.
 
 ---
 
