@@ -1,15 +1,95 @@
 #!/usr/bin/env bash
 # window-manager.sh — robust window management for nuc-tv-shell.
 # Commands:
-#   list [ws]                 — output JSON list of windows on workspace (default current/6)
+#   list [ws|all|minimized]   — output JSON list of windows (default workspace 6)
 #   focus <address>           — focus window by address
 #   close <address> [pid]     — close window gracefully via Hyprland + SIGTERM fallback
-#   toggle <address>          — toggle focus / float
-#   minimize <address>        — toggle minimize/special workspace or float
+#   minimize <address>        — park the window on the special:minimized workspace
+#   restore <address> [ws]    — bring a minimized window back (default: active workspace)
+#   toggle <address>          — toggle the window's floating state
+#
+# ── Why minimize/restore look the way they do ────────────────────────────────
+# Three hardware-verified facts about this Hyprland build shape all of this
+# (2026-08-14). Do not "simplify" any of it without re-testing them.
+#
+# 1. `hl.dsp.window.*` IGNORES any target argument and acts on the FOCUSED
+#    window. `hl.dsp.window.move` has no window/address argument at all — it
+#    accepts only direction, x+y(+relative), workspace, into_group, out_of_group
+#    (+ silent). So moving a *specific* window means focus-it-then-move-it.
+#
+# 2. DO NOT PARK WINDOWS ON A SPECIAL WORKSPACE. A window on `special:*` cannot
+#    be focused again: `hl.dsp.focus({window = 'address:...'})` silently refuses
+#    it (focus history is unchanged), `hl.dsp.workspace.toggle_special` ignores
+#    every table argument and only ever toggles `special:special` (it takes a
+#    POSITIONAL name, `toggle_special('minimized')`), and
+#    `hl.dsp.workspace.change_id` refuses with "cannot change id of workspace
+#    with a managed id". The only way back is `hl.dsp.focus({last = true})`,
+#    which works only while it happens to be the previously-focused window.
+#    An earlier version of this script parked windows on `special:minimized` and
+#    ate a live terminal session. We park on a normal workspace (99) instead,
+#    which stays addressable.
+#
+# 3. Focus and move MUST happen inside ONE `hyprctl dispatch` call. Between two
+#    separate calls, focus can snap back to whatever the compositor prefers —
+#    that is exactly how the ate-a-terminal bug moved the wrong window. hyprctl
+#    dispatch evaluates Lua, so we send a single self-contained function that
+#    focuses, re-reads `hl.get_active_window()`, and refuses to move at all
+#    unless the focused window is the one we asked for.
+#
+# The `silent = true` on the move keeps the TV from following the window, and
+# the trailing focus dispatch puts the view back where the user left it.
 
 ACTION="${1:-list}"
 TARGET="${2:-}"
 EXTRA="${3:-}"
+
+# The shelf. A normal (addressable) workspace far outside the 1-7 range the
+# selector bar uses, so nothing else in the shell ever navigates to it.
+MINIMIZED_WS="99"
+
+normalize_addr() {
+    local a="$1"
+    [[ "$a" != 0x* ]] && a="0x$a"
+    printf '%s' "$a"
+}
+
+# Move one specific window to a workspace, atomically and guarded.
+#   move_window_guarded <address> <target-ws> <ws-to-leave-the-view-on>
+# Prints nothing on success; exits non-zero if the guard refused.
+move_window_guarded() {
+    local addr="$1" target_ws="$2" view_ws="$3"
+    local out
+    out=$(hyprctl dispatch "(function()
+        hl.dispatch(hl.dsp.focus({ window = 'address:$addr' }))
+        local w = hl.get_active_window()
+        if not (w and w.address == '$addr') then return hl.dsp.no_op() end
+        hl.dispatch(hl.dsp.window.move({ workspace = $target_ws, silent = true }))
+        return hl.dsp.focus({ workspace = $view_ws })
+    end)()" 2>&1)
+    case "$out" in
+        *error*) echo "window-manager: dispatch failed: $out" >&2; return 1 ;;
+    esac
+    # Confirm by external effect, not by the dispatcher's "ok".
+    python3 -c "
+import json, subprocess, sys, time
+addr, ws = sys.argv[1].lower(), sys.argv[2]
+for _ in range(12):
+    try:
+        clients = json.loads(subprocess.check_output(['hyprctl', 'clients', '-j']))
+    except Exception:
+        clients = []
+    for c in clients:
+        if c.get('address', '').lower() == addr:
+            if str(c.get('workspace', {}).get('id')) == ws:
+                sys.exit(0)
+    time.sleep(0.05)
+sys.exit(1)
+" "$addr" "$target_ws"
+}
+
+current_ws() {
+    hyprctl activeworkspace -j | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
+}
 
 case "$ACTION" in
     list)
@@ -17,15 +97,25 @@ case "$ACTION" in
         python3 -c "
 import json, subprocess, sys
 ws_target = sys.argv[1]
+MIN_WS = sys.argv[2]
 try:
     clients = json.loads(subprocess.check_output(['hyprctl', 'clients', '-j']))
     active = json.loads(subprocess.check_output(['hyprctl', 'activewindow', '-j']))
-    active_addr = active.get('address', '')
+    active_addr = (active.get('address') or '').lower()
     res = []
     for c in clients:
-        ws_id = str(c.get('workspace', {}).get('id', ''))
-        if ws_target != 'all' and ws_id != ws_target:
-            continue
+        ws = c.get('workspace', {}) or {}
+        ws_id = str(ws.get('id', ''))
+        is_min = (ws_id == MIN_WS)
+        if ws_target == 'minimized':
+            if not is_min:
+                continue
+        elif ws_target == 'all':
+            pass
+        else:
+            # A parked window is not 'on' any normal workspace any more.
+            if is_min or ws_id != ws_target:
+                continue
         addr = c.get('address', '')
         if not addr.startswith('0x'):
             addr = '0x' + addr
@@ -36,27 +126,26 @@ try:
             'pid': c.get('pid', 0),
             'tileX': c.get('at', [999999])[0],
             'floating': c.get('floating', False),
-            'isFocused': (addr.lower() == active_addr.lower())
+            'minimized': is_min,
+            'isFocused': (addr.lower() == active_addr and not is_min)
         })
     res.sort(key=lambda x: x['tileX'])
     print(json.dumps(res))
-except Exception as e:
+except Exception:
     print('[]')
-" "$WS"
+" "$WS" "$MINIMIZED_WS"
         ;;
 
     focus)
         if [ -n "$TARGET" ]; then
-            ADDR="$TARGET"
-            [[ "$ADDR" != 0x* ]] && ADDR="0x$ADDR"
+            ADDR="$(normalize_addr "$TARGET")"
             hyprctl dispatch "hl.dsp.focus({ window = 'address:$ADDR' })" >/dev/null 2>&1 || true
         fi
         ;;
 
     close)
         if [ -n "$TARGET" ]; then
-            ADDR="$TARGET"
-            [[ "$ADDR" != 0x* ]] && ADDR="0x$ADDR"
+            ADDR="$(normalize_addr "$TARGET")"
             # 1. Try Hyprland close dispatcher
             hyprctl dispatch "hl.dsp.window.close({ address = '$ADDR' })" >/dev/null 2>&1 || true
             # 2. Try closing by PID if provided
@@ -81,16 +170,51 @@ except Exception:
         fi
         ;;
 
-    toggle|minimize)
+    minimize)
         if [ -n "$TARGET" ]; then
-            ADDR="$TARGET"
-            [[ "$ADDR" != 0x* ]] && ADDR="0x$ADDR"
+            ADDR="$(normalize_addr "$TARGET")"
+            HERE="$(current_ws)"
+            # Leave the view exactly where it is — minimizing must not navigate.
+            if ! move_window_guarded "$ADDR" "$MINIMIZED_WS" "$HERE"; then
+                echo "minimize: refused — could not confirm $ADDR moved to the shelf" >&2
+                exit 1
+            fi
+        fi
+        ;;
+
+    restore)
+        if [ -n "$TARGET" ]; then
+            ADDR="$(normalize_addr "$TARGET")"
+            WS="$EXTRA"
+            [ -z "$WS" ] && WS="$(current_ws)"
+            # Never restore onto the shelf itself, or onto a special workspace.
+            case "$WS" in
+                "$MINIMIZED_WS"|-*|special*|"") WS=6 ;;
+            esac
+            if ! move_window_guarded "$ADDR" "$WS" "$WS"; then
+                echo "restore: refused — could not confirm $ADDR moved to workspace $WS" >&2
+                exit 1
+            fi
+            # Land focus on the restored window so it is obvious where it went.
             hyprctl dispatch "hl.dsp.focus({ window = 'address:$ADDR' })" >/dev/null 2>&1 || true
-            hyprctl dispatch "hl.dsp.window.toggle_floating({ address = '$ADDR' })" >/dev/null 2>&1 || true
+        fi
+        ;;
+
+    toggle)
+        if [ -n "$TARGET" ]; then
+            ADDR="$(normalize_addr "$TARGET")"
+            # Same one-call pattern: toggle_floating also acts on the focused
+            # window regardless of the address argument it accepts.
+            hyprctl dispatch "(function()
+                hl.dispatch(hl.dsp.focus({ window = 'address:$ADDR' }))
+                local w = hl.get_active_window()
+                if not (w and w.address == '$ADDR') then return hl.dsp.no_op() end
+                return hl.dsp.window.toggle_floating({})
+            end)()" >/dev/null 2>&1 || true
         fi
         ;;
 
     *)
-        echo "Usage: window-manager.sh [list|focus|close|toggle|minimize] [target] [extra]"
+        echo "Usage: window-manager.sh [list|focus|close|minimize|restore|toggle] [target] [extra]"
         ;;
 esac

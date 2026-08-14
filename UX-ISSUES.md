@@ -17,6 +17,74 @@ _(nothing currently open — add here as you find them)_
 
 ## Fixed
 
+### UX-004 — The dock's minimize button ate windows
+**Reported**: 2026-08-14 — a live `agy` session vanished off the screen with no
+way to get it back. Found on the `special:minimized` workspace, still running.
+
+**What you saw**: press `━` on a dock pill and the window disappears for good.
+Nothing in the shell ever shows it again; `hyprctl clients` is the only place it
+still exists.
+
+**Cause — two separate bugs, both real:**
+
+1. **`special:*` workspaces are a one-way trip on this build.** A window parked
+   there cannot be focused again, so it cannot be moved back:
+   - `hl.dsp.focus({window = 'address:...'})` silently refuses it (focus history
+     unchanged, dispatcher still returns `ok`)
+   - `hl.dsp.workspace.toggle_special` ignores every *table* argument and only
+     toggles `special:special`. It takes a **positional** name —
+     `toggle_special('minimized')` — and even with the workspace shown on the
+     monitor, focus still will not go to a window on it
+   - `hl.dsp.workspace.change_id` refuses: *"cannot change id of workspace with
+     a managed id"*
+   - The only handle left is `hl.dsp.focus({last = true})`, which works only
+     while it happens to be the previously-focused window
+
+2. **Focus and move in two separate `hyprctl dispatch` calls moves the WRONG
+   window.** `hl.dsp.window.move` ignores any target and acts on the focused
+   window; between two calls, focus can snap back on its own. This bit for real
+   during the fix — a "focus the parked window, then move it" pair moved the
+   *visible terminal* to another workspace instead.
+
+**Fix**:
+- Minimized windows park on **workspace 99** — a normal, still-addressable
+  workspace outside the 1-7 range the selector bar uses. Never a special one.
+- Every targeted move is a **single Lua expression** sent in one dispatch:
+  focus, re-read `hl.get_active_window()`, and refuse to move at all unless the
+  focused window is the one that was asked for. A wrong focus is now a no-op
+  instead of a displaced window.
+- The dock grew a **minimized tray** (dim italic pills, click to restore) —
+  minimize without a way back should never have shipped.
+
+**Verified on hardware**: round-tripped a throwaway window ws7 → shelf → ws7 and
+back, with the view staying on ws7 for the minimize (`silent = true` plus an
+explicit focus-restore). A bogus address exits non-zero and moves nothing.
+Screenshot of the dock shows the live pill and the parked pill side by side.
+The stranded `agy` session was recovered alive to workspace 6.
+
+---
+
+### UX-005 — The dock listed the previous workspace's windows
+**Found**: 2026-08-14, while verifying UX-004.
+
+**What you saw**: switch to workspace 6 and the dock still shows what was open
+on the workspace you came from.
+
+**Cause**: `syncWorkspace()` "recounted" with
+`activeWorkspaceWindowCount = countWindowsOnActiveWorkspace()` — but that
+function just returns `openApps.length`, i.e. it re-read the same stale list it
+was supposed to be refreshing. Nothing re-ran the window query on a workspace
+change, because a switch fires no open/close event.
+
+**Fix**: `syncWorkspace()` calls `refreshOpenApps()`, which re-lists for the new
+workspace and updates the count when the result lands.
+
+**Verified**: switched to ws6 with one window on it — log went from
+`ws7 window count = 1` (stale) to `ws6 window count = 1`, and the dock redrew
+with the right pill.
+
+---
+
 ### UX-003 — BBC iPlayer 403s on some NordVPN servers (external, recurring)
 **Reported**: 2026-08-14 — "Kodi is throwing the 403 client error again".
 

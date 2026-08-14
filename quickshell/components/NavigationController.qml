@@ -117,11 +117,13 @@ Item {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
             nav.focusedTile = 0
-            // Recount for the workspace we just landed on — a workspace switch
-            // changes how many windows are "on the active workspace" without
-            // firing any open/close event, so refreshOpenApps() alone would
-            // leave the bar reserving space based on the workspace we left.
-            nav.activeWorkspaceWindowCount = nav.countWindowsOnActiveWorkspace()
+            // Re-list for the workspace we just landed on. A workspace switch
+            // changes which windows are "on the active workspace" without firing
+            // any open/close event, so without this the dock keeps showing the
+            // windows of the workspace we LEFT, and the bar keeps reserving space
+            // based on that stale count. countWindowsOnActiveWorkspace() cannot
+            // do this on its own — it just re-reads the same stale openApps.
+            nav.refreshOpenApps()
             if (nav.state === "grid" || nav.state === "app_running") {
                 nav.state = "selector"
             }
@@ -251,6 +253,30 @@ Item {
         wmListProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", String(activeWorkspace)]
         wmListProcess.running = false
         wmListProcess.running = true
+        refreshMinimizedApps()
+    }
+
+    // ---- Minimized windows ----
+    // Kept in a SEPARATE list from openApps on purpose: a parked window is not on
+    // any workspace, so counting it in activeWorkspaceWindowCount would make the
+    // state machine think an empty workspace still has an app running on it.
+    property var minimizedApps: []
+
+    Process {
+        id: wmMinListProcess
+        command: ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", "minimized"]
+        stdout: SplitParser {
+            onRead: (data) => {
+                try {
+                    minimizedApps = JSON.parse(data)
+                } catch(e) {}
+            }
+        }
+    }
+
+    function refreshMinimizedApps() {
+        wmMinListProcess.running = false
+        wmMinListProcess.running = true
     }
 
     property int activeWorkspaceWindowCount: 0
@@ -313,6 +339,19 @@ Item {
         wmToggleProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "minimize", address]
         wmToggleProcess.running = false
         wmToggleProcess.running = true
+    }
+
+    // The other half of minimize. Without this a parked window is unreachable —
+    // nothing else in the shell looks at the special:minimized workspace, so the
+    // minimize button would simply eat windows.
+    function restoreApp(address) {
+        console.log("restoreApp: called with", address, "-> ws", activeWorkspace)
+        if (!address) return
+        const ws = (activeWorkspace > 0) ? activeWorkspace : 6
+        wmToggleProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "restore", address, String(ws)]
+        wmToggleProcess.running = false
+        wmToggleProcess.running = true
+        state = "app_running"
     }
 
     function toggleApp(address) {
