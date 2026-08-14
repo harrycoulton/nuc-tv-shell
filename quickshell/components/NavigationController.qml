@@ -444,6 +444,16 @@ Item {
         return null
     }
 
+    // Terminal-layout workspaces (5 = Terminal, 7 = dev scratch) are places you
+    // WORK, not places an app takes over the screen. The bar must stay put
+    // there: the terminals are tiled, not fullscreen, and hiding the bar the
+    // moment they appear leaves no visible way back out to the other
+    // workspaces.
+    readonly property bool isTerminalWorkspace: {
+        const ws = currentWorkspaceConfig()
+        return !!(ws && ws.type === "terminal-layout")
+    }
+
     readonly property bool isGridWorkspace: {
         const ws = currentWorkspaceConfig()
         return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6 || ws.id === 3))

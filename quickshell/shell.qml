@@ -94,9 +94,17 @@ Scope {
         // opens on the active workspace, so externally-launched apps reach this
         // state too.
         // Also step aside while a launch is in flight, so the app's window maps
-        // straight into the full screen instead of tiling into 3838x1858 and
-        // then visibly resizing once the zone is released.
-        readonly property bool steppedAside: nav.state === "app_running" || nav.launching
+        // straight into the full screen instead of tiling into a reduced area
+        // and then visibly resizing once the zone is released.
+        //
+        // EXCEPT on terminal-layout workspaces (5 = Terminal, 7 = dev). Those
+        // are places you work rather than places an app takes the screen: the
+        // terminals are tiled, not fullscreen, and hiding the bar the moment
+        // they appear left no visible way back out to the other workspaces.
+        // Keeping the exclusive zone there also means the terminals tile into
+        // the area below the bar instead of underneath it.
+        readonly property bool steppedAside:
+            (nav.state === "app_running" || nav.launching) && !nav.isTerminalWorkspace
 
         WlrLayershell.exclusiveZone: steppedAside ? 0 : implicitHeight
         color: steppedAside ? "transparent" : "#121210"

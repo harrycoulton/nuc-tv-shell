@@ -32,8 +32,20 @@ Item {
     readonly property real maxTileWidth:
         (width * gridWidthFraction - tileSpacing * (tileCols - 1)) / tileCols
 
+    // CAP: a tile never grows beyond the size it would be in the 2x2 Media
+    // layout. Without this, workspaces with fewer tiles inflate them to fill
+    // the same area — a single Steam tile became absurdly large, and DJ's two
+    // tiles were bigger than Media's four. The 2x2 case is the reference for
+    // "correct tile size at couch distance", so it becomes the ceiling:
+    // more tiles tile smaller, fewer tiles just leave more space around them.
+    readonly property real capRows: 2
+    readonly property real capCols: 2
+    readonly property real capTileHeight:
+        Math.min((height * gridHeightFraction - tileSpacing * (capRows - 1)) / capRows,
+                 (width * gridWidthFraction - tileSpacing * (capCols - 1)) / capCols / tileAspect)
+
     readonly property real tileHeight:
-        Math.max(1, Math.min(maxTileHeight, maxTileWidth / tileAspect))
+        Math.max(1, Math.min(maxTileHeight, maxTileWidth / tileAspect, capTileHeight))
     readonly property real tileWidth: tileHeight * tileAspect
 
     readonly property var workspaceConfig: nav.currentWorkspaceConfig()
