@@ -2,7 +2,29 @@
 
 ---
 
-## ⚠ PICK UP HERE — 2026-08-14 ~01:20, unresolved regression
+## ✅ RESOLVED 2026-08-14 ~12:50 — the black screen was Quickshell, not Kodi
+
+**Root cause: Quickshell survived the HDMI cable move as a live process with no layer surfaces.** Its own log:
+
+```
+Received event: "monitorremoved>>FALLBACK"
+Got removal for monitor "FALLBACK" which was not previously tracked.
+There are no outputs - creating placeholder screen
+```
+
+It never re-binds to the real output when the monitor returns. The process keeps running and keeps handling Hyprland IPC events — perfectly healthy to `pgrep` — but never maps a bar or grid again. So **nothing was drawing at all**, which is why the entire screen was black and why Kodi *and* the bar appeared to vanish together. Confirmed by `hyprctl layers` showing **no** `nuc-tv-shell-*` namespaces at all while `pgrep quickshell` reported a live pid. `pkill -x quickshell` + relaunch restored everything immediately.
+
+**Fixed by T-043** — `system/quickshell-watchdog.sh`, wired into `autostart.lua` and running live. See that ticket for the detection logic and why it's scoped the way it is.
+
+**Two diagnostic lessons worth keeping:**
+1. **`pgrep` is not a health check for Quickshell.** A live pid proves nothing — check `hyprctl layers | grep nuc-tv-shell-bar` instead. That surface is mapped unconditionally in every nav state, so its absence is unambiguous breakage.
+2. The scanout theory below was **wrong** — `grim` was reporting the screen accurately the whole time. It really was black. Don't spend time on `no_direct_scanout` next time; check the layer surfaces first, it's one command.
+
+The original notes are kept below for the record, with the incorrect parts marked.
+
+---
+
+## ⚠ (SUPERSEDED — see resolution above) 2026-08-14 ~01:20
 
 **Symptom: launching Kodi now gives a completely black screen. It worked earlier the same evening (user watched BBC iPlayer through it for a long stretch with no trouble).**
 
@@ -14,7 +36,7 @@
 
 **The strongest clue, and where to start:** the screenshot is black *everywhere*, **including the Quickshell bar**, which had been rendering correctly minutes before and whose surface is still mapped at `0 0 3840 300`. Two independent surfaces going black at once points at **compositing/output**, not at Kodi. Note also `hyprctl layers` reported the bar layer with `a: 0` in this state, where it read `a: 1` when visibly rendering earlier — worth understanding what that field actually means.
 
-**Caveat worth checking first — the screenshot may be lying.** Hyprland can hand a fullscreen window **direct scanout**, bypassing composition, and `grim` can capture pure black in that case even when the TV is showing a perfectly good picture. Confirm with the user whether the *physical TV* is black, or only the captures. If only the captures, there is no Kodi bug here at all and the real issue is just that screenshots stopped being usable as a diagnostic.
+**~~Caveat worth checking first — the screenshot may be lying.~~ WRONG, this theory was a dead end.** It proposed that Hyprland's direct scanout on a fullscreen window made `grim` capture black while the TV looked fine. It did not: `grim` was accurate, the screen really was black, and the cause was Quickshell having no output to draw to. Recorded here as a wrong turn so it isn't repeated.
 
 **Suggested first experiments, cheapest first:**
 1. Ask the user what the TV physically shows. This is free and may end the investigation.
