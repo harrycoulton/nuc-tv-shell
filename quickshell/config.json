@@ -1,7 +1,17 @@
 {
-  "//wallpaper": "Backdrop image for the shell. Absolute path or file:// URL. Drop your own image in and point this at it; set to \"\" for the plain dark background. Rendered by ContentGrid, NOT by a wallpaper daemon — the shell's backdrop is opaque, so a desktop wallpaper would never show through it.",
+  "//background": "Animated Y2K procedural shader background. Variants: Drape, Moir\u00e9, Photocopy, Hexfield, Warp, Vortex, Weave. Inks: Mono, Duotone, Sand, Riso CMY, Heatmap.",
+  "background": {
+    "type": "animated",
+    "variant": "Moir\u00e9",
+    "ink": "Duotone",
+    "pitch": 2.0,
+    "speed": 1.0,
+    "grain": 0.5,
+    "brightness": 0.9,
+    "warp": 0.16
+  },
+  "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
   "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",
-
   "palette": {
     "primaryBackground": "#0A0A0A",
     "secondarySurface": "#1A1A18",
@@ -23,10 +33,42 @@
       "label": "Media",
       "type": "grid",
       "tiles": [
-        { "id": "kodi", "label": "Kodi", "icon": "kodi", "launch": { "type": "app", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-kodi.sh" } },
-        { "id": "youtube", "label": "YouTube", "icon": "youtube", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-youtube.sh" } },
-        { "id": "channel4", "label": "Channel 4", "icon": "channel4", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-channel4.sh" } },
-        { "id": "mubi", "label": "Mubi", "icon": "mubi", "launch": { "type": "kiosk", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mubi.sh" } }
+        {
+          "id": "kodi",
+          "label": "Kodi",
+          "icon": "kodi",
+          "launch": {
+            "type": "app",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-kodi.sh"
+          }
+        },
+        {
+          "id": "youtube",
+          "label": "YouTube",
+          "icon": "youtube",
+          "launch": {
+            "type": "kiosk",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-youtube.sh"
+          }
+        },
+        {
+          "id": "channel4",
+          "label": "Channel 4",
+          "icon": "channel4",
+          "launch": {
+            "type": "kiosk",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-channel4.sh"
+          }
+        },
+        {
+          "id": "mubi",
+          "label": "Mubi",
+          "icon": "mubi",
+          "launch": {
+            "type": "kiosk",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mubi.sh"
+          }
+        }
       ]
     },
     {
@@ -35,8 +77,24 @@
       "label": "DJ",
       "type": "grid",
       "tiles": [
-        { "id": "mixxx", "label": "Mixxx", "icon": "audio", "launch": { "type": "app", "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mixxx.sh" } },
-        { "id": "soulseek", "label": "Soulseek", "icon": "audio", "launch": { "type": "app", "command": "nicotine" } }
+        {
+          "id": "mixxx",
+          "label": "Mixxx",
+          "icon": "audio",
+          "launch": {
+            "type": "app",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mixxx.sh"
+          }
+        },
+        {
+          "id": "soulseek",
+          "label": "Soulseek",
+          "icon": "audio",
+          "launch": {
+            "type": "app",
+            "command": "nicotine"
+          }
+        }
       ]
     },
     {
@@ -44,7 +102,11 @@
       "key": "util",
       "label": "Util",
       "type": "widgets",
-      "widgets": ["volume", "audioOutput", "vpnStatus"]
+      "widgets": [
+        "volume",
+        "audioOutput",
+        "vpnStatus"
+      ]
     },
     {
       "id": 4,
@@ -52,7 +114,15 @@
       "label": "Gaming",
       "type": "grid",
       "tiles": [
-        { "id": "steam", "label": "Steam", "icon": "gaming", "launch": { "type": "app", "command": "steam -bigpicture" } }
+        {
+          "id": "steam",
+          "label": "Steam",
+          "icon": "gaming",
+          "launch": {
+            "type": "app",
+            "command": "steam -bigpicture"
+          }
+        }
       ]
     },
     {

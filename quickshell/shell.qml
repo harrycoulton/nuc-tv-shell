@@ -302,6 +302,7 @@ Scope {
             composeWidth: barWindow.screen ? barWindow.screen.width : 3840
             composeHeight: barWindow.screen ? barWindow.screen.height : 2160
             source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            nav: nav
             visible: nav.isTerminalWorkspace && !barWindow.steppedAside
         }
 

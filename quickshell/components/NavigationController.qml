@@ -20,6 +20,22 @@ Item {
         blockLoading: true
     }
 
+    function reloadConfig() {
+        try {
+            nav.config = JSON.parse(configFile.text())
+        } catch (e) {
+            console.warn("Failed to parse config.json:", e)
+        }
+    }
+
+    function setBackground(opts) {
+        let cur = Object.assign({}, (nav.config && nav.config.background) ? nav.config.background : {})
+        for (let k in opts) {
+            cur[k] = opts[k]
+        }
+        nav.config = Object.assign({}, nav.config, { background: cur })
+    }
+
     Component.onCompleted: {
         nav.config = JSON.parse(configFile.text())
         if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
@@ -234,6 +250,7 @@ Item {
     property string searchQuery: ""
     property int appsCount: 0
     property int appCols: 5
+    signal utilKey(int key)
     signal requestLaunchApp(int index)
     signal requestBarFocus()
 
@@ -482,24 +499,6 @@ Item {
         appLauncherProcess.running = true
     }
 
-    // The Util workspace's controls: volume, audio output, display, network,
-    // bluetooth, VPN, Hyprland settings, power. Same Rofi surface as the app
-    // launcher, so it inherits the theme, the arrow-key navigation and the
-    // backdrop handling for free.
-    //
-    // Reuses appLauncherProcess deliberately rather than adding a second one:
-    // shell.qml keys the backdrop off `launcherRunning`, the state machine keys
-    // "did the launcher just close with nothing running" off its exit, and a
-    // parallel process would have to duplicate both.
-    function launchControlCenter() {
-        console.log("launchControlCenter: spawning rofi settings menu")
-        state = "app_running"
-        pendingAppLaunch = false
-        appLauncherProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/control-center.sh"]
-        appLauncherProcess.running = false
-        appLauncherProcess.running = true
-    }
-
     Timer {
         id: launchTimeoutTimer
         interval: 15000
@@ -710,13 +709,7 @@ Item {
                     logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
                     launchAppLauncher()
                 }
-            } else if (activeWorkspace === 3 || (ws && ws.type === "widgets")) {
-                // Util: the settings menu, not a tile grid. Everything on this
-                // page (volume, outputs, network, VPN, Hyprland options) is a
-                // list you pick from, which is what Rofi already is.
-                logTransition("selector", "app_running", "(workspace 3, opening control centre)")
-                launchControlCenter()
-            } else if (ws && ws.type === "grid") {
+            } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace " + activeWorkspace + ", tile 0)")
@@ -728,6 +721,16 @@ Item {
 
     function handleGridKeyEvent(event) {
         const key = event.key
+
+        // The Util workspace is a settings menu, not a tile grid: it has two
+        // columns and rows of controls, so it does its own arrow handling. The
+        // bar owns the keyboard grab in this state, so keys reach it by signal
+        // rather than by the page taking focus.
+        if (activeWorkspace === 3) {
+            utilKey(key)
+            return
+        }
+
         const count = currentTileCount()
         const cols = (activeWorkspace === 6) ? appCols : gridColumns
 
