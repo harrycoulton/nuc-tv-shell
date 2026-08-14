@@ -1,26 +1,16 @@
 // UtilWorkspace.qml — the Util workspace (3): a settings menu.
 //
 // A category column on the left, the selected category's controls on the right,
-// both as glass cards in the shell's own skin. Arrow-key driven, sized for the
-// couch. This replaces a brief detour through a Rofi menu — Rofi is the right
-// tool for the app launcher, but settings want state ON SCREEN (what the volume
-// IS, whether the VPN is up) rather than a list you filter by typing.
+// both as glass cards in the shell's own skin. Sized for the couch.
 //
 // ---- Where the data comes from ----
-// Volume and mute are LIVE from Quickshell's native Pipewire service: no polling
-// and no shelling out, and writing to `audio.volume` applies immediately.
-//
-// Everything else goes through system/settings.sh, a headless backend with
-// `get <section>` / `do <section> <action> [value]` returning JSON. That split
-// exists so the system integration can be tested from a terminal — the TV cannot
-// be driven from an agent session, so anything only reachable by pressing a key
-// on screen never gets verified.
+// Volume and mute are LIVE from Quickshell's native Pipewire service.
+// Everything else goes through system/settings.sh, returning JSON.
 //
 // ---- Navigation ----
 // Up/Down move within the focused column, Right steps into the controls, Left
 // (or Escape) steps back to the categories, Escape at the categories hands back
-// to the selector bar. Keys arrive via nav's `utilKey` signal rather than this
-// component taking focus, because the bar owns the keyboard grab in grid state.
+// to the selector bar. Keys arrive via nav's `utilKey` signal.
 
 import QtQuick
 import Quickshell
@@ -42,6 +32,8 @@ Item {
     property int rowIndex: 0
     property string busy: ""
 
+    readonly property bool isNavActive: (nav ? nav.state === "grid" : true)
+
     readonly property var categories: [
         { key: "volume",    label: "Volume" },
         { key: "audio",     label: "Audio Output" },
@@ -56,10 +48,12 @@ Item {
     readonly property string section: categories[catIndex] ? categories[catIndex].key : "volume"
 
     // Per-section state, filled by the backend.
-    property var data: ({})
+    property var sectionData: ({})
 
     // ---- Audio: native, live ----
-    PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
+    PwObjectTracker {
+        objects: [Pipewire.defaultAudioSink].filter(Boolean)
+    }
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property int volumePct: (sink && sink.audio) ? Math.round(sink.audio.volume * 100) : 0
@@ -67,8 +61,6 @@ Item {
 
     function setVolume(pct) {
         if (!sink || !sink.audio) return
-        // Cap at 100: this drives a TV over HDMI, and PipeWire will happily go
-        // past 1.0 into software boost, which distorts long before it is loud.
         sink.audio.volume = Math.max(0, Math.min(100, pct)) / 100
     }
 
@@ -78,7 +70,7 @@ Item {
         stdout: SplitParser {
             onRead: (line) => {
                 try {
-                    root.data = JSON.parse(line)
+                    root.sectionData = JSON.parse(line)
                     root.busy = ""
                     if (root.section === "wallpaper" && root.nav) root.nav.reloadConfig()
                 } catch (e) { }
@@ -87,7 +79,7 @@ Item {
     }
 
     function refresh() {
-        if (section === "volume") { data = ({}); return }
+        if (section === "volume") { sectionData = ({}); return }
         getProc.command = [backend, "get", section]
         getProc.running = false
         getProc.running = true
@@ -106,9 +98,7 @@ Item {
     onVisibleChanged: if (visible) refresh()
     Component.onCompleted: refresh()
 
-    // Keep slow-changing sections honest while the page is open. 5s is frequent
-    // enough that a VPN reconnect or a network change shows up on its own, and
-    // rare enough to cost nothing — each poll is one short-lived script.
+    // Keep slow-changing sections refreshed while open.
     Timer {
         interval: 5000
         running: root.visible && root.section !== "volume" && root.section !== "power"
@@ -117,9 +107,8 @@ Item {
     }
 
     // ---- Rows for the current section ----
-    // Each row: { label, value, action, arg, toggle }
-    readonly property var rows: {
-        const d = data || {}
+    function getRows() {
+        const d = sectionData || {}
         switch (section) {
         case "volume":
             return [
@@ -212,9 +201,8 @@ Item {
         }
         return []
     }
+    readonly property var rows: getRows()
 
-    // Power actions are irreversible from a remote control, so they take a
-    // second press rather than firing on the first.
     property string armed: ""
 
     function activateRow() {
@@ -230,13 +218,13 @@ Item {
 
         if (r.action === "cycle-rounding") {
             const steps = [0, 8, 16, 24]
-            const cur = parseInt(data.rounding) || 0
+            const cur = parseInt(sectionData.rounding) || 0
             act("set-rounding", steps[(steps.indexOf(cur) + 1) % steps.length])
             return
         }
         if (r.action === "cycle-gaps") {
             const steps = [0, 6, 12, 20]
-            const cur = parseInt(String(data.gaps).split(" ")[0]) || 0
+            const cur = parseInt(String(sectionData.gaps).split(" ")[0]) || 0
             act("set-gaps", steps[(steps.indexOf(cur) + 1) % steps.length])
             return
         }
@@ -247,18 +235,17 @@ Item {
         armed = ""
         if (column === 0) {
             if (key === Qt.Key_Down)        catIndex = Math.min(categories.length - 1, catIndex + 1)
-            else if (key === Qt.Key_Up)     { if (catIndex === 0) { nav.state = "selector" } else catIndex-- }
+            else if (key === Qt.Key_Up)     { if (catIndex === 0) { if (nav) nav.state = "selector" } else catIndex-- }
             else if (key === Qt.Key_Right || key === Qt.Key_Return || key === Qt.Key_Enter) {
                 if (rows.length > 0) { column = 1; rowIndex = 0 }
             }
-            else if (key === Qt.Key_Escape) nav.state = "selector"
+            else if (key === Qt.Key_Escape) { if (nav) nav.state = "selector" }
             return
         }
         // Controls column
         if (key === Qt.Key_Down)       rowIndex = Math.min(rows.length - 1, rowIndex + 1)
         else if (key === Qt.Key_Up)    { if (rowIndex === 0) column = 0; else rowIndex-- }
         else if (key === Qt.Key_Left) {
-            // Left is the volume decrement on the volume row, and "back" elsewhere.
             if (section === "volume" && rowIndex === 0) setVolume(volumePct - 5)
             else column = 0
         }
@@ -301,21 +288,22 @@ Item {
                 model: root.categories.length
 
                 delegate: Rectangle {
+                    id: catCard
                     required property int index
-                    readonly property bool focused: root.column === 0 && root.catIndex === index
                     readonly property bool current: root.catIndex === index
+                    readonly property bool focused: root.isNavActive && root.column === 0 && current
 
                     width: catColumn.width
                     height: root.rowH
                     radius: height / 2
 
                     color: focused ? Theme.bone
-                         : current ? Qt.rgba(0.831, 0.773, 0.663, 0.14)
-                                   : Qt.rgba(0.831, 0.773, 0.663, 0.06)
+                         : current ? Qt.rgba(0.831, 0.773, 0.663, 0.18)
+                                   : Qt.rgba(0.831, 0.773, 0.663, 0.08)
                     border.width: 1.5
                     border.color: focused ? Theme.khakiLight
-                                : current ? Qt.rgba(0.831, 0.773, 0.663, 0.35)
-                                          : Qt.rgba(0.831, 0.773, 0.663, 0.14)
+                                : current ? Qt.rgba(0.831, 0.773, 0.663, 0.40)
+                                          : Qt.rgba(0.831, 0.773, 0.663, 0.16)
 
                     Behavior on color { ColorAnimation { duration: 140 } }
                     Behavior on border.color { ColorAnimation { duration: 140 } }
@@ -324,11 +312,11 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.sf(48)
-                        text: root.categories[parent.index].label
-                        color: parent.focused ? Theme.ink : Theme.bone
+                        text: root.categories[catCard.index].label
+                        color: catCard.focused ? Theme.ink : Theme.bone
                         font.family: Theme.fontPrimary
                         font.pixelSize: Theme.sf(40)
-                        font.weight: parent.current ? Font.Bold : Font.Medium
+                        font.weight: catCard.current ? Font.Bold : Font.Medium
                     }
                 }
             }
@@ -342,9 +330,9 @@ Item {
             anchors.right: parent.right
             height: Math.min(parent.height, rowColumn.implicitHeight + Theme.sf(80))
             radius: Theme.sf(40)
-            color: Qt.rgba(0.043, 0.051, 0.043, 0.55)
+            color: Qt.rgba(0.043, 0.051, 0.043, 0.65)
             border.width: 1.5
-            border.color: Qt.rgba(0.831, 0.773, 0.663, root.column === 1 ? 0.35 : 0.16)
+            border.color: Qt.rgba(0.831, 0.773, 0.663, root.isNavActive && root.column === 1 ? 0.40 : 0.20)
 
             Behavior on border.color { ColorAnimation { duration: 140 } }
 
@@ -358,9 +346,11 @@ Item {
                     model: root.rows.length
 
                     delegate: Rectangle {
+                        id: rowCard
                         required property int index
                         readonly property var row: root.rows[index]
-                        readonly property bool focused: root.column === 1 && root.rowIndex === index
+                        readonly property bool current: root.rowIndex === index
+                        readonly property bool focused: root.isNavActive && root.column === 1 && current
                         readonly property bool inert: !row || !row.action
 
                         width: rowColumn.width
@@ -380,36 +370,36 @@ Item {
                             width: parent.width * 0.62
                             elide: Text.ElideRight
                             text: {
-                                const r = parent.row
+                                const r = rowCard.row
                                 if (!r) return ""
                                 if (r.confirm && root.armed === r.action) return r.label + " — press again"
                                 return r.label
                             }
-                            color: parent.focused ? Theme.ink
-                                 : parent.inert  ? Theme.boneDim
-                                                 : Theme.bone
+                            color: rowCard.focused ? Theme.ink
+                                 : rowCard.inert  ? Theme.boneDim
+                                                  : Theme.bone
                             font.family: Theme.fontPrimary
                             font.pixelSize: Theme.sf(36)
-                            font.weight: parent.focused ? Font.Bold : Font.Normal
+                            font.weight: rowCard.focused ? Font.Bold : Font.Normal
                         }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.right: parent.right
                             anchors.rightMargin: Theme.sf(32)
-                            visible: !!parent.row && parent.row.value !== "" && !(root.section === "volume" && parent.index === 0)
-                            text: parent.row ? parent.row.value : ""
-                            color: parent.focused ? Theme.ink
-                                 : (parent.row && (parent.row.value === "active" || parent.row.value === "connected" || parent.row.value === "on"))
+                            visible: !!rowCard.row && rowCard.row.value !== "" && !(root.section === "volume" && rowCard.index === 0)
+                            text: rowCard.row ? rowCard.row.value : ""
+                            color: rowCard.focused ? Theme.ink
+                                 : (rowCard.row && (rowCard.row.value === "active" || rowCard.row.value === "connected" || rowCard.row.value === "on"))
                                      ? Theme.green
                                      : Theme.khaki
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.sf(32)
                         }
 
-                        // Volume bar, drawn in place of the plain value text.
+                        // Volume bar
                         Item {
-                            visible: root.section === "volume" && parent.index === 0
+                            visible: root.section === "volume" && rowCard.index === 0
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.right: parent.right
                             anchors.rightMargin: Theme.sf(32)
@@ -419,8 +409,8 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: parent.parent.focused ? Qt.rgba(0.04, 0.05, 0.04, 0.22)
-                                                             : Qt.rgba(0.831, 0.773, 0.663, 0.16)
+                                color: rowCard.focused ? Qt.rgba(0.04, 0.05, 0.04, 0.22)
+                                                       : Qt.rgba(0.831, 0.773, 0.663, 0.16)
                             }
 
                             Rectangle {
@@ -428,7 +418,7 @@ Item {
                                 width: parent.width * Math.max(0, Math.min(1, root.volumePct / 100))
                                 radius: height / 2
                                 color: root.muted ? Theme.boneDim
-                                     : parent.parent.focused ? Theme.ink : Theme.khaki
+                                     : rowCard.focused ? Theme.ink : Theme.khaki
                                 Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
                             }
 
@@ -437,7 +427,7 @@ Item {
                                 anchors.rightMargin: Theme.sf(24)
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.muted ? "muted" : root.volumePct + "%"
-                                color: parent.parent.focused ? Theme.ink : Theme.khaki
+                                color: rowCard.focused ? Theme.ink : Theme.khaki
                                 font.family: Theme.fontMono
                                 font.pixelSize: Theme.sf(32)
                             }

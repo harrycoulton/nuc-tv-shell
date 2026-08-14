@@ -448,6 +448,7 @@ Scope {
         // showing the Hyprland desktop background through it as a band that
         // didn't match the wallpaper.
         ContentGrid {
+            nav: nav
             anchors.fill: parent
             // Hidden rather than unmapped — the surface stays, only its
             // contents go. See gridWindow's comment for why that distinction

@@ -31,14 +31,10 @@ import "../workspaces"
 Item {
     id: contentGrid
 
-    // `nav` resolves to shell.qml's NavigationController by unqualified lookup
-    // up the enclosing scope — that is how this file has always reached it.
-    // Captured under a second name so children that have their OWN `nav`
-    // property can be handed it without the assignment `nav: nav` resolving to
-    // the child's own property and forming a binding loop.
+    property var nav: null
     readonly property var navRef: nav
 
-    readonly property var workspaceConfig: nav.currentWorkspaceConfig()
+    readonly property var workspaceConfig: nav ? nav.currentWorkspaceConfig() : null
     readonly property var tiles: (workspaceConfig && workspaceConfig.type === "grid") ? workspaceConfig.tiles : []
     readonly property int tileCount: tiles ? tiles.length : 0
 

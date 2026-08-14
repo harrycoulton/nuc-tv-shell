@@ -8,10 +8,6 @@
 //   - the bar surface, as a short strip, on the terminal workspaces where the
 //     panes occupy everything below the bar's reserved zone and the strip above
 //     them would otherwise be bare compositor background
-//
-// The strip is the reason `composeWidth`/`composeHeight` exist. It renders
-// the TOP SLICE of the same full-screen composition — not a whole photo or shader
-// squeezed into 179px.
 
 import QtQuick
 import "root:/"
@@ -42,7 +38,8 @@ Item {
     property real offsetX: 0
     property real offsetY: 0
 
-    property bool running: !nav || (nav.state !== "app_running")
+    // NEVER pause on terminal workspaces so the animated background shines through translucent panes.
+    property bool running: !nav || nav.isTerminalWorkspace || (nav.state !== "app_running")
 
     clip: true
 

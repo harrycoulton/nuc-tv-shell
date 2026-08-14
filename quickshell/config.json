@@ -3,11 +3,11 @@
   "background": {
     "type": "animated",
     "variant": "Moir\u00e9",
-    "ink": "Duotone",
-    "pitch": 2.0,
-    "speed": 1.0,
-    "grain": 0.5,
-    "brightness": 0.9,
+    "ink": "Sand",
+    "pitch": 1.5,
+    "speed": 1.5,
+    "grain": 0.75,
+    "brightness": 1.1,
     "warp": 0.16
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
