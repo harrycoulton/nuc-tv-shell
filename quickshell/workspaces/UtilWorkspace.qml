@@ -358,8 +358,23 @@ Item {
                     readonly property bool current: root.catIndex === index
                     readonly property bool focused: root.isNavActive && root.column === 0 && current
 
+                    GlassReveal {
+                        id: catReveal
+                        revealed: root.nav ? root.nav.pageRevealed : true
+                        index: catCard.index
+                        stagger: Theme.revealStagger
+                        inDuration: Theme.revealIn
+                        outStagger: Theme.revealOutStagger
+                        outDuration: Theme.revealOut
+                    }
+
                     width: catColumn.width
-                    height: root.rowH
+                    // Real height, animated — not `scale`. The glass shader
+                    // recomputes its bezel from fullSize, so an actual size
+                    // change is what makes the rim sweep across the row's
+                    // content. A transform would just zoom it. See docs/GLASS.md.
+                    height: Math.max(1, root.rowH * (0.55 + 0.45 * catReveal.progress))
+                    opacity: Math.min(1.0, catReveal.progress * 1.7)
                     radius: height / 2
 
                     color: focused ? Theme.bone
@@ -373,16 +388,14 @@ Item {
                     Behavior on color { ColorAnimation { duration: 140 } }
                     Behavior on border.color { ColorAnimation { duration: 140 } }
 
-                    GlassSurface {
+                    LiquidGlass {
                         anchors.fill: parent
                         visible: !catCard.focused && root.backdropSource !== null
                         source: root.backdropSource
-                        cornerRadius: 0.5
-                        refraction: 0.10
-                        chroma: 0.18
-                        fresnel: 0.45
-                        specular: 0.30
-                        dim: 0.22
+                        glassPreset: "tile"
+                        cornerRadius: height / 2
+                        roundingPower: 2.0
+                        glassOpacity: catReveal.progress
                         globalX: root.padX
                         globalY: Theme.sf(Theme.barSurfaceHeight) + index * (root.rowH + root.cardGap)
                         rootWidth: root.width
@@ -418,16 +431,25 @@ Item {
 
             Behavior on border.color { ColorAnimation { duration: 140 } }
 
-            GlassSurface {
+            GlassReveal {
+                id: panelReveal
+                revealed: root.nav ? root.nav.pageRevealed : true
+                index: 1
+                stagger: Theme.revealStagger
+                inDuration: Theme.revealIn
+                outStagger: Theme.revealOutStagger
+                outDuration: Theme.revealOut
+            }
+
+            // The panel is large, so it gets the full-strength "surface"
+            // preset rather than the toned-down tile one.
+            LiquidGlass {
                 anchors.fill: parent
                 visible: root.backdropSource !== null
                 source: root.backdropSource
-                cornerRadius: 0.08
-                refraction: 0.08
-                chroma: 0.15
-                fresnel: 0.35
-                specular: 0.25
-                dim: 0.25
+                glassPreset: "surface"
+                cornerRadius: Theme.sf(40)
+                glassOpacity: panelReveal.progress
                 globalX: root.padX + root.colW + Theme.sf(56)
                 globalY: Theme.sf(Theme.barSurfaceHeight)
                 rootWidth: root.width
@@ -451,8 +473,22 @@ Item {
                         readonly property bool focused: root.isNavActive && root.column === 1 && current
                         readonly property bool inert: !row || !row.action
 
+                        // Rows materialise after the panel that holds them, so
+                        // the container arrives first and the contents resolve
+                        // inside it rather than everything appearing at once.
+                        GlassReveal {
+                            id: rowReveal
+                            revealed: root.nav ? root.nav.pageRevealed : true
+                            index: 2 + rowCard.index
+                            stagger: Theme.revealStagger
+                            inDuration: Theme.revealIn
+                            outStagger: Theme.revealOutStagger
+                            outDuration: Theme.revealOut
+                        }
+
                         width: rowColumn.width
-                        height: root.rowH * 0.86
+                        height: Math.max(1, root.rowH * 0.86 * (0.60 + 0.40 * rowReveal.progress))
+                        opacity: Math.min(1.0, rowReveal.progress * 1.8)
                         radius: Theme.sf(20)
 
                         color: focused ? Theme.bone : "transparent"

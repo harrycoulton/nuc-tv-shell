@@ -45,7 +45,30 @@ Item {
 
     signal clicked()
 
+    // ---- Materialise / dematerialise ----
+    // Set by ContentGrid from the page transition. `revealIndex` is this tile's
+    // place in the stagger queue.
+    property bool revealed: true
+    property int revealIndex: 0
+
+    GlassReveal {
+        id: reveal
+        revealed: tile.revealed
+        index: tile.revealIndex
+        stagger: Theme.revealStagger
+        inDuration: Theme.revealIn
+        outStagger: Theme.revealOutStagger
+        outDuration: Theme.revealOut
+    }
+
+    // The blob's REAL size, animated. This has to be width/height and not
+    // `scale`: scale is a transform, so the glass shader's fullSize never
+    // changes, the bezel is never recomputed, and the rim just zooms instead of
+    // travelling across the content. Animating the real size is what makes the
+    // refracting edge sweep — which is the whole effect. See docs/GLASS.md.
     readonly property real blobSize: Math.round(height * blobFraction)
+    readonly property real revealedBlobSize:
+        Math.round(blobSize * (0.72 + 0.28 * reveal.progress))
 
     // Lift and scale on focus, over the skin's shared curve.
     //
@@ -77,8 +100,9 @@ Item {
     Item {
         id: blobArea
         anchors.centerIn: parent
-        width: tile.blobSize
-        height: tile.blobSize
+        width: tile.revealedBlobSize
+        height: tile.revealedBlobSize
+        opacity: Math.min(1.0, reveal.progress * 1.6)
 
         // ---- Glass body, clipped to the blob ----
         //
@@ -97,8 +121,11 @@ Item {
                 maskSource: blobMask
             }
 
-            // Real Liquid Glass surface sampling the live backdrop
-            GlassSurface {
+            // The real material — hyprglass's model, sampling the shared
+            // blurred backdrop. Same material the terminal panes wear, so a
+            // tile and a window refract identically rather than being two
+            // different effects that both happen to be shiny.
+            LiquidGlass {
                 anchors.fill: parent
                 visible: tile.backdropSource !== null
                 source: tile.backdropSource
@@ -106,11 +133,16 @@ Item {
                 globalY: tile.globalY
                 rootWidth: tile.rootWidth
                 rootHeight: tile.rootHeight
-                refraction: 0.15
-                chroma: 0.24
-                fresnel: 0.60
-                specular: 0.40
-                dim: 0.18
+                glassPreset: "tile"
+
+                // Corner radius is irrelevant here — the blob mask above
+                // decides the silhouette — but the SDF still drives the bezel,
+                // so it has to describe roughly the same shape or the rim
+                // lights the wrong part of the blob.
+                cornerRadius: width * 0.48
+                roundingPower: 2.6
+
+                glassOpacity: reveal.progress
             }
 
             // Fallback gradient if no backdrop source is bound
@@ -171,6 +203,10 @@ Item {
             fillMode: Image.PreserveAspectFit
             smooth: true
             visible: status === Image.Ready
+
+            // Late, so the glass body forms first and the icon then resolves
+            // inside it. Arriving together reads as one flat card fading in.
+            opacity: reveal.lateProgress
         }
 
         // Fallback for a tile whose icon is missing: the mockup's placeholder

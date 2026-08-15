@@ -196,9 +196,10 @@ Item {
 
         // ---- Icons ----
         //
-        // The row runs the same glass dissolve as the content page, off the same
-        // nav.dissolvePhase, so the icons ripple and re-form in lockstep with it
-        // rather than snapping while the page below is still mid-transition.
+        // Each icon materialises individually off nav.pageRevealed, on the same
+        // shared Theme.reveal* timings as the content page, so the row re-forms
+        // in lockstep with the tiles below rather than snapping while the page
+        // is still mid-transition.
         //
         // Note this is the ONE way to get glass onto the icons. hyprglass works
         // per Wayland surface and all seven icons live inside a single surface
@@ -218,29 +219,44 @@ Item {
                 delegate: Item {
                     id: cellItem
                     readonly property bool selected: modelData.id === nav.activeWorkspace
-                    readonly property real distFromActive: Math.abs(index - bar.activeIndex)
+
+                    // The Repeater's index, captured under a name of its own.
+                    // Referring to bare `index` from inside GlassReveal below
+                    // resolves to GlassReveal's OWN index property instead of
+                    // this delegate's, which is a binding loop.
+                    readonly property int cellIndex: index
 
                     width: bar.cell
                     height: pill.height
 
-                    // Liquid glass ripple wave: travels across icons when navigating
-                    readonly property real rippleWave: nav.transitioning
-                        ? Math.sin(Math.max(0.0, nav.dissolvePhase * Math.PI * 2 - distFromActive * 0.45))
-                        : 0.0
-
-                    scale: 1.0 + Math.max(0.0, rippleWave) * 0.12
-
-                    transform: Translate {
-                        y: nav.transitioning
-                            ? Math.sin(Math.max(0.0, nav.dissolvePhase * Math.PI - distFromActive * 0.35)) * Theme.sf(-6)
-                            : 0
+                    // ---- Materialise, per icon ----
+                    // Staggered outward from the icon being selected, so the
+                    // row re-forms around wherever the user just landed rather
+                    // than always left-to-right.
+                    GlassReveal {
+                        id: reveal
+                        revealed: nav.pageRevealed
+                        index: Math.abs(cellItem.cellIndex - bar.activeIndex)
+                        stagger: Theme.revealStagger
+                        inDuration: Theme.revealIn
+                        outStagger: Theme.revealOutStagger
+                        outDuration: Theme.revealOut
                     }
-
-                    Behavior on scale { NumberAnimation { duration: 80 } }
 
                     readonly property real iconSize:
                         Theme.sf(bar.focused ? (selected ? Theme.barIconSelected : Theme.barIcon)
                                              : Theme.barIconDimmed)
+
+                    // The bubble is the glass sphere. Sized off the icon so a
+                    // bigger icon gets a bigger sphere, with room for a rim.
+                    readonly property real bubbleFull: Math.min(width, height) * 0.92
+
+                    // Animated for real, not via `scale`. `scale` is a transform,
+                    // so the shader's fullSize never changes and the bezel is
+                    // never recomputed — the rim would zoom instead of sweeping.
+                    // See docs/GLASS.md.
+                    readonly property real bubbleSize:
+                        Math.max(1, bubbleFull * (0.70 + 0.30 * reveal.progress))
 
                     // The icon is a white-on-transparent alpha mask, never a
                     // coloured sprite — the handoff doc is explicit about that.
@@ -273,10 +289,86 @@ Item {
                         }
                     }
 
+                    // ---- What the bubble refracts ----
+                    //
+                    // The ICON, not the wallpaper. That is forced, not a
+                    // preference: glass needs local contrast behind it or the
+                    // refraction is invisible (a flat field, bent, is still a
+                    // flat field), and this surface has nothing behind it to
+                    // sample. The wallpaper lives on a DIFFERENT Wayland
+                    // surface, and shell.qml is explicit that a second Backdrop
+                    // must never be added here — two AnimatedBackground
+                    // instances integrate separate uTime accumulators and the
+                    // join reads as a tear across the screen.
+                    //
+                    // Refracting the glyph is also what DESIGN.md asked for all
+                    // along: "an icon that appears to float inside a glass
+                    // sphere, not a flat glyph".
+                    Item {
+                        id: iconPlate
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleFull
+                        height: cellItem.bubbleFull
+                        visible: false
+
+                        MultiEffect {
+                            anchors.centerIn: parent
+                            width: iconMask.width
+                            height: iconMask.height
+                            source: iconMask
+                            colorization: 1.0
+                            colorizationColor: Qt.rgba(0.831, 0.773, 0.663, 1.0)
+                        }
+                    }
+
+                    GlassBackdrop {
+                        id: iconBlur
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleFull
+                        height: cellItem.bubbleFull
+                        sourceItem: iconPlate
+                        active: cellItem.visible
+                        // Tiny surface, so full-res costs nothing and keeps the
+                        // glyph's edge readable through the glass.
+                        downscale: 1
+                        blurRadius: 6
+                    }
+
+                    LiquidGlass {
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleSize
+                        height: cellItem.bubbleSize
+                        source: iconBlur.output
+
+                        // srcRect is the whole icon texture: the sphere holds
+                        // the glyph, so it samples all of it rather than a
+                        // window onto a bigger scene.
+                        globalX: 0
+                        globalY: 0
+                        rootWidth: cellItem.bubbleFull
+                        rootHeight: cellItem.bubbleFull
+
+                        glassPreset: "bubble"
+                        cornerRadius: width / 2
+                        roundingPower: 2.0
+                        glassOpacity: reveal.progress * (cellItem.selected ? 1.0 : 0.78)
+                    }
+
+                    // The crisp glyph on top of its own sphere. hyprglass does
+                    // the same for real windows — it renders the glass alone and
+                    // Hyprland draws the window's surface over it, so the
+                    // content is never itself refracted into mush. Here that
+                    // keeps the icon legible from the couch, which is a hard
+                    // requirement, while the refracted copy underneath supplies
+                    // the halo and the sense of thickness.
                     MultiEffect {
-                        anchors.fill: iconMask
+                        anchors.centerIn: parent
+                        width: iconMask.width
+                        height: iconMask.height
                         source: iconMask
                         colorization: 1.0
+                        opacity: reveal.lateProgress
+
                         // Selected inverts to near-black so it punches through
                         // the mercury body underneath it.
                         colorizationColor: cellItem.selected
@@ -316,18 +408,24 @@ Item {
             }
         }
 
-        // NO transition shader over the icons.
+        // ---- Why the icons have glass again (2026-08-15) ----
         //
-        // A glass dissolve was run over this row and removed on the user's call
-        // the same day: at icon size the chromatic aberration turned each glyph
-        // into a rainbow smear rather than reading as glass. Worth knowing why,
-        // so it does not get reintroduced — the effect needs area to be legible.
-        // Over a 1300px page it reads as a pane of glass; over a 90px icon there
-        // is not enough surface for a rim, a lip and a body to be distinct, so
-        // all that survives is the colour fringing.
+        // A glass dissolve was run over this row once before and removed the
+        // same day: every glyph turned into a rainbow smear. The diagnosis at
+        // the time was "the effect needs area", which was only half right.
         //
-        // The icons still move with the transition: the mercury body travels to
-        // the newly selected bubble, and the selected icon inverts on the same
-        // curve. That is the bar's transition, and it is enough.
+        // The actual fault was that our port computed the refraction offset as
+        // a raw scalar, where hyprglass computes it in PIXELS and then divides
+        // by the element size. That makes a small element refract enormously —
+        // every pixel of a 90px icon fell inside the bezel, so there was no
+        // clear body left and only the chromatic fringing survived. Fixed in
+        // liquid_glass.frag; a bubble and a page now refract proportionally.
+        //
+        // The size finding still stands as a constraint, which is why the
+        // "bubble" preset thins the bezel and switches chromatic aberration OFF
+        // entirely rather than reusing the page settings at a smaller size.
+        //
+        // The crisp glyph is drawn OVER its own sphere rather than being left
+        // to the refraction, so it stays legible from the couch.
     }
 }

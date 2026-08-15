@@ -106,16 +106,37 @@ Item {
         nav: contentGrid.navRef
     }
 
-    // Backdrop texture source for in-surface glass refraction (LiquidGlass/GlassSurface).
-    // Gated on visibility so the render target only updates when this grid is on screen.
-    ShaderEffectSource {
-        id: backdropSource
+    // ---- The shared blurred backdrop every glass element samples ----
+    //
+    // One blur for the whole shell, not one per element. hyprglass never
+    // samples the raw desktop either — refracting a SHARP image is a warped
+    // mirror, refracting a blurred one is frost. See docs/GLASS.md.
+    //
+    // `active` is gated on real visibility, and that is not a micro-optimisation:
+    // a live ShaderEffectSource rebuilds its render target every frame for as
+    // long as it exists, whether or not anything samples it. This shell has
+    // already paid ~30% of a core once for leaving full-surface work running at
+    // rest.
+    GlassBackdrop {
+        id: glassBackdrop
+        anchors.fill: parent
         sourceItem: bgBackdrop
-        live: contentGrid.visible && (contentGrid.nav ? contentGrid.nav.state !== "app_running" : true)
-        hideSource: false
-        visible: false
-        recursive: false
+        active: contentGrid.visible && (contentGrid.nav ? contentGrid.nav.state !== "app_running" : true)
+
+        // Half-res rather than quarter. At quarter-res on a 4K panel the frost
+        // gradient inside a 110px icon bubble is only ~14 texels across and
+        // visibly steps; half-res doubles that, and the small elements are
+        // exactly where it shows.
+        //
+        // MEASURED 2026-08-15, don't re-derive it: quickshell sits at 21.7% of
+        // one core at downscale 4 and 21.8% at downscale 2. The blur is not the
+        // bottleneck — the animated background is. So the extra resolution is
+        // free and there is no reason to run this coarse.
+        downscale: 2
+        blurRadius: 11
     }
+
+    readonly property alias backdropSource: glassBackdrop.output
 
     // Halftone over the whole frame.
     Halftone {
@@ -123,7 +144,7 @@ Item {
         variant: "frame"
     }
 
-    // ---- Workspace page transition: the glass dissolve ----
+    // ---- Workspace page transition ----
     //
     // Hyprland's own `workspaces` animation leaf CANNOT do this, and it is worth
     // being precise about why, because it looks like it should. Workspace
@@ -131,28 +152,27 @@ Item {
     // one layer surface (nuc-tv-shell-grid) which belongs to the MONITOR, not to
     // any workspace, and which never moves. Going from Media to Audio moves no
     // window at all on this shell, so the compositor has nothing to animate.
-    // Same reason hyprglass cannot touch this: both pages are inside one
-    // surface, and hyprglass works per surface.
+    // Same reason hyprglass cannot touch it: both pages are inside one surface,
+    // and hyprglass works per surface.
     //
-    // So the glass has to be drawn here, and shaders/glass_dissolve.frag is it —
-    // the real thing from CLAUDE.md's "Glass Dissolve" section (lens warp,
-    // ripple, chromatic split) rather than a fade dressed up as one.
+    // ---- Per element, not per screen (changed 2026-08-15) ----
     //
-    // The page content swaps at phase 0.5, which is where the shader's
-    // distortion peaks and its alpha reaches zero. That is what makes this an
-    // out-THEN-in rather than a crossfade: the outgoing page is genuinely gone
-    // before the incoming one exists.
-    // The phase itself lives on NavigationController, not here, because the
-    // selector bar's icons dissolve on the SAME curve — two independent
-    // animations would drift apart within a few switches and the bar and the
-    // page would visibly disagree about when the swap happened.
-    readonly property real dissolvePhase: nav ? nav.dissolvePhase : 0.0
+    // This was one fullscreen glass_dissolve.frag pass over the entire grid. The
+    // whole screen warped and un-warped as a single sheet, so nothing
+    // individually moved: it read as a shimmer, a stutter, not as an animation.
+    //
+    // Every tile now materialises on its own, staggered, by animating its own
+    // rectangle while the glass material is painted on it — which is what makes
+    // the refracting rim sweep across the content behind it. That is the actual
+    // mechanism in the reference clip; the material itself has no notion of
+    // time. See docs/GLASS.md and GlassReveal.qml.
     readonly property bool transitioning: nav ? nav.transitioning : false
+    readonly property bool pageRevealed: nav ? nav.pageRevealed : true
     readonly property real dissolveDirection: nav ? nav.dissolveDirection : 1.0
 
     Connections {
         target: contentGrid.nav
-        // Fired at peak distortion / zero alpha, which is what hides the swap.
+        // Fired while every element is dematerialised, so the swap is unseen.
         function onPageSwapPoint() {
             contentGrid.displayedWorkspace = contentGrid.nav.activeWorkspace
         }
@@ -210,7 +230,15 @@ Item {
                     shapeIndex: index * 5 + nav.activeWorkspace * 2
                     focused: nav.state === "grid" && index === nav.focusedTile
 
-                    backdropSource: backdropSource
+                    // Materialise in reading order, and leave in the direction
+                    // of travel: moving right, the leftmost tile goes first, so
+                    // the page peels away the way the eye is already moving.
+                    revealed: contentGrid.pageRevealed
+                    revealIndex: contentGrid.dissolveDirection >= 0
+                                 ? index
+                                 : Math.max(0, contentGrid.tileCount - 1 - index)
+
+                    backdropSource: contentGrid.backdropSource
                     globalX: x + (width - blobSize) / 2
                     globalY: y + (height - blobSize) / 2 + lift
                     rootWidth: contentGrid.width
@@ -235,40 +263,12 @@ Item {
         }
     }
 
-    // ---- The dissolve pass ----
-    //
-    // Only alive during a transition, and that gating is not a micro-optimisation
-    // — a live ShaderEffectSource means an extra full-screen render target
-    // rebuilt EVERY FRAME, forever, on an Iris Plus 640. The ambient background
-    // animations already cost this shell ~30% of a core once for exactly that
-    // kind of always-on full-surface work (checkpoint 19). `live` follows
-    // `transitioning`, so the cost exists for ~520ms per workspace change and is
-    // zero the rest of the time.
-    //
-    // hideSource swaps the real tile layer out for the shaded copy for the
-    // duration, so the two are never on screen together.
-    ShaderEffectSource {
-        id: tileSource
-        anchors.fill: parent
-        sourceItem: contentContainer
-        live: contentGrid.transitioning
-        hideSource: contentGrid.transitioning
-        visible: false
-        recursive: false
-    }
-
-    ShaderEffect {
-        anchors.fill: parent
-        visible: contentGrid.transitioning
-        blending: true
-
-        property variant source: tileSource
-        property real phase: contentGrid.dissolvePhase
-        property real direction: contentGrid.dissolveDirection
-        property real aspect: height > 0 ? width / height : 1.0
-
-        fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
-    }
+    // The fullscreen dissolve pass that used to live here is GONE. It rendered
+    // contentContainer into a ShaderEffectSource and ran glass_dissolve.frag
+    // over the lot. Do not bring it back to "add a transition" — a single pass
+    // over the whole surface is precisely why the old one read as a stutter,
+    // and it also made per-element timing impossible. Each element animates
+    // itself now.
 
     // ---- Bottom-right status block ----
     // Clock, date and VPN, positioned on the bottom right for couch legibility.

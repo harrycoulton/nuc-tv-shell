@@ -12,55 +12,74 @@ Item {
 
     property var soundMgr: null
 
-    // ---- Page transition (the glass dissolve) ----
+    // ---- Page transition ----
     //
-    // Owned here rather than by whoever draws it, because BOTH the content grid
-    // and the selector bar's icons run the same shader off this one phase. They
-    // are separate layer surfaces drawn by separate components; if each ran its
-    // own animation they would drift apart within a few switches and the bar
-    // would swap its active icon at a visibly different moment from the page.
+    // Owned here rather than by whoever draws it, because the content grid, the
+    // selector bar's icons and the util rows all key off it. They are separate
+    // components on separate layer surfaces; if each ran its own timer they
+    // would drift apart within a few switches and the bar would swap its active
+    // icon at a visibly different moment from the page.
+    //
+    // ---- This is a REVEAL, not a shader phase (changed 2026-08-15) ----
+    //
+    // This used to be a `dissolvePhase` float driving one fullscreen shader pass
+    // over the whole grid. The entire screen warped and un-warped as a single
+    // sheet, so nothing individually moved and it read as a shimmer — a stutter
+    // rather than an animation.
+    //
+    // It is now a plain revealed/not-revealed flag. Each element animates its
+    // OWN geometry off it, staggered by its index, via GlassReveal. That is also
+    // the mechanism the reference clip actually uses: a static glass material on
+    // a rectangle whose size is changing, so the refracting rim sweeps across
+    // the content. See docs/GLASS.md.
     //
     // Consumers must swap their content on pageSwapPoint(), NOT on
-    // activeWorkspaceChanged — the whole point is that the model changes at peak
-    // distortion, where the shader's alpha is zero, so the change is unseen.
-    property real dissolvePhase: 0.0
+    // activeWorkspaceChanged — the model changes while everything is dematerialised.
+    property bool pageRevealed: true
     property bool transitioning: false
     property real dissolveDirection: 1.0
     signal pageSwapPoint()
 
+    // Shared reveal timing. Elements read these so the bar and the page cannot
+    // disagree about how long anything takes.
+    readonly property int revealStagger: 42
+    readonly property int revealIn: 360
+    readonly property int revealOutStagger: 22
+    readonly property int revealOut: 170
+
+    // Budget for the longest stagger queue on screen (a 6-tile grid, or the
+    // 7-icon selector row). Overshooting this just adds dead time; undershooting
+    // swaps the page while the last element is still leaving.
+    readonly property int revealSlots: 7
+
     SequentialAnimation {
-        id: pageDissolve
+        id: pageTransition
 
-        ScriptAction { script: nav.transitioning = true }
-
-        // Out. Deliberately shorter than the return — leaving should feel
-        // decisive, arriving should feel like it settles.
-        NumberAnimation {
-            target: nav
-            property: "dissolvePhase"
-            from: 0.0
-            to: 0.5
-            duration: 190
-            easing.type: Easing.InQuad
+        ScriptAction {
+            script: {
+                nav.transitioning = true
+                nav.pageRevealed = false
+            }
         }
 
-        ScriptAction { script: nav.pageSwapPoint() }
-
-        NumberAnimation {
-            target: nav
-            property: "dissolvePhase"
-            from: 0.5
-            to: 1.0
-            duration: 330
-            easing.type: Easing.OutQuart
+        // Let every element finish leaving before the model changes underneath
+        // them. Out is deliberately quicker than in.
+        PauseAnimation {
+            duration: nav.revealOut + nav.revealSlots * nav.revealOutStagger
         }
 
         ScriptAction {
             script: {
-                nav.transitioning = false
-                nav.dissolvePhase = 0.0
+                nav.pageSwapPoint()
+                nav.pageRevealed = true
             }
         }
+
+        PauseAnimation {
+            duration: nav.revealIn + nav.revealSlots * nav.revealStagger
+        }
+
+        ScriptAction { script: nav.transitioning = false }
     }
 
     // Tracked separately because QML gives a change handler no access to the
@@ -69,14 +88,14 @@ Item {
     property int previousWorkspace: 1
 
     // Restarting mid-flight is the common case, not an edge case: holding Right
-    // on the remote fires this well inside 520ms. restart() drops the pending
-    // pageSwapPoint() of the run it interrupts, which is harmless — the new run
-    // emits its own and consumers read activeWorkspace at that moment, so they
-    // land on the latest page rather than replaying the skipped one.
+    // on the remote fires this well inside one full cycle. restart() drops the
+    // pending pageSwapPoint() of the run it interrupts, which is harmless — the
+    // new run emits its own and consumers read activeWorkspace at that moment,
+    // so they land on the latest page rather than replaying the skipped one.
     onActiveWorkspaceChanged: {
         dissolveDirection = activeWorkspace >= previousWorkspace ? 1.0 : -1.0
         previousWorkspace = activeWorkspace
-        pageDissolve.restart()
+        pageTransition.restart()
     }
 
     // ---- Config (quickshell/config.json) ----

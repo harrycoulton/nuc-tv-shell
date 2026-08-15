@@ -209,6 +209,19 @@ Singleton {
     readonly property int  rippleStagger: 280
     readonly property real rippleFrom:   0.35
     readonly property real rippleTo:     2.40
+
+    // ---- Glass reveal (page transition) ----
+    // Every element that materialises on a page change reads these, so the bar,
+    // the tiles and the util rows cannot disagree about timing. They must also
+    // match NavigationController's revealStagger/revealIn/revealOut, which size
+    // the pause between the out phase and the model swap.
+    //
+    // Arriving is slower than leaving on purpose: leaving should feel decisive,
+    // arriving should feel like it settles.
+    readonly property int  revealStagger:    42
+    readonly property int  revealIn:        360
+    readonly property int  revealOutStagger: 22
+    readonly property int  revealOut:       170
     readonly property int  durDissolve:   340
 
     // ---- Icon mapping ----
