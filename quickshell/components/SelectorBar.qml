@@ -79,8 +79,30 @@ Item {
         width: bar.pillWidth
         height: bar.pillHeight
         x: Math.round((bar.width - width) / 2)
-        y: Theme.sf(Theme.barTop) + (bar.focused ? 0 : Theme.sf(Theme.barDimLiftY))
 
+        readonly property bool shouldDissolve:
+            (nav.state === "app_running" || nav.launching) && !nav.isTerminalWorkspace
+
+        y: shouldDissolve
+            ? -bar.pillHeight - Theme.sf(30)
+            : Theme.sf(Theme.barTop) + (bar.focused ? 0 : Theme.sf(Theme.barDimLiftY))
+
+        opacity: shouldDissolve ? 0.0 : 1.0
+        scale: shouldDissolve ? 0.94 : 1.0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 350
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: 350
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+            }
+        }
         Behavior on height {
             NumberAnimation {
                 duration: Theme.durBar

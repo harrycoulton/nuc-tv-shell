@@ -401,7 +401,7 @@ Scope {
         SelectorBar {
             anchors.fill: parent
             nav: nav
-            visible: !barWindow.steppedAside
+            visible: true
         }
 
         Item {
@@ -439,8 +439,9 @@ Scope {
             color: Theme.boneDim
             font.family: Theme.fontMono
             font.pixelSize: 14
-            opacity: 0.5
-            visible: !barWindow.steppedAside
+            opacity: barWindow.steppedAside ? 0.0 : 0.5
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 320 } }
         }
     }
 
