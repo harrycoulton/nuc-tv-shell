@@ -96,6 +96,85 @@ a tinted blurred backdrop and a lit rim down the left edge. Three things smother
 
 ---
 
+## ⚠ The shader has no time uniform — the animation is GEOMETRY
+
+The single most important fact in this file, established 2026-08-15 by
+extracting the full GLSL and checking it frame-by-frame against the reference
+clip.
+
+**hyprglass's fragment shader takes no time input at all.** It is a static
+material. The "dissolve in / dissolve out" is that material painted on a
+rectangle whose **geometry is animating**. In the reference clip the window's
+rect grows on open and shrinks later; as it moves, the rim — with its
+exponential refraction and chromatic fringing — sweeps across whatever is
+behind it. That sweep *is* the effect.
+
+So: **animate `width`, `height`, `x`, `y` and `glassOpacity`. Never add a phase
+uniform.** The reverted implementation drove a `dissolvePhase` through a
+time-based wipe, and no amount of tuning a wipe will produce this, because it is
+not what the reference is doing.
+
+Frame evidence (`ffmpeg -ss 22.30 -t 1.10 -vf fps=30`): frames 1–3 wallpaper
+only; frame 4 catches the rect part-grown with a hard horizontal boundary,
+compressed content just inside it; frames 5+ fully open; the tail shows the rect
+*shrinking* to a smaller centred window with strong blue/orange fringes on the
+left and right rims where the accretion disk crosses. Mean luminance jumps from
+~28 to ~61 the instant the glass appears, then settles — that is the milky lift,
+and it is `adaptiveBoost`, not an animation.
+
+## The blur pre-pass is not optional
+
+hyprglass **never samples the raw desktop.** Every read goes through
+`sampleBlurred()`, which reads an already-blurred texture produced by a separate
+two-pass Gaussian (the second shader in the .so). Refracting a sharp image just
+bends it — you get a warped mirror. Refracting a blurred one is what the eye
+reads as thickness and frost. Our port was missing this entirely.
+
+We blur the **whole backdrop once** (`GlassBackdrop.qml`) and let each element
+sample its own region, instead of hyprglass's per-window `uvPadding` trick.
+Cross-boundary colour bleed comes free and N glass elements cost one blur.
+
+## Refraction must be computed in PIXEL space
+
+hyprglass: `refractionPx = refractionStrength * 50.0`, then
+`baseOffset = inwardDir * refractionMag / fullSize`. Magnitude in pixels, *then*
+divided by size. This is why a 90px bubble and a 1300px page refract
+proportionally without any per-element tuning.
+
+Our first port used a raw scalar in aspect space, which massively
+over-refracts small elements — **this, not the icon size itself, is what killed
+the effect on the selector icons.** It was all rim and no body because every
+pixel was inside the bezel.
+
+## It needs something to refract
+
+Refraction of a uniform field is invisible: a smooth dark gradient, bent, is
+still a smooth dark gradient. Over a flat region of #0A0A0A the only layers that
+survive are the fresnel rim, the specular and the adaptive boost — all of which
+add their own light and do not depend on the backdrop.
+
+This is the same root cause as the terminals reading as "just semi-transparent"
+(below). It is not fixable by raising `refractionStrength`.
+
+**For the selector icon bubbles the answer is to refract the ICON**, not the
+backdrop behind the bar — composite the glyph into the texture the bubble
+samples, so the dome lens magnifies it and the rim wraps it. That is also what
+`DESIGN.md` has always asked for: *"an icon that appears to float inside a glass
+sphere, not a flat glyph."*
+
+## Verifying shader work on this box
+
+**`qml -platform offscreen` silently uses the software renderer and draws NO
+`ShaderEffect` at all** — controls and text render fine, so it looks like your
+shader is broken when nothing is wrong. All Qt logging is swallowed too, so
+there is no error to find. `QSG_RHI_BACKEND=vulkan` fails outright; `opengl`
+gives a context but grabs unreliably.
+
+Use a real GPU context: `QT_QPA_PLATFORM=wayland /usr/lib/qt6/bin/qml test.qml`
+with a `grabToImage` + `Qt.exit` timer. A plain QtQuick `Window` is **not**
+layer-shell, so it takes no keyboard grab and is safe to flash on screen for a
+second — unlike running Quickshell itself.
+
 ## The page transition
 
 **Status: reverted 2026-08-15.** Three commits of dissolve work were shelved to
