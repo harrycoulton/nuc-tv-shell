@@ -380,28 +380,86 @@ Scope {
                 : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
-        // ---- No wallpaper strip here any more (removed 2026-08-15) ----
+        // ---- No wallpaper is DRAWN here (removed 2026-08-15) ----
         //
-        // This surface used to draw its own Backdrop across the reserved zone
-        // on the terminal workspaces, because nothing rendered below the Top
-        // layer and the band above the panes was otherwise bare compositor
-        // background.
+        // This surface used to draw its own Backdrop across the reserved zone,
+        // and it was removed because two AnimatedBackground instances animated
+        // on separate uTime accumulators: the strip drifted out of phase with
+        // the main plate and the join read as a hard tear across the screen.
+        // wallpaperWindow (Background layer, full output, ExclusionMode.Ignore)
+        // covers that band properly now, so nothing needs to be painted here.
         //
-        // It is gone because wallpaperWindow (WlrLayer.Background, full
-        // output, ExclusionMode.Ignore) now covers that band properly. Keeping
-        // both was actively harmful: two independent AnimatedBackground
-        // instances animate on separate uTime accumulators, so the strip and
-        // the main plate drifted out of phase and the boundary between them
-        // read as a hard tear across the screen at exactly y=exclusiveZone.
+        // Do NOT draw a visible wallpaper on this surface again.
+
+        // ---- ...but there IS an invisible copy, purely to refract ----
         //
-        // Do NOT reintroduce a second Backdrop on this surface. If the band
-        // ever looks bare again the fix is on wallpaperWindow's coverage, not
-        // a second copy of the wallpaper.
+        // The selector bubbles are glass, and glass needs something behind it:
+        // refraction of a uniform field is invisible. This surface sits ABOVE
+        // the grid and the wallpaper, both of which are separate Wayland
+        // surfaces, and a Qt Quick texture cannot be shared across
+        // QQuickWindows — so the bubbles cannot sample what is actually behind
+        // them. Without this plate they render as dark opaque discs sitting on
+        // top of the background rather than lenses into it.
+        //
+        // The old drift argument does NOT apply any more: `nav.globalTime` is a
+        // master clock (added in 072672d) and AnimatedBackground reads it in
+        // preference to its own accumulator, so every instance is frame-locked
+        // by construction. Two copies can no longer disagree.
+        //
+        // It is composed for the WHOLE screen and then cropped to this
+        // surface's band, so the pixels line up exactly with the wallpaper
+        // behind. It is never drawn — GlassBackdrop.hideSource takes it out of
+        // the visible scene while still rendering it. `visible: false` would
+        // not do: QML propagates visibility to children and would stop the
+        // animation dead.
+        // ---- Rendered at QUARTER SCALE, on purpose ----
+        //
+        // This plate is only ever seen through a Gaussian blur, so every pixel
+        // above what the blur needs is wasted fill rate. That is not a
+        // theoretical saving: composing this at full 3840-wide resolution cost
+        // 9.5% of a core (21.8% -> 31.3%, measured), because AnimatedBackground
+        // is a genuinely expensive per-pixel shader and this is a second copy
+        // of it. The blur is the cheap part; the background is not.
+        //
+        // composeWidth/Height scale with it so the pattern is identical, just
+        // smaller. srcRect in the glass shader is normalised, so the sampling
+        // is resolution-independent and the bubbles cannot tell the difference.
+        readonly property real glassPlateScale: 0.25
+
+        Backdrop {
+            id: barGlassPlate
+            width: Math.max(1, Math.round(barWindow.width * barWindow.glassPlateScale))
+            height: Math.max(1, Math.round(barWindow.height * barWindow.glassPlateScale))
+            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            nav: nav
+            running: true
+            composeWidth: (barWindow.screen ? barWindow.screen.width : 3840)
+                          * barWindow.glassPlateScale
+            composeHeight: (barWindow.screen ? barWindow.screen.height : 2160)
+                           * barWindow.glassPlateScale
+            offsetX: 0
+            offsetY: 0
+        }
+
+        GlassBackdrop {
+            id: barGlass
+            width: barGlassPlate.width
+            height: barGlassPlate.height
+            sourceItem: barGlassPlate
+            hideSource: true
+            active: nav.state !== "app_running"
+            // Already quarter-scale, so no further downscale.
+            downscale: 1
+            blurRadius: 5
+            // ~15fps. Seen only through the blur, so indistinguishable.
+            refreshInterval: 66
+        }
 
         SelectorBar {
             anchors.fill: parent
             nav: nav
             visible: true
+            backdropSource: barGlass.output
         }
 
         Item {

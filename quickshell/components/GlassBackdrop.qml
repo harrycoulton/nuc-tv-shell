@@ -39,6 +39,44 @@ Item {
     // Master gate. Owners must drive this from real visibility.
     property bool active: false
 
+    // Take the source item OUT of the visible scene while still rendering it.
+    //
+    // For a plate that exists only to be refracted — the bar's copy of the
+    // wallpaper — this is the correct switch, and `visible: false` is NOT a
+    // substitute: QML propagates visibility to children, so hiding the plate
+    // also stops AnimatedBackground's `running` binding and the source freezes.
+    property bool hideSource: false
+
+    // ---- Refresh rate of the blurred texture ----
+    //
+    // 0 = rebuild every frame. Anything else is the ms between rebuilds.
+    //
+    // What comes out of here is a heavy Gaussian blur of a slowly-drifting
+    // background. It carries almost no high-frequency detail and nothing that
+    // changes fast, so rebuilding it 60 times a second buys nothing visible
+    // while costing a full-surface render target every frame. Refreshing it at
+    // ~15fps is indistinguishable through the blur and cuts the cost by 4x.
+    //
+    // The refracting ELEMENTS still animate at full frame rate — only the
+    // texture they sample is throttled.
+    property int refreshInterval: 0
+
+    readonly property bool _continuous: active && refreshInterval <= 0
+
+    Timer {
+        running: root.active && root.refreshInterval > 0
+        interval: root.refreshInterval
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            // In chain order. Each lags the one before by a refresh, which is
+            // invisible on content this soft.
+            captured.scheduleUpdate()
+            hSource.scheduleUpdate()
+            vSource.scheduleUpdate()
+        }
+    }
+
     // What glass elements sample. Bind LiquidGlass.source to this.
     readonly property alias output: vSource
 
@@ -54,8 +92,8 @@ Item {
         width: root.texW
         height: root.texH
         textureSize: Qt.size(root.texW, root.texH)
-        live: root.active
-        hideSource: false
+        live: root._continuous
+        hideSource: root.hideSource
         visible: false
         smooth: true
     }
@@ -81,7 +119,7 @@ Item {
         width: root.texW
         height: root.texH
         textureSize: Qt.size(root.texW, root.texH)
-        live: root.active
+        live: root._continuous
         hideSource: false
         visible: false
         smooth: true
@@ -108,7 +146,7 @@ Item {
         width: root.texW
         height: root.texH
         textureSize: Qt.size(root.texW, root.texH)
-        live: root.active
+        live: root._continuous
         hideSource: false
         visible: false
         smooth: true

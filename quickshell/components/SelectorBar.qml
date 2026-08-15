@@ -30,6 +30,11 @@ Item {
 
     required property var nav
 
+    // The blurred wallpaper plate this surface renders invisibly (see
+    // shell.qml). The selector bubbles refract it; without it they have nothing
+    // behind them and render as dark opaque discs.
+    property var backdropSource: null
+
     // Focused = the bar owns the selection. Dimmed = focus has moved on and the
     // bar has shrunk out of the way — into the grid, or down into a terminal
     // workspace's panes.
@@ -255,8 +260,17 @@ Item {
                     // so the shader's fullSize never changes and the bezel is
                     // never recomputed — the rim would zoom instead of sweeping.
                     // See docs/GLASS.md.
+                    //
+                    // ---- Deliberately SHALLOW ----
+                    // The bar is persistent chrome, and the mercury body sits
+                    // directly behind these bubbles. An earlier version took
+                    // the bubbles to zero on every page change, which uncovered
+                    // the mercury for the length of the transition: the bar
+                    // flashed bone-white mid-switch and then resolved back to
+                    // glass. The bubbles must never fully clear their own
+                    // mercury — hence 0.88 and 0.62 floors rather than 0.
                     readonly property real bubbleSize:
-                        Math.max(1, bubbleFull * (0.70 + 0.30 * reveal.progress))
+                        Math.max(1, bubbleFull * (0.88 + 0.12 * reveal.progress))
 
                     // The icon is a white-on-transparent alpha mask, never a
                     // coloured sprite — the handoff doc is explicit about that.
@@ -289,69 +303,43 @@ Item {
                         }
                     }
 
-                    // ---- What the bubble refracts ----
+                    // ---- The bubble ----
                     //
-                    // The ICON, not the wallpaper. That is forced, not a
-                    // preference: glass needs local contrast behind it or the
-                    // refraction is invisible (a flat field, bent, is still a
-                    // flat field), and this surface has nothing behind it to
-                    // sample. The wallpaper lives on a DIFFERENT Wayland
-                    // surface, and shell.qml is explicit that a second Backdrop
-                    // must never be added here — two AnimatedBackground
-                    // instances integrate separate uTime accumulators and the
-                    // join reads as a tear across the screen.
+                    // It refracts the WALLPAPER, sampled from the invisible
+                    // frame-locked plate shell.qml renders on this surface.
                     //
-                    // Refracting the glyph is also what DESIGN.md asked for all
-                    // along: "an icon that appears to float inside a glass
-                    // sphere, not a flat glyph".
-                    Item {
-                        id: iconPlate
-                        anchors.centerIn: parent
-                        width: cellItem.bubbleFull
-                        height: cellItem.bubbleFull
-                        visible: false
-
-                        MultiEffect {
-                            anchors.centerIn: parent
-                            width: iconMask.width
-                            height: iconMask.height
-                            source: iconMask
-                            colorization: 1.0
-                            colorizationColor: Qt.rgba(0.831, 0.773, 0.663, 1.0)
-                        }
-                    }
-
-                    GlassBackdrop {
-                        id: iconBlur
-                        anchors.centerIn: parent
-                        width: cellItem.bubbleFull
-                        height: cellItem.bubbleFull
-                        sourceItem: iconPlate
-                        active: cellItem.visible
-                        // Tiny surface, so full-res costs nothing and keeps the
-                        // glyph's edge readable through the glass.
-                        downscale: 1
-                        blurRadius: 6
-                    }
-
+                    // An earlier version gave every cell its own blur chain
+                    // over its own icon, because the wallpaper was believed to
+                    // be unreachable from here. That was wrong on both counts:
+                    // the plate works (nav.globalTime frame-locks it), and the
+                    // per-cell chains were 7 captures plus 14 shader passes
+                    // plus 14 render targets, all live every frame, on a
+                    // 2-core box. That was the icon stutter.
+                    //
+                    // Position is computed analytically from the pill and row
+                    // offsets rather than mapToItem(), so it stays correct
+                    // while the pill animates.
                     LiquidGlass {
                         anchors.centerIn: parent
                         width: cellItem.bubbleSize
                         height: cellItem.bubbleSize
-                        source: iconBlur.output
 
-                        // srcRect is the whole icon texture: the sphere holds
-                        // the glyph, so it samples all of it rather than a
-                        // window onto a bigger scene.
-                        globalX: 0
-                        globalY: 0
-                        rootWidth: cellItem.bubbleFull
-                        rootHeight: cellItem.bubbleFull
+                        source: bar.backdropSource
+                        globalX: pill.x + iconRow.x + cellItem.x
+                                 + (cellItem.width - width) / 2
+                        globalY: pill.y + iconRow.y + cellItem.y
+                                 + (cellItem.height - height) / 2
+                        rootWidth: bar.width
+                        rootHeight: bar.height
 
                         glassPreset: "bubble"
                         cornerRadius: width / 2
                         roundingPower: 2.0
-                        glassOpacity: reveal.progress * (cellItem.selected ? 1.0 : 0.78)
+
+                        // Floors at 0.62 for the same reason the size does —
+                        // going to zero exposes the mercury underneath.
+                        glassOpacity: (0.62 + 0.38 * reveal.progress)
+                                      * (cellItem.selected ? 1.0 : 0.82)
                     }
 
                     // The crisp glyph on top of its own sphere. hyprglass does
@@ -367,7 +355,12 @@ Item {
                         height: iconMask.height
                         source: iconMask
                         colorization: 1.0
-                        opacity: reveal.lateProgress
+
+                        // Floored, not faded to nothing. These are the only
+                        // labels the bar has; blanking every icon on every
+                        // workspace change leaves the user with an empty pill
+                        // and no idea what they are scrolling through.
+                        opacity: 0.55 + 0.45 * reveal.lateProgress
 
                         // Selected inverts to near-black so it punches through
                         // the mercury body underneath it.

@@ -218,10 +218,18 @@ Singleton {
     //
     // Arriving is slower than leaving on purpose: leaving should feel decisive,
     // arriving should feel like it settles.
-    readonly property int  revealStagger:    42
-    readonly property int  revealIn:        360
-    readonly property int  revealOutStagger: 22
-    readonly property int  revealOut:       170
+    //
+    // ---- Keep the WHOLE cycle short ----
+    // The first version ran 42ms stagger x 7 slots + 360ms in, which with the
+    // out phase came to ~1.2s end to end. Holding Right on the remote fires a
+    // workspace change every ~150ms, so the transition restarted continuously
+    // and nothing ever finished materialising — which reads as a stutter, not
+    // as an animation. Budget the whole cycle under ~650ms so a fast scroll
+    // still completes between presses.
+    readonly property int  revealStagger:    26
+    readonly property int  revealIn:        280
+    readonly property int  revealOutStagger: 16
+    readonly property int  revealOut:       130
     readonly property int  durDissolve:   340
 
     // ---- Icon mapping ----

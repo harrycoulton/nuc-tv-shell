@@ -6,6 +6,7 @@
 import QtQuick
 import Quickshell.Io
 import Quickshell.Hyprland
+import "root:/"
 
 Item {
     id: nav
@@ -40,17 +41,19 @@ Item {
     property real dissolveDirection: 1.0
     signal pageSwapPoint()
 
-    // Shared reveal timing. Elements read these so the bar and the page cannot
-    // disagree about how long anything takes.
-    readonly property int revealStagger: 42
-    readonly property int revealIn: 360
-    readonly property int revealOutStagger: 22
-    readonly property int revealOut: 170
+    // Shared reveal timing. These MUST match Theme.reveal* — the elements read
+    // Theme, this sizes the pause between the out phase and the model swap, and
+    // if they drift the page swaps while things are still on screen.
+    readonly property int revealStagger: Theme.revealStagger
+    readonly property int revealIn: Theme.revealIn
+    readonly property int revealOutStagger: Theme.revealOutStagger
+    readonly property int revealOut: Theme.revealOut
 
-    // Budget for the longest stagger queue on screen (a 6-tile grid, or the
-    // 7-icon selector row). Overshooting this just adds dead time; undershooting
-    // swaps the page while the last element is still leaving.
-    readonly property int revealSlots: 7
+    // Budget for the longest stagger queue on screen. The 7-icon selector row
+    // is the longest, but waiting for all 7 before swapping the page makes the
+    // whole cycle too slow to survive a held arrow key — the tail of the row is
+    // barely moving by then anyway, so 4 is the honest tradeoff.
+    readonly property int revealSlots: 4
 
     SequentialAnimation {
         id: pageTransition

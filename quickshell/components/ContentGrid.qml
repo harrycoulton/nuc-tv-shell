@@ -134,6 +134,8 @@ Item {
         // free and there is no reason to run this coarse.
         downscale: 2
         blurRadius: 11
+        // ~15fps. The tiles refracting it still animate at full rate.
+        refreshInterval: 66
     }
 
     readonly property alias backdropSource: glassBackdrop.output
