@@ -159,15 +159,36 @@ Item {
     }
 
     // ---- Workspace Content Container ----
+    readonly property bool isUtilDisplayed: {
+        if (!nav || !nav.config || !nav.config.workspaces) return false
+        const ws = nav.config.workspaces.find(w => w.id === displayedWorkspace)
+        return (ws && (ws.key === "util" || ws.type === "util" || ws.id === 5))
+    }
+    readonly property bool isPCDisplayed: {
+        if (!nav || !nav.config || !nav.config.workspaces) return false
+        const ws = nav.config.workspaces.find(w => w.id === displayedWorkspace)
+        return (ws && (ws.key === "pc" || ws.type === "pc" || ws.id === 6))
+    }
+
     Item {
         id: contentContainer
         anchors.fill: parent
+
+        // Hardware-accelerated Qt Quick layer shader pass during transitions
+        layer.enabled: contentGrid.transitioning
+        layer.smooth: true
+        layer.effect: ShaderEffect {
+            property real phase: contentGrid.dissolvePhase
+            property real direction: contentGrid.dissolveDirection
+            property real aspect: contentContainer.height > 0 ? contentContainer.width / contentContainer.height : 1.0
+            fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
+        }
 
         // ---- Tiles ----
         Item {
             id: tileLayer
             anchors.fill: parent
-            visible: !nav.isPCWorkspace && !nav.isUtilWorkspace && contentGrid.tileCount > 0
+            visible: !contentGrid.isPCDisplayed && !contentGrid.isUtilDisplayed && contentGrid.tileCount > 0
 
             // Mercury travels between tile centres in 2D, including diagonal jumps.
             // Behind the tiles, so a focused tile's transparent glass lets it read
@@ -207,7 +228,7 @@ Item {
                     label: modelData.label
                     icon: modelData.icon || modelData.id
                     // Offset so adjacent tiles never wear the same blob.
-                    shapeIndex: index * 5 + nav.activeWorkspace * 2
+                    shapeIndex: index * 5 + contentGrid.displayedWorkspace * 2
                     focused: nav.state === "grid" && index === nav.focusedTile
 
                     backdropSource: backdropSource
@@ -231,43 +252,8 @@ Item {
             anchors.fill: parent
             nav: contentGrid.navRef
             backdropSource: backdropSource
-            visible: nav.isUtilWorkspace
+            visible: contentGrid.isUtilDisplayed
         }
-    }
-
-    // ---- The dissolve pass ----
-    //
-    // Only alive during a transition, and that gating is not a micro-optimisation
-    // — a live ShaderEffectSource means an extra full-screen render target
-    // rebuilt EVERY FRAME, forever, on an Iris Plus 640. The ambient background
-    // animations already cost this shell ~30% of a core once for exactly that
-    // kind of always-on full-surface work (checkpoint 19). `live` follows
-    // `transitioning`, so the cost exists for ~520ms per workspace change and is
-    // zero the rest of the time.
-    //
-    // hideSource swaps the real tile layer out for the shaded copy for the
-    // duration, so the two are never on screen together.
-    ShaderEffectSource {
-        id: tileSource
-        anchors.fill: parent
-        sourceItem: contentContainer
-        live: contentGrid.transitioning
-        hideSource: contentGrid.transitioning
-        visible: false
-        recursive: false
-    }
-
-    ShaderEffect {
-        anchors.fill: parent
-        visible: contentGrid.transitioning
-        blending: true
-
-        property variant source: tileSource
-        property real phase: contentGrid.dissolvePhase
-        property real direction: contentGrid.dissolveDirection
-        property real aspect: height > 0 ? width / height : 1.0
-
-        fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
     }
 
     // ---- Bottom-right status block ----
