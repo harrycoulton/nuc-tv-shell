@@ -36,6 +36,13 @@ Item {
     // standard grids.
     property real blobFraction: Theme.gridBlobFraction
 
+    // Live backdrop texture source & screen geometry for glass refraction
+    property var backdropSource: null
+    property real globalX: 0
+    property real globalY: 0
+    property real rootWidth: 1920
+    property real rootHeight: 1080
+
     signal clicked()
 
     readonly property real blobSize: Math.round(height * blobFraction)
@@ -75,7 +82,7 @@ Item {
 
         // ---- Glass body, clipped to the blob ----
         //
-        // The gradient and the halftone are drawn into a rectangle and then
+        // The glass shader and the halftone are drawn into a rectangle and then
         // masked by the blob shape, rather than trying to texture the Shape
         // itself — QML's Shape can fill with a colour or a gradient but not
         // with a tiled image, and the halftone has to be inside the blob edge
@@ -90,17 +97,26 @@ Item {
                 maskSource: blobMask
             }
 
-            // The mockup's fill is rgba(bone,.13) -> rgba(near-black,.40), but
-            // it sits under `backdrop-filter: blur(26px)`, which lifts the
-            // whole blob by sampling and smearing the lit backdrop behind it.
-            // With no backdrop blur available (that is hyprglass' job, see
-            // SelectorBar.qml) those literal values render as an almost
-            // invisible tile against the near-black — which is how this first
-            // came out on the TV. The fill is raised to compensate, so the blob
-            // has the same PRESENCE as the mockup rather than the same numbers.
-            // Revisit if hyprglass ever lands.
+            // Real Liquid Glass surface sampling the live backdrop
+            GlassSurface {
+                anchors.fill: parent
+                visible: tile.backdropSource !== null
+                source: tile.backdropSource
+                globalX: tile.globalX
+                globalY: tile.globalY
+                rootWidth: tile.rootWidth
+                rootHeight: tile.rootHeight
+                refraction: 0.15
+                chroma: 0.24
+                fresnel: 0.60
+                specular: 0.40
+                dim: 0.18
+            }
+
+            // Fallback gradient if no backdrop source is bound
             Rectangle {
                 anchors.fill: parent
+                visible: tile.backdropSource === null
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.22) }
                     GradientStop { position: 0.55; color: Qt.rgba(0.831, 0.773, 0.663, 0.10) }

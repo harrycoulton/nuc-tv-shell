@@ -100,9 +100,21 @@ Item {
     // Shared with the bar's strip on the terminal workspaces — see Backdrop.qml
     // for what it draws and why it is as plain as it is.
     Backdrop {
+        id: bgBackdrop
         anchors.fill: parent
         source: contentGrid.wallpaperSource
         nav: contentGrid.navRef
+    }
+
+    // Backdrop texture source for in-surface glass refraction (LiquidGlass/GlassSurface).
+    // Gated on visibility so the render target only updates when this grid is on screen.
+    ShaderEffectSource {
+        id: backdropSource
+        sourceItem: bgBackdrop
+        live: contentGrid.visible && (contentGrid.nav ? contentGrid.nav.state !== "app_running" : true)
+        hideSource: false
+        visible: false
+        recursive: false
     }
 
     // Halftone over the whole frame.
@@ -146,58 +158,80 @@ Item {
         }
     }
 
-    // ---- Tiles ----
+    // ---- Workspace Content Container ----
     Item {
-        id: tileLayer
+        id: contentContainer
         anchors.fill: parent
-        visible: !nav.isPCWorkspace && contentGrid.tileCount > 0
 
-        // Mercury travels between tile centres in 2D, including diagonal jumps.
-        // Behind the tiles, so a focused tile's transparent glass lets it read
-        // as the tile's own fill.
-        Mercury {
-            id: gridMercury
+        // ---- Tiles ----
+        Item {
+            id: tileLayer
             anchors.fill: parent
+            visible: !nav.isPCWorkspace && !nav.isUtilWorkspace && contentGrid.tileCount > 0
 
-            // No point integrating springs for a body nobody can see.
-            running: tileLayer.visible
+            // Mercury travels between tile centres in 2D, including diagonal jumps.
+            // Behind the tiles, so a focused tile's transparent glass lets it read
+            // as the tile's own fill.
+            Mercury {
+                id: gridMercury
+                anchors.fill: parent
 
-            readonly property int i: Math.min(Math.max(nav.focusedTile, 0),
-                                              Math.max(0, contentGrid.tileCount - 1))
+                // No point integrating springs for a body nobody can see.
+                running: tileLayer.visible
 
-            targetX: contentGrid.tileX(i) + contentGrid.tileW / 2
-            targetY: contentGrid.tileY(i) + contentGrid.tileH / 2
-                     + (nav.state === "grid" ? Theme.sf(Theme.gridSelectedLift) : 0)
-            targetW: contentGrid.tileH * Theme.gridBlobFraction * 1.02
-            targetH: contentGrid.tileH * Theme.gridBlobFraction * 1.02
+                readonly property int i: Math.min(Math.max(nav.focusedTile, 0),
+                                                  Math.max(0, contentGrid.tileCount - 1))
 
-            // Only present while focus is actually in the grid. It fades rather
-            // than teleporting, so returning to the grid resumes from where the
-            // body was left.
-            targetAlpha: nav.state === "grid" ? 1.0 : 0.0
-        }
+                targetX: contentGrid.tileX(i) + contentGrid.tileW / 2
+                targetY: contentGrid.tileY(i) + contentGrid.tileH / 2
+                         + (nav.state === "grid" ? Theme.sf(Theme.gridSelectedLift) : 0)
+                targetW: contentGrid.tileH * Theme.gridBlobFraction * 1.02
+                targetH: contentGrid.tileH * Theme.gridBlobFraction * 1.02
 
-        Repeater {
-            model: contentGrid.tiles
+                // Only present while focus is actually in the grid. It fades rather
+                // than teleporting, so returning to the grid resumes from where the
+                // body was left.
+                targetAlpha: nav.state === "grid" ? 1.0 : 0.0
+            }
 
-            delegate: Tile {
-                x: contentGrid.tileX(index)
-                y: contentGrid.tileY(index)
-                width: contentGrid.tileW
-                height: contentGrid.tileH
+            Repeater {
+                model: contentGrid.tiles
 
-                label: modelData.label
-                icon: modelData.icon || modelData.id
-                // Offset so adjacent tiles never wear the same blob.
-                shapeIndex: index * 5 + nav.activeWorkspace * 2
-                focused: nav.state === "grid" && index === nav.focusedTile
+                delegate: Tile {
+                    id: tileDelegate
+                    x: contentGrid.tileX(index)
+                    y: contentGrid.tileY(index)
+                    width: contentGrid.tileW
+                    height: contentGrid.tileH
 
-                onClicked: {
-                    nav.state = "grid"
-                    nav.focusedTile = index
-                    nav.launchFocusedTile()
+                    label: modelData.label
+                    icon: modelData.icon || modelData.id
+                    // Offset so adjacent tiles never wear the same blob.
+                    shapeIndex: index * 5 + nav.activeWorkspace * 2
+                    focused: nav.state === "grid" && index === nav.focusedTile
+
+                    backdropSource: backdropSource
+                    globalX: x + (width - blobSize) / 2
+                    globalY: y + (height - blobSize) / 2 + lift
+                    rootWidth: contentGrid.width
+                    rootHeight: contentGrid.height
+
+                    onClicked: {
+                        nav.state = "grid"
+                        nav.focusedTile = index
+                        nav.launchFocusedTile()
+                    }
                 }
             }
+        }
+
+        // Util Workspace — the settings menu (rewritten 2026-08-15).
+        UtilWorkspace {
+            id: utilWorkspace
+            anchors.fill: parent
+            nav: contentGrid.navRef
+            backdropSource: backdropSource
+            visible: nav.isUtilWorkspace
         }
     }
 
@@ -216,7 +250,7 @@ Item {
     ShaderEffectSource {
         id: tileSource
         anchors.fill: parent
-        sourceItem: tileLayer
+        sourceItem: contentContainer
         live: contentGrid.transitioning
         hideSource: contentGrid.transitioning
         visible: false
@@ -259,8 +293,6 @@ Item {
                 const now = new Date()
                 statusBlock.currentTime = Qt.formatTime(now, "hh:mm")
                 statusBlock.currentDate = Qt.formatDate(now, "ddd d MMM").toUpperCase()
-                // Refreshed with the clock rather than evaluated once, so a
-                // DST change or a timezone edit doesn't leave a stale label.
                 statusBlock.currentZone = Qt.formatDateTime(now, "t")
             }
         }
@@ -301,17 +333,6 @@ Item {
             anchors.right: parent.right
             nav: contentGrid.navRef
         }
-    }
-
-    // Util Workspace — the settings menu (rewritten 2026-08-15).
-    //
-    // Owns its own arrow-key handling via nav's `utilKey` signal, because it is
-    // a two-column menu rather than a tile grid.
-    UtilWorkspace {
-        id: utilWorkspace
-        anchors.fill: parent
-        nav: contentGrid.navRef
-        visible: nav.isUtilWorkspace
     }
 
     // PC Workspace: replaced with Rofi launcher

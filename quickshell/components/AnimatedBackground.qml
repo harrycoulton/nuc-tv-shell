@@ -54,13 +54,16 @@ Item {
         return 1
     }
 
-    property real uTime: 0.0
+    property var nav: null
+
+    property real localTime: 0.0
+    property real uTime: (nav && nav.globalTime !== undefined) ? (nav.globalTime * speed) : localTime
 
     FrameAnimation {
-        running: animBg.running && animBg.visible
+        running: (!nav || nav.globalTime === undefined) && animBg.running && animBg.visible
         onTriggered: {
             const dt = Math.min(frameTime, 1.0 / 30.0)
-            animBg.uTime += dt * animBg.speed
+            animBg.localTime += dt * animBg.speed
         }
     }
 

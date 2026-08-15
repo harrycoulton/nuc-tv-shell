@@ -58,11 +58,12 @@ hl.workspace_rule({
 -- Verified live via `hyprctl workspacerules`.
 --
 -- gaps_in is halved by Hyprland (it is the gap per-edge between neighbours, so
--- two adjacent panes give 2x this), hence 5 -> a 10px channel between panes.
+-- two adjacent panes give 2x this), hence 12 -> a 24px channel between panes.
+-- 20px gaps_out leaves breathing room for the hyprglass rim / bevel to catch the background.
 for _, ws in ipairs({ "5", "7" }) do
     hl.workspace_rule({
         workspace = ws,
-        gaps_in   = 5,
-        gaps_out  = 10,
+        gaps_in   = 12,
+        gaps_out  = 20,
     })
 end

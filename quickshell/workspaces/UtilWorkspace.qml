@@ -23,6 +23,7 @@ Item {
     id: root
 
     property var nav
+    property var backdropSource: null
 
     readonly property string backend: "/home/camelandpigeon/nuc-tv-shell/system/settings.sh"
 
@@ -361,11 +362,6 @@ Item {
                     height: root.rowH
                     radius: height / 2
 
-                    // Dark, near-opaque backing rather than a pure khaki wash —
-                    // a low-alpha tint reads fine against a calm still, but
-                    // dissolves into noise against the busier animated Y2K
-                    // plates (Drape/Warp/Vortex etc.), which is exactly what
-                    // "the util menu isn't visible enough" was pointing at.
                     color: focused ? Theme.bone
                          : current ? Qt.rgba(0.055, 0.062, 0.050, 0.78)
                                    : Qt.rgba(0.035, 0.040, 0.035, 0.60)
@@ -376,6 +372,22 @@ Item {
 
                     Behavior on color { ColorAnimation { duration: 140 } }
                     Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                    GlassSurface {
+                        anchors.fill: parent
+                        visible: !catCard.focused && root.backdropSource !== null
+                        source: root.backdropSource
+                        cornerRadius: 0.5
+                        refraction: 0.10
+                        chroma: 0.18
+                        fresnel: 0.45
+                        specular: 0.30
+                        dim: 0.22
+                        globalX: root.padX
+                        globalY: Theme.sf(Theme.barSurfaceHeight) + index * (root.rowH + root.cardGap)
+                        rootWidth: root.width
+                        rootHeight: root.height
+                    }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -393,6 +405,7 @@ Item {
 
         // ---- Controls panel ----
         Rectangle {
+            id: ctrlPanel
             anchors.top: parent.top
             anchors.left: catColumn.right
             anchors.leftMargin: Theme.sf(56)
@@ -404,6 +417,22 @@ Item {
             border.color: Qt.rgba(0.831, 0.773, 0.663, root.isNavActive && root.column === 1 ? 0.55 : 0.30)
 
             Behavior on border.color { ColorAnimation { duration: 140 } }
+
+            GlassSurface {
+                anchors.fill: parent
+                visible: root.backdropSource !== null
+                source: root.backdropSource
+                cornerRadius: 0.08
+                refraction: 0.08
+                chroma: 0.15
+                fresnel: 0.35
+                specular: 0.25
+                dim: 0.25
+                globalX: root.padX + root.colW + Theme.sf(56)
+                globalY: Theme.sf(Theme.barSurfaceHeight)
+                rootWidth: root.width
+                rootHeight: root.height
+            }
 
             Column {
                 id: rowColumn

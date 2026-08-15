@@ -223,7 +223,7 @@ Scope {
             anchors.fill: parent
             source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
             nav: nav
-            running: nav.isTerminalWorkspace
+            running: true
         }
     }
 

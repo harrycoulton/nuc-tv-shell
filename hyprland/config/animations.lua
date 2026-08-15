@@ -71,12 +71,11 @@ hl.animation({ leaf = "fadeOut",    enabled = true, speed = 7,   bezier = "nucLi
 -- the tile grid are layer surfaces, which belong to the monitor rather than to
 -- a workspace and so are untouched by this. Switching between the tile
 -- workspaces (Media/Audio/Gaming) animates nothing here; that transition is
--- Quickshell's job and lives in ContentGrid.qml's enterPhase. What this DOES
+-- Quickshell's job and lives in ContentGrid.qml's dissolve pass. What this DOES
 -- cover is moving on and off the terminal workspaces, where real windows exist.
 --
--- slidefade rather than plain slide: a full-width slide of a 2560px terminal
--- across an iGPU reads as a lurch, the fade takes the weight out of it.
-hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "nucOutQuint", style = "slidefade 12%" })
+-- Pure fade removes the heavy slide lurch across the iGPU, eliminating stutter.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "nucOutQuint", style = "fade" })
 
 hl.animation({ leaf = "border",     enabled = false })
 

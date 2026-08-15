@@ -98,6 +98,18 @@ Item {
         onFileChanged: reloadConfigTimer.restart()
     }
 
+    // Master continuous GPU shader clock — ensures all background and glass shaders
+    // stay in 100% lockstep across all surfaces and workspaces with zero jump.
+    property real globalTime: 0.0
+
+    FrameAnimation {
+        running: true
+        onTriggered: {
+            const dt = Math.min(frameTime, 1.0 / 30.0)
+            nav.globalTime += dt
+        }
+    }
+
     // Discrete reactive wallpaper background properties for instant GPU shader updates
     property string bgType: (config && config.background && config.background.type) ? config.background.type : "animated"
     property string bgVariant: (config && config.background && config.background.variant) ? config.background.variant : "Moiré"

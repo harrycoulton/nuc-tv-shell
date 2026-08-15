@@ -52,6 +52,7 @@ Item {
         anchors.fill: parent
         visible: backdrop.bgType === "animated"
         running: backdrop.running && visible
+        nav: backdrop.nav
         variant: backdrop.variant
         ink: backdrop.ink
         pitch: backdrop.pitch
