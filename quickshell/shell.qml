@@ -123,6 +123,66 @@ Scope {
         }
     }
 
+    // ---- Wallpaper: true background layer, behind every normal window ----
+    //
+    // Until now nothing rendered below WlrLayer.Top, so a translucent kitty
+    // pane on the terminal workspaces had nothing behind it but the
+    // compositor's clear colour — background_opacity just tinted the pane
+    // darker, it never revealed the animated background through it. This
+    // sits on WlrLayer.Background instead (the same layer hyprpaper uses),
+    // so it renders underneath every normal window and Hyprland's per-window
+    // blur can sample it, same as any rice that pairs a background-layer
+    // wallpaper with a transparent+blurred terminal.
+    //
+    // Always mapped, all workspaces — cheap when it isn't the visible thing:
+    // on the grid workspaces (Media/DJ/Gaming/PC) it sits behind that
+    // workspace's own ContentGrid backdrop (Top layer) or a fullscreen app,
+    // so it is never actually seen there. `running` is pinned to terminal
+    // workspaces only for exactly that reason — animating it everywhere
+    // would double the ambient-shader GPU cost checkpoint 19 spent a session
+    // getting down to ~0.2-30%, for a layer nobody can see the rest of the
+    // time.
+    PanelWindow {
+        id: wallpaperWindow
+
+        anchors { top: true; left: true; right: true; bottom: true }
+        implicitWidth: screen ? screen.width : 3840
+        implicitHeight: screen ? screen.height : 2160
+
+        color: "transparent"
+
+        // Pure decoration — never swallows a click or a key.
+        Region { id: wallpaperClickThrough }
+        mask: wallpaperClickThrough
+
+        WlrLayershell.layer: WlrLayer.Background
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-wallpaper"
+
+        // MUST ignore other surfaces' exclusive zones, not merely decline to
+        // reserve one of its own. With a plain `exclusiveZone: 0` the
+        // compositor still PUSHED this surface down by the bar's zone —
+        // `hyprctl layers` showed it at `0 179 2560 1261` instead of
+        // `0 0 2560 1440`, so the top 179px of the screen had no wallpaper
+        // behind it on the terminal workspaces.
+        //
+        // That gap is what the bar's own Backdrop strip used to paper over,
+        // and that strip is exactly where the visible seam came from: two
+        // INDEPENDENT AnimatedBackground instances, each integrating its own
+        // uTime, so the animated plate above the line was permanently out of
+        // phase with the one below it. The join read as a tear across the
+        // screen. One surface spanning the whole output cannot disagree with
+        // itself, so the strip is gone and this is the only wallpaper now.
+        exclusionMode: ExclusionMode.Ignore
+
+        Backdrop {
+            anchors.fill: parent
+            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            nav: nav
+            running: nav.isTerminalWorkspace
+        }
+    }
+
     // ---- Bar: always mapped, all workspaces ----
     PanelWindow {
         id: barWindow
@@ -276,35 +336,23 @@ Scope {
                 : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
-        // ---- Wallpaper strip, terminal workspaces only ----
+        // ---- No wallpaper strip here any more (removed 2026-08-15) ----
         //
-        // On ws5/ws7 the panes fill everything below the reserved zone, so the
-        // grid surface draws nothing (it would cover them) and the band above
-        // them was left showing bare compositor background — a flat near-black
-        // rectangle where every other page has the dune photo. This fills it.
+        // This surface used to draw its own Backdrop across the reserved zone
+        // on the terminal workspaces, because nothing rendered below the Top
+        // layer and the band above the panes was otherwise bare compositor
+        // background.
         //
-        // It is exactly as tall as the reserved zone, never taller: the rest of
-        // this surface hangs over the terminals, and painting there would cover
-        // the very panes the backdrop was just taught to leave alone.
+        // It is gone because wallpaperWindow (WlrLayer.Background, full
+        // output, ExclusionMode.Ignore) now covers that band properly. Keeping
+        // both was actively harmful: two independent AnimatedBackground
+        // instances animate on separate uTime accumulators, so the strip and
+        // the main plate drifted out of phase and the boundary between them
+        // read as a hard tear across the screen at exactly y=exclusiveZone.
         //
-        // `composeHeight` is the SCREEN height, not the strip's. The strip has
-        // to be the top slice of the same composition the grid workspaces draw —
-        // the sky — rather than the whole photo squashed into 179px.
-        //
-        // This does not contradict "the bar surface is NEVER opaque". What that
-        // rule was about is a flat near-black band drawn the full width while a
-        // different backdrop showed below it, so the join read as a hard seam.
-        // Here there is nothing below it but windows, and the strip's job is to
-        // remove a seam rather than create one.
-        Backdrop {
-            width: parent.width
-            height: barWindow.WlrLayershell.exclusiveZone
-            composeWidth: barWindow.screen ? barWindow.screen.width : 3840
-            composeHeight: barWindow.screen ? barWindow.screen.height : 2160
-            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
-            nav: nav
-            visible: nav.isTerminalWorkspace && !barWindow.steppedAside
-        }
+        // Do NOT reintroduce a second Backdrop on this surface. If the band
+        // ever looks bare again the fix is on wallpaperWindow's coverage, not
+        // a second copy of the wallpaper.
 
         SelectorBar {
             anchors.fill: parent

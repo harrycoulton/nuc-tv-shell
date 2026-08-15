@@ -329,9 +329,9 @@ Item {
     // ---------------------------------------------------------------- UI ----
 
     readonly property real padX: Theme.sf(160)
-    readonly property real colW: Theme.sf(620)
-    readonly property real rowH: Theme.sf(112)
-    readonly property real cardGap: Theme.sf(24)
+    readonly property real colW: Theme.sf(660)
+    readonly property real rowH: Theme.sf(128)
+    readonly property real cardGap: Theme.sf(28)
 
     Item {
         anchors.fill: parent
@@ -361,13 +361,18 @@ Item {
                     height: root.rowH
                     radius: height / 2
 
+                    // Dark, near-opaque backing rather than a pure khaki wash —
+                    // a low-alpha tint reads fine against a calm still, but
+                    // dissolves into noise against the busier animated Y2K
+                    // plates (Drape/Warp/Vortex etc.), which is exactly what
+                    // "the util menu isn't visible enough" was pointing at.
                     color: focused ? Theme.bone
-                         : current ? Qt.rgba(0.831, 0.773, 0.663, 0.18)
-                                   : Qt.rgba(0.831, 0.773, 0.663, 0.08)
+                         : current ? Qt.rgba(0.055, 0.062, 0.050, 0.78)
+                                   : Qt.rgba(0.035, 0.040, 0.035, 0.60)
                     border.width: 1.5
                     border.color: focused ? Theme.khakiLight
-                                : current ? Qt.rgba(0.831, 0.773, 0.663, 0.40)
-                                          : Qt.rgba(0.831, 0.773, 0.663, 0.16)
+                                : current ? Qt.rgba(0.831, 0.773, 0.663, 0.55)
+                                          : Qt.rgba(0.831, 0.773, 0.663, 0.22)
 
                     Behavior on color { ColorAnimation { duration: 140 } }
                     Behavior on border.color { ColorAnimation { duration: 140 } }
@@ -379,7 +384,7 @@ Item {
                         text: root.categories[catCard.index].label
                         color: catCard.focused ? Theme.ink : Theme.bone
                         font.family: Theme.fontPrimary
-                        font.pixelSize: Theme.sf(40)
+                        font.pixelSize: Theme.sf(50)
                         font.weight: catCard.current ? Font.Bold : Font.Medium
                     }
                 }
@@ -394,9 +399,9 @@ Item {
             anchors.right: parent.right
             height: Math.min(parent.height, rowColumn.implicitHeight + Theme.sf(80))
             radius: Theme.sf(40)
-            color: Qt.rgba(0.043, 0.051, 0.043, 0.65)
+            color: Qt.rgba(0.028, 0.033, 0.028, 0.88)
             border.width: 1.5
-            border.color: Qt.rgba(0.831, 0.773, 0.663, root.isNavActive && root.column === 1 ? 0.40 : 0.20)
+            border.color: Qt.rgba(0.831, 0.773, 0.663, root.isNavActive && root.column === 1 ? 0.55 : 0.30)
 
             Behavior on border.color { ColorAnimation { duration: 140 } }
 
@@ -443,7 +448,7 @@ Item {
                                  : rowCard.inert  ? Theme.boneDim
                                                   : Theme.bone
                             font.family: Theme.fontPrimary
-                            font.pixelSize: Theme.sf(36)
+                            font.pixelSize: Theme.sf(44)
                             font.weight: rowCard.focused ? Font.Bold : Font.Normal
                         }
 
@@ -458,7 +463,7 @@ Item {
                                      ? Theme.green
                                      : Theme.khaki
                             font.family: Theme.fontMono
-                            font.pixelSize: Theme.sf(32)
+                            font.pixelSize: Theme.sf(38)
                         }
 
                         // Volume bar
@@ -493,7 +498,7 @@ Item {
                                 text: root.muted ? "muted" : root.volumePct + "%"
                                 color: rowCard.focused ? Theme.ink : Theme.khaki
                                 font.family: Theme.fontMono
-                                font.pixelSize: Theme.sf(32)
+                                font.pixelSize: Theme.sf(38)
                             }
                         }
                     }

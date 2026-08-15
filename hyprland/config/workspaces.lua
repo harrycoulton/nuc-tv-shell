@@ -37,3 +37,32 @@ hl.workspace_rule({
     default    = true,
     persistent = true,
 })
+
+-- ---- Padding on the terminal workspaces only (2026-08-15) ----
+-- The user asked for the terminal panes to be softened and separated: a few px
+-- of padding around each so they read as distinct glass panels floating on the
+-- animated background, rather than one edge-to-edge wall of text. Rounding is
+-- global (see decorations.lua); the gaps are scoped HERE, deliberately.
+--
+-- Why scoped rather than global: gaps_out would letterbox the tiled Chromium
+-- kiosk windows on the media workspaces. Those are `--kiosk` and do NOT
+-- fullscreen on this build (confirmed on-hardware — kiosk came up tiled at
+-- 3838x1858), so a global gap would put a visible border around YouTube/Ch4/
+-- Mubi and shrink the picture. Kodi and Steam Big Picture are genuinely
+-- fullscreen and would be unaffected either way, but the kiosks are the
+-- reason this is not a global setting.
+--
+-- `gaps_in` and `gaps_out` ARE valid hl.workspace_rule fields on this build —
+-- they are enumerated in /usr/share/hypr/stubs/hl.meta.lua's
+-- HL.WorkspaceRuleSpec, unlike the window-rule properties that silently drop.
+-- Verified live via `hyprctl workspacerules`.
+--
+-- gaps_in is halved by Hyprland (it is the gap per-edge between neighbours, so
+-- two adjacent panes give 2x this), hence 5 -> a 10px channel between panes.
+for _, ws in ipairs({ "5", "7" }) do
+    hl.workspace_rule({
+        workspace = ws,
+        gaps_in   = 5,
+        gaps_out  = 10,
+    })
+end

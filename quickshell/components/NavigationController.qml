@@ -202,6 +202,21 @@ Item {
             if (nav.state === "grid" || nav.state === "app_running") {
                 nav.state = "selector"
             }
+            // ⚠ Do NOT build the ws5 terminal layout from here. Tried on
+            // 2026-08-15 and reverted the same day: terminal-layout.sh ends by
+            // dispatching focus to the AI pane, which is correct on the Down
+            // path (that transitions to app_running, where the terminal SHOULD
+            // own the keyboard) but is a focus theft on mere arrival, while the
+            // shell is still in "selector" and holding an exclusive grab.
+            //
+            // The symptom was subtle and worth recognising: the state machine
+            // kept working perfectly over IPC while the physical remote did
+            // nothing, because real keys were going to a terminal on a
+            // DIFFERENT workspace. `hyprctl activewindow` returning a window
+            // instead of null is the tell that the grab has been lost.
+            //
+            // "Already open without pressing Down" is now handled at boot
+            // instead — see hyprland/config/autostart.lua.
         }
     }
 
@@ -724,6 +739,10 @@ Item {
             if (activeWorkspace === 5) {
                 state = "app_running"
                 logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
+                // Still guarded rather than assumed: syncWorkspace() builds the
+                // panes on arrival now, but this also covers the case where the
+                // user closed one and is pressing Down to get back into them.
+                // Idempotent, so it costs nothing when they are already up.
                 spawnWs5TerminalIfNeeded()
                 focusWindowTitleTimer.pendingTitle = "nuc-ai-terminal"
                 focusWindowTitleTimer.restart()

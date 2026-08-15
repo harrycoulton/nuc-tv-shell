@@ -39,6 +39,14 @@ WS=5
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KITTY_CONF="$SCRIPT_DIR/kitty-tv.conf"
 
+# Whichever workspace the user is actually looking at when this starts. The
+# build below has to focus a pane mid-flight to steer dwindle's split, and
+# focusing a window on ws5 drags the VIEW to ws5 with it. This script takes
+# ~2s, so without restoring this at the end it hijacks the screen — either at
+# boot (where autostart runs it while the user is on ws1) or seconds after a
+# Down press, by which time they may have navigated somewhere else entirely.
+START_WS="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')"
+
 # Absolute path, NOT the bare name. These panes are spawned through
 # `hl.dsp.exec_cmd`, which runs with the COMPOSITOR's environment — and
 # Hyprland's PATH here is the bare system one:
@@ -104,6 +112,29 @@ spawn_silent() {
     hyprctl dispatch "hl.dsp.exec_cmd('[workspace $WS silent] $1')" >/dev/null
 }
 
+# ---- ws5 must be the VISIBLE workspace while we build ----
+# Building it off-screen does not work. Observed 2026-08-15 running this from
+# ws1: the panes came out mirrored (AI pane a top-left QUARTER, asciiquarium
+# the full-height half) and tiled from y=11 with no bar reservation at all.
+#
+# Two reasons, both structural rather than racy:
+#   - dwindle splits against the workspace's real displayed geometry, and the
+#     bar's exclusiveZone is only applied to the workspace actually on screen,
+#     so an off-screen ws5 is a different size than the one the split ratios in
+#     misc.lua (split_width_multiplier) were tuned for.
+#   - the focus steering below cannot order the splits on a workspace that is
+#     not focused.
+#
+# So switch to it, build, and let the restore at the end put the view back.
+# Guarded on actually needing to build (the idempotent no-op path above has
+# already exited), and skipped when the user is on ws5 anyway — which is the
+# Down path, and the reason this does not disturb normal use.
+if [ -n "$START_WS" ] && [ "$START_WS" != "$WS" ]; then
+    log "Temporarily switching to workspace $WS to build the layout (was on $START_WS)."
+    hyprctl dispatch "hl.dsp.focus({workspace = $WS})" >/dev/null 2>&1 || true
+    sleep 0.4
+fi
+
 log "Launching left pane (Claude Code, always)..."
 spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e $CLAUDE_BIN"
 sleep 0.4
@@ -113,7 +144,7 @@ spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $
 sleep 0.4
 
 # Focus nuc-user-terminal-1 so dwindle splits the right pane rather than
-# nuc-ai-terminal. With split_width_multiplier = 0.85 in hyprland/config/misc.lua,
+# nuc-ai-terminal. With split_width_multiplier = 1.1 in hyprland/config/misc.lua,
 # the right pane splits top/bottom rather than side-by-side on both 1440p and 4K.
 hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-user-terminal-1' })" >/dev/null 2>&1 || true
 sleep 0.1
@@ -122,8 +153,38 @@ log "Launching bottom-right pane (splits the right pane top/bottom; normal user 
 spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-2"
 sleep 0.4
 
-# Refocus leftmost pane (Claude Code)
-hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-ai-terminal' })" >/dev/null 2>&1 || true
+# ⚠ Do NOT focus the AI pane from here.
+#
+# There used to be a trailing `hl.dsp.focus({window='title:nuc-ai-terminal'})`
+# on this line. It was redundant AND actively harmful:
+#
+#   Redundant — on the Down path NavigationController already dispatches that
+#   exact focus itself (focusWindowTitleTimer, see handleSelectorKey's ws5
+#   branch), so the pane gets focused either way.
+#
+#   Harmful — this script runs for ~2s. The dispatch therefore landed LONG
+#   after the keypress that started it, and if the user had navigated away in
+#   the meantime it yanked the whole view back to ws5. Observed 2026-08-15 as
+#   "down-press on the ws7 icon redirects to ws5": Down on ws7 entered
+#   app_running, then this stale dispatch dragged the screen to ws5, then the
+#   shell's own ws7 focus pulled it back, and the resulting workspace change
+#   re-synced the state machine to "selector" — so the user ended up at the
+#   bar having flashed through another workspace.
+#
+# This is the same trap the header describes for the leading focus that was
+# removed earlier. Anything focusing a window from this script is a
+# fire-and-forget dispatch racing the user's own navigation.
+
+# Put the view back where the user actually had it, if steering the split moved
+# it. Skipped when they were already on ws5 (the Down path), so their focus is
+# left exactly where the shell wants it.
+if [ -n "$START_WS" ]; then
+    now_ws="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')"
+    if [ -n "$now_ws" ] && [ "$now_ws" != "$START_WS" ]; then
+        log "Restoring the view to workspace $START_WS (build moved it to $now_ws)."
+        hyprctl dispatch "hl.dsp.focus({workspace = $START_WS})" >/dev/null 2>&1 || true
+    fi
+fi
 
 final_count=$(clients_on_ws5 | jq 'length')
 if [ "$final_count" -eq 3 ]; then

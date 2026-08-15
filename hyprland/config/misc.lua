@@ -32,19 +32,24 @@ hl.config({
         -- Controls when dwindle splits side-by-side instead of top/bottom: it
         -- goes side-by-side while `width > height * multiplier`.
         --
-        -- This drives workspace 5's whole layout, so the value is load-bearing:
-        --   split 1 (2560x1440): 2560 > 1440*m for any m < 1.78 -> left/right ✓
-        --   split 2 (1280x1440): needs 1280 <= 1440*m, i.e. m >= 0.889 -> top/bottom
-        -- so anything in [0.889, 1.78) gives left-half + stacked right quarters.
-        -- 1.0 sits in the middle of that window and holds at 1080p, 1440p and 4K
-        -- alike (the ratios are identical at every 16:9 resolution).
-        --
-        -- It was 0.85, which is below 0.889, so the second split ALSO went
-        -- side-by-side and workspace 5 came out as three equal columns. That
-        -- value was tuned while the bar still reserved ~280px of height, which
-        -- changed the ratio the second split was measured against; when the
-        -- exclusive zone went to 0 the panes re-tiled and the mistuning showed.
-        split_width_multiplier = 1.0,
+        -- This drives workspace 5's whole layout, so the value is load-bearing.
+        -- The two splits are NOT measured against the full screen — the bar
+        -- reserves Theme.barDimmedBottom (~179px at 1440p, ~268px at 4K) on
+        -- terminal workspaces, and that comes off the height BOTH splits see:
+        --   split 1 (screen-w x (screen-h - reserved)): still comfortably
+        --     wide, goes left/right for any sane multiplier.
+        --   split 2 (half-w x (screen-h - reserved)): at 1440p this is
+        --     ~1280 x ~1259 — width and height are nearly EQUAL, so the
+        --     threshold has to clear ~1.02 or it tips back into side-by-side.
+        -- 1.0 was tuned against the OLD math (full 1440 height, no
+        -- reservation subtracted, giving a threshold of ~0.889) — verified
+        -- on-hardware 2026-08-15 that with the reservation actually in play,
+        -- 1.0 sits just BELOW the real threshold and workspace 5 comes out as
+        -- three equal columns again, same failure as the original 0.85 bug.
+        -- 1.1 clears it with margin at 1440p (1259*1.1=1385 > 1280) and still
+        -- holds at 4K (1892*1.1=2081 > 1920), while staying well under the
+        -- ~2.0 ceiling the first split needs to keep going left/right.
+        split_width_multiplier = 1.1,
     },
     cursor = {
         no_warps = true,
