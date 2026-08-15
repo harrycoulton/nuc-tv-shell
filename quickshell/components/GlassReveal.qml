@@ -50,7 +50,11 @@ Item {
 
     QtObject {
         id: priv
-        property real p: reveal.revealed ? 1.0 : 0.0
+        property real p: 0.0
+    }
+
+    Component.onCompleted: {
+        if (reveal.revealed) inAnim.start()
     }
 
     SequentialAnimation {

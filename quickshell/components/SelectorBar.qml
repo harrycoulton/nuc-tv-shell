@@ -180,39 +180,31 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 500 } }
         }
 
-        // ---- Mercury, under the icons ----
+        // ---- Mercury liquid selection, flowing between bubbles ----
         //
-        // Sits below the icon row in z-order on purpose: the selected icon
-        // inverts to near-black and reads AS a hole punched in the mercury
-        // body, which is the whole effect.
+        // A fluid droplet sized to the circular bubble sphere, smoothly
+        // flowing between icons as focus moves.
         Mercury {
             id: barMercury
             anchors.fill: parent
             running: true
 
-            readonly property real bodyScale: bar.focused ? 1.0 : 0.74
+            readonly property real bodyScale: bar.focused ? 1.0 : 0.82
 
             targetX: bar.padX + bar.activeIndex * (bar.cell + bar.gap) + bar.cell / 2
             targetY: pill.height / 2
-            targetW: Theme.sf(214) * bodyScale
-            targetH: Theme.sf(200) * bodyScale
-            targetAlpha: bar.focused ? 1.0 : 0.5
+            targetW: Math.min(bar.cell, pill.height) * 0.82 * bodyScale
+            targetH: Math.min(bar.cell, pill.height) * 0.82 * bodyScale
+            targetAlpha: bar.focused ? 0.90 : 0.45
+            tint: Qt.rgba(0.741, 0.718, 0.420, bar.focused ? 0.35 : 0.18)
         }
 
-        // ---- Icons ----
+        // ---- Icons & Glass Bubbles ----
         //
-        // Each icon materialises individually off nav.pageRevealed, on the same
-        // shared Theme.reveal* timings as the content page, so the row re-forms
-        // in lockstep with the tiles below rather than snapping while the page
-        // is still mid-transition.
-        //
-        // Note this is the ONE way to get glass onto the icons. hyprglass works
-        // per Wayland surface and all seven icons live inside a single surface
-        // (nuc-tv-shell-bar), so the compositor sees one pill, not seven icons.
-        // Giving each icon its own layer surface would technically expose them
-        // to hyprglass, but that means seven more layer-shell surfaces on a
-        // shell that has had repeated trouble with surface lifecycle — not worth
-        // it for a material effect a shader does here for nothing.
+        // Each icon sits inside a circular liquid glass sphere that sweeps outward
+        // from a liquid seed (15% -> 100%) on workspace load and switch.
+        // Active bubble: brighter glass, khaki/green glow rim, warm illuminated glyph.
+        // Inactive bubbles: dark translucent glass spheres, dimmed warm glyphs.
         Row {
             id: iconRow
             anchors.centerIn: parent
@@ -224,11 +216,6 @@ Item {
                 delegate: Item {
                     id: cellItem
                     readonly property bool selected: modelData.id === nav.activeWorkspace
-
-                    // The Repeater's index, captured under a name of its own.
-                    // Referring to bare `index` from inside GlassReveal below
-                    // resolves to GlassReveal's OWN index property instead of
-                    // this delegate's, which is a binding loop.
                     readonly property int cellIndex: index
 
                     width: bar.cell
@@ -236,8 +223,7 @@ Item {
 
                     // ---- Materialise, per icon ----
                     // Staggered outward from the icon being selected, so the
-                    // row re-forms around wherever the user just landed rather
-                    // than always left-to-right.
+                    // row re-forms around wherever the user just landed.
                     GlassReveal {
                         id: reveal
                         revealed: nav.pageRevealed
@@ -252,31 +238,76 @@ Item {
                         Theme.sf(bar.focused ? (selected ? Theme.barIconSelected : Theme.barIcon)
                                              : Theme.barIconDimmed)
 
-                    // The bubble is the glass sphere. Sized off the icon so a
-                    // bigger icon gets a bigger sphere, with room for a rim.
-                    readonly property real bubbleFull: Math.min(width, height) * 0.92
+                    // The bubble is the circular glass sphere.
+                    readonly property real bubbleFull: Math.min(bar.cell, pill.height) * 0.84
 
-                    // Animated for real, not via `scale`. `scale` is a transform,
-                    // so the shader's fullSize never changes and the bezel is
-                    // never recomputed — the rim would zoom instead of sweeping.
-                    // See docs/GLASS.md.
-                    //
-                    // ---- Deliberately SHALLOW ----
-                    // The bar is persistent chrome, and the mercury body sits
-                    // directly behind these bubbles. An earlier version took
-                    // the bubbles to zero on every page change, which uncovered
-                    // the mercury for the length of the transition: the bar
-                    // flashed bone-white mid-switch and then resolved back to
-                    // glass. The bubbles must never fully clear their own
-                    // mercury — hence 0.88 and 0.62 floors rather than 0.
+                    // Sweeping liquid droplet expansion: expands from droplet seed (15%) to full sphere (100%)
                     readonly property real bubbleSize:
-                        Math.max(1, bubbleFull * (cellItem.selected
-                                                 ? (0.92 + 0.08 * reveal.progress)
-                                                 : (0.80 + 0.20 * reveal.progress)))
+                        Math.max(4, Math.round(bubbleFull * (0.15 + 0.85 * Math.pow(reveal.progress, 0.75))))
 
-                    // The icon is a white-on-transparent alpha mask, never a
-                    // coloured sprite — the handoff doc is explicit about that.
-                    // So it is loaded invisibly and MultiEffect tints it.
+                    // ---- Active Khaki / Green Glow Halo & Border ----
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleSize + Theme.sf(4)
+                        height: cellItem.bubbleSize + Theme.sf(4)
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: cellItem.selected ? 1.5 : 1.0
+                        border.color: cellItem.selected
+                            ? Qt.rgba(0.741, 0.718, 0.420, bar.focused ? 0.75 : 0.40)
+                            : Qt.rgba(0.831, 0.773, 0.663, 0.10)
+                        opacity: cellItem.selected ? Math.min(1.0, reveal.progress * 1.5) : (0.35 * reveal.progress)
+
+                        Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
+                    }
+
+                    // Green / khaki subtle active glow backing
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleSize
+                        height: cellItem.bubbleSize
+                        radius: width / 2
+                        gradient: Gradient {
+                            orientation: Gradient.Vertical
+                            GradientStop { position: 0.0; color: Qt.rgba(0.741, 0.718, 0.420, cellItem.selected ? (bar.focused ? 0.22 : 0.08) : 0.0) }
+                            GradientStop { position: 1.0; color: Qt.rgba(0.290, 0.871, 0.502, cellItem.selected ? (bar.focused ? 0.15 : 0.05) : 0.0) }
+                        }
+                        opacity: cellItem.selected ? Math.min(1.0, reveal.progress * 2.0) : 0.0
+                        Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
+                    }
+
+                    // ---- Liquid Glass Sphere ----
+                    LiquidGlass {
+                        anchors.centerIn: parent
+                        width: cellItem.bubbleSize
+                        height: cellItem.bubbleSize
+
+                        source: bar.backdropSource
+                        globalX: pill.x + iconRow.x + cellItem.x
+                                 + (cellItem.width - width) / 2
+                        globalY: pill.y + iconRow.y + cellItem.y
+                                 + (cellItem.height - height) / 2
+                        rootWidth: bar.width
+                        rootHeight: bar.height
+
+                        glassPreset: "bubble"
+                        cornerRadius: width / 2
+                        roundingPower: 2.0
+
+                        // Active bubble is brighter, thicker gleaming glass;
+                        // inactive bubbles are dark translucent glass spheres
+                        glassOpacity: Math.min(1.0, (cellItem.selected ? 0.95 : 0.65) * reveal.progress * 1.4)
+                        adaptiveBoost: cellItem.selected ? 0.30 : (0.16 + 0.12 * (1.0 - reveal.progress))
+                        fresnelStrength: cellItem.selected ? 1.85 : 1.35
+                        specularStrength: cellItem.selected ? 1.60 : 1.10
+
+                        tintColor: cellItem.selected
+                            ? Qt.rgba(0.741, 0.718, 0.420, 0.18)
+                            : Qt.rgba(0.831, 0.773, 0.663, 0.10)
+                    }
+
+                    // Hidden icon source for tinting
                     Image {
                         id: iconMask
                         anchors.centerIn: parent
@@ -305,71 +336,7 @@ Item {
                         }
                     }
 
-                    // ---- The bubble ----
-                    //
-                    // It refracts the WALLPAPER, sampled from the invisible
-                    // frame-locked plate shell.qml renders on this surface.
-                    //
-                    // An earlier version gave every cell its own blur chain
-                    // over its own icon, because the wallpaper was believed to
-                    // be unreachable from here. That was wrong on both counts:
-                    // the plate works (nav.globalTime frame-locks it), and the
-                    // per-cell chains were 7 captures plus 14 shader passes
-                    // plus 14 render targets, all live every frame, on a
-                    // 2-core box. That was the icon stutter.
-                    //
-                    // Position is computed analytically from the pill and row
-                    // offsets rather than mapToItem(), so it stays correct
-                    // while the pill animates.
-                    LiquidGlass {
-                        anchors.centerIn: parent
-                        width: cellItem.bubbleSize
-                        height: cellItem.bubbleSize
-
-                        source: bar.backdropSource
-                        globalX: pill.x + iconRow.x + cellItem.x
-                                 + (cellItem.width - width) / 2
-                        globalY: pill.y + iconRow.y + cellItem.y
-                                 + (cellItem.height - height) / 2
-                        rootWidth: bar.width
-                        rootHeight: bar.height
-
-                        glassPreset: "bubble"
-                        cornerRadius: width / 2
-                        roundingPower: 2.0
-
-                        // ---- Selected is the CLEAREST glass, not the thickest ----
-                        //
-                        // This was backwards: the selected bubble was the most
-                        // opaque, so it covered its own mercury body hardest and
-                        // the selection became the hardest thing on the bar to
-                        // pick out. The mercury IS the selection indicator, so
-                        // the selected bubble has to be the one you can see
-                        // through — clear glass over the liquid, with the others
-                        // frosted over dark background.
-                        //
-                        // Floors above zero regardless: going to zero during a
-                        // page change uncovers the mercury completely and the
-                        // bar flashes white.
-                        glassOpacity: cellItem.selected
-                            ? (0.20 + 0.18 * reveal.progress)
-                            : (0.70 + 0.30 * reveal.progress)
-
-                        // Warmer and stronger on the selected one so the rim
-                        // still reads as a glass edge around the mercury rather
-                        // than the bubble simply vanishing.
-                        tintColor: cellItem.selected
-                            ? Qt.rgba(0.831, 0.773, 0.663, 0.10)
-                            : Qt.rgba(0.741, 0.718, 0.420, 0.20)
-                    }
-
-                    // The crisp glyph on top of its own sphere. hyprglass does
-                    // the same for real windows — it renders the glass alone and
-                    // Hyprland draws the window's surface over it, so the
-                    // content is never itself refracted into mush. Here that
-                    // keeps the icon legible from the couch, which is a hard
-                    // requirement, while the refracted copy underneath supplies
-                    // the halo and the sense of thickness.
+                    // Crisp icon glyph floating inside the glass sphere
                     MultiEffect {
                         anchors.centerIn: parent
                         width: iconMask.width
@@ -377,35 +344,21 @@ Item {
                         source: iconMask
                         colorization: 1.0
 
-                        // Floored, not faded to nothing. These are the only
-                        // labels the bar has; blanking every icon on every
-                        // workspace change leaves the user with an empty pill
-                        // and no idea what they are scrolling through.
-                        opacity: 0.55 + 0.45 * reveal.lateProgress
+                        // Coalesce in from fluid: scale up and fade in
+                        opacity: (cellItem.selected ? 1.0 : (bar.focused ? 0.75 : 0.45))
+                                 * (0.20 + 0.80 * reveal.lateProgress)
+                        scale: 0.75 + 0.25 * reveal.lateProgress
 
-                        // Selected inverts to near-black so it punches through
-                        // the mercury body underneath it.
+                        // Warm bone white for active, dimmed bone for inactive
                         colorizationColor: cellItem.selected
-                            ? Theme.ink
-                            : (bar.focused ? Qt.rgba(0.831, 0.773, 0.663, 0.82)
-                                           : Qt.rgba(0.831, 0.773, 0.663, 0.45))
+                            ? Theme.bone
+                            : (bar.focused ? Qt.rgba(0.831, 0.773, 0.663, 0.75)
+                                           : Qt.rgba(0.831, 0.773, 0.663, 0.40))
 
-                        // The invert lands 140ms LATE when an icon becomes
-                        // selected, so the mercury arrives underneath it before
-                        // it flips. Inverting on time makes the icon look like
-                        // it changed on its own and the mercury look like it is
-                        // chasing it. Deselecting has no delay — the icon has
-                        // to release the moment the body leaves, or two icons
-                        // read as selected at once mid-flight.
                         Behavior on colorizationColor {
-                            SequentialAnimation {
-                                PauseAnimation {
-                                    duration: cellItem.selected ? Theme.delayIconInvert : 0
-                                }
-                                ColorAnimation {
-                                    duration: Theme.durIcon
-                                    easing.type: Easing.InOutQuad
-                                }
+                            ColorAnimation {
+                                duration: Theme.durIcon
+                                easing.type: Easing.InOutQuad
                             }
                         }
                     }
