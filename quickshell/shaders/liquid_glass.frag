@@ -1,32 +1,67 @@
 #version 440
 
-// liquid_glass.frag — real glass for anything drawn INSIDE the shell's own surface.
+// liquid_glass.frag — hyprglass's thick-glass model, inside our own surface.
 //
-// ---- Why this has to exist ----
-// hyprglass works per Wayland SURFACE. The content tiles, the selector icons and
-// the util-menu rows are all drawn inside ONE surface (nuc-tv-shell-grid), so the
-// compositor sees a single rectangle and can never glass them individually. No
-// amount of hyprglass config reaches them. This does inside Quickshell what
-// hyprglass does outside it.
+// ============================================================================
+// WHY THIS EXISTS
+// ============================================================================
+// hyprglass works per Wayland SURFACE. The selector icons, the content tiles
+// and the util-menu rows are all drawn inside ONE surface, so the compositor
+// sees a single rectangle and can never glass them individually. No amount of
+// hyprglass config reaches them. This does inside Quickshell what hyprglass
+// does outside it, using hyprglass's own model so that a tile and a terminal
+// window refract identically instead of being two different effects that both
+// happen to be shiny.
 //
-// It is not a gradient pretending to be glass, which is what the tiles had
-// before: it samples the REAL animated backdrop behind the element and bends it.
+// Ported from the GLSL embedded in hyprglass.so. hyprpm builds in an ephemeral
+// /run/user/1000/hyprpm/ and deletes the source, so the binary is the only copy
+// on this machine:
 //
-// ---- The model is hyprglass's own ----
-// Ported from the GLSL embedded in hyprglass.so (extracted with `strings`;
-// hyprpm builds in an ephemeral dir and deletes the source, so the binary is the
-// only copy on this machine). Using its model rather than an invented one means
-// a tile and a terminal window refract the same way instead of being two
-// different effects that both happen to be shiny.
+//   strings /var/cache/hyprpm/camelandpigeon/HyprGlass/hyprglass.so \
+//     | sed -n '/Thick-glass refraction model/,/^}/p'
 //
-//   1. edgeProximity = exp(sdf / bezelWidth) — refraction concentrated at the
-//      rim with exponential falloff inward, not a linear ramp.
-//   2. Chromatic aberration as a per-channel SCALE OF ONE OFFSET, blue
-//      refracting furthest. This is why its fringes hug the geometry.
-//   3. A centre dome lens faded out near the rim so it does not fight the edge
+// ============================================================================
+// THE THING TO UNDERSTAND: THIS SHADER HAS NO TIME INPUT
+// ============================================================================
+// It is a static MATERIAL, not an animation. The "dissolve in / dissolve out"
+// in the reference clip is not a shader phase — it is this static material
+// rendered over a rectangle whose GEOMETRY is animating. As the rect grows or
+// shrinks, the rim (with its exponential refraction and chromatic fringing)
+// sweeps across the content behind it. That sweep IS the effect.
+//
+// An earlier implementation drove a `dissolvePhase` uniform through a
+// time-based wipe. That is the wrong mechanism and it never looked right.
+// Animate the element's size, position and `glassOpacity`. Never add a phase.
+//
+// ============================================================================
+// THE MODEL, IN ORDER
+// ============================================================================
+//   1. Superellipse (lpNorm) rounded-box SDF — where the squircle corner comes
+//      from, rather than a circular one.
+//   2. edgeProximity = exp(sdf / bezelWidthPx) — refraction concentrated at the
+//      rim with exponential falloff inward. Not a linear ramp.
+//   3. Edge refraction: sample offset toward the centre, magnitude in PIXELS
+//      then divided by size. Getting this wrong is what broke the effect on the
+//      selector icons before — a raw scalar over-refracts a small element until
+//      it is all fringe and no body. In pixel space a 90px bubble and a 1300px
+//      page refract proportionally, for free.
+//   4. Chromatic aberration as a per-channel SCALE OF ONE OFFSET (blue refracts
+//      furthest) — NOT three independently warped samples. This is why its
+//      fringes hug the geometry instead of smearing.
+//   5. Centre dome lens, faded out near the rim so it does not fight the edge
 //      refraction. This is what reads as THICKNESS rather than as a filter.
-//   4. An lpNorm (superellipse) rounded-box SDF, which is where the squircle
-//      corner comes from rather than a circular one.
+//   6. Adaptive tone mapping. `adaptiveBoost` is an ADDITIVE lift, because a
+//      multiplicative one cannot brighten near-black content — and our desktop
+//      is #0A0A0A. This is the "milky lift" in the reference clip and it is the
+//      layer that makes glass legible over a dark background at all.
+//   7. Tint overlay.
+//   8. Fresnel rim glow + top specular.
+//   9. Inner shadow along the bottom rim.
+//
+// Layers 8 and 9 add their own light and do NOT depend on what is behind the
+// element. On a nearly uniform backdrop they are the only layers that survive,
+// so they carry the effect on small elements. Refraction of a flat field is
+// invisible no matter how strong you make it.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -35,113 +70,170 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
 
-    // Where this element sits in the backdrop texture, normalised: xy = origin,
-    // zw = size. Passed in rather than derived, because the element's owner
-    // knows its own layout analytically and mapToItem() would not track the
-    // focus lift/scale transform.
+    // Where this element sits in the shared blurred-backdrop texture,
+    // normalised: xy = origin, zw = size. Passed in rather than derived,
+    // because the owner knows its own layout analytically and mapToItem()
+    // would not track a focus lift/scale transform.
     vec4 srcRect;
 
-    // rgb = tint, a = tint strength.
+    // rgb = tint colour, a = tint strength.
     vec4 tintColor;
 
-    float aspect;          // width / height of the element
-    float cornerRadius;    // fraction of the element's smaller dimension
-    float refraction;      // edge refraction strength
-    float chroma;          // chromatic aberration
-    float lens;            // centre dome magnification
-    float edgeThickness;   // bezel width, fraction of the smaller dimension
-    float fresnel;         // lit rim
-    float specular;        // highlight
-    float dim;             // how much the glass darkens what is behind it
+    // Element size in PIXELS. Everything scale-dependent keys off this.
+    vec2 fullSize;
+
+    float radius;               // corner radius, pixels
+    float roundingPower;        // lpNorm exponent; 4.0 = squircle, 2.0 = circular
+    float edgeThickness;        // bezel width as a fraction of the smaller side
+    float refractionStrength;   // edge refraction
+    float chromaticAberration;  // spectral fringe spread
+    float lensDistortion;       // centre dome magnification
+    float fresnelStrength;      // lit rim
+    float specularStrength;     // top highlight
+    float glassOpacity;         // material presence — animate THIS, not a phase
+
+    float brightness;
+    float contrast;
+    float saturation;
+    float vibrancy;
+    float vibrancyDarkness;
+    float adaptiveDim;          // multiplicative — darkens bright regions
+    float adaptiveBoost;        // additive — lifts near-black regions
 };
 
+// The shared, already-blurred backdrop. Sampling anything sharp here gives a
+// warped mirror instead of frost — see blur.frag.
 layout(binding = 1) uniform sampler2D source;
 
-// hyprglass's superellipse norm. p = 2 is a circle; higher values square the
-// corner off progressively. 4.0 is the squircle its windows wear.
+// ----------------------------------------------------------------------------
+// Element UV -> shared backdrop texture UV
+// ----------------------------------------------------------------------------
+vec3 sampleBlurred(vec2 wuv) {
+    vec2 tuv = srcRect.xy + wuv * srcRect.zw;
+    return texture(source, clamp(tuv, 0.001, 0.999)).rgb;
+}
+
+// ----------------------------------------------------------------------------
+// SDF — superellipse rounded box, in pixel space
+// ----------------------------------------------------------------------------
 float lpNorm(vec2 v, float p) {
     return pow(pow(abs(v.x), p) + pow(abs(v.y), p), 1.0 / p);
 }
 
-float roundedBoxSDF(vec2 p, vec2 halfSize, float r) {
+float roundedBoxSDF(vec2 uv, float r) {
+    vec2 p = (uv - 0.5) * fullSize;
+    vec2 halfSize = fullSize * 0.5;
     float clampedR = min(r, min(halfSize.x, halfSize.y));
     vec2 q = abs(p) - halfSize + clampedR;
-    return min(max(q.x, q.y), 0.0) + lpNorm(max(q, vec2(0.0)), 4.0) - clampedR;
+    return min(max(q.x, q.y), 0.0)
+         + lpNorm(max(q, vec2(0.0)), max(roundingPower, 2.0))
+         - clampedR;
+}
+
+// Direction toward the element centre, in pixel space. Smooth everywhere, no
+// SDF gradient needed: on straight edges the perpendicular distance dominates
+// so this is ~edge-normal, and at corners it follows the diagonal naturally.
+vec2 refractionDir(vec2 uv) {
+    vec2 toCenterPx = (vec2(0.5) - uv) * fullSize;
+    float len = length(toCenterPx);
+    return len > 0.1 ? toCenterPx / len : vec2(0.0);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
 
-    // Aspect-corrected element space, centred. Without this every radial term
-    // is an ellipse on a non-square tile.
-    vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
-    vec2 halfSize = vec2(aspect, 1.0) * 0.5;
+    float cornerSdf = roundedBoxSDF(uv, radius);
+    if (cornerSdf > 0.0) discard;
 
-    float minDim = min(aspect, 1.0);
-    float sdf = roundedBoxSDF(p, halfSize, cornerRadius * minDim);
+    // Pixel-space AA band, so corners stay clean at any element size.
+    float cornerAlpha = 1.0 - smoothstep(-1.5, 0.5, cornerSdf);
+    if (cornerAlpha < 0.001) discard;
 
-    // Outside the shape entirely — nothing to draw.
-    if (sdf > 0.004) discard;
+    float minDim = min(fullSize.x, fullSize.y);
+    float bezelWidthPx = max(edgeThickness * minDim, 0.5);
 
-    // Antialiased coverage. The SDF is in normalised units, so the smoothstep
-    // width has to be small; fwidth keeps it one pixel wide at any tile size,
-    // which matters because these tiles scale on focus.
-    float aa = fwidth(sdf) * 1.2;
-    float coverage = 1.0 - smoothstep(-aa, aa, sdf);
-    if (coverage <= 0.0) discard;
+    // ---- 2. Edge proximity: 1.0 at the boundary, exponential decay inward ----
+    float edgeProximity = exp(cornerSdf / bezelWidthPx);
+    vec2 inwardDir = refractionDir(uv);
 
-    // ---- Edge proximity ----
-    // 1 at the rim, decaying exponentially inward. hyprglass's term, and the
-    // reason its glass looks like a thick slab rather than a tinted panel.
-    float bezel = max(edgeThickness * minDim, 0.0005);
-    float edgeProximity = exp(sdf / bezel);
+    // ---- 3. Edge refraction, magnitude in pixels ----
+    float refractionPx = refractionStrength * 50.0;
+    float refractionMag = edgeProximity * refractionPx;
+    vec2 baseOffset = inwardDir * refractionMag / fullSize;
 
-    // Direction toward the centre. Smooth everywhere without needing an SDF
-    // gradient: on a straight edge the perpendicular dominates, at a corner it
-    // naturally follows the diagonal.
-    float lenP = length(p);
-    vec2 inward = lenP > 0.0005 ? -p / lenP : vec2(0.0);
+    // ---- 4. Chromatic aberration: one offset, scaled per channel ----
+    float chromaSpread = chromaticAberration * 0.35;
+    vec2 offsetR = baseOffset * (1.0 - chromaSpread);
+    vec2 offsetG = baseOffset;
+    vec2 offsetB = baseOffset * (1.0 + chromaSpread);
 
-    // ---- One combined offset ----
-    // Everything that bends light contributes to a single vector, which is then
-    // scaled per channel. Keeping it as ONE offset is what makes the fringing
-    // read as dispersion through a shape rather than three warped copies.
-    vec2 offset = inward * edgeProximity * refraction;
+    // ---- 5. Centre dome lens, faded out near the rim ----
+    vec2 domeUV = vec2(0.0);
+    if (lensDistortion > 0.001) {
+        vec2 c = (uv - 0.5) * 2.0;
+        vec2 dGrad = vec2(
+            -4.0 * c.x * (1.0 - c.y * c.y),
+            -4.0 * c.y * (1.0 - c.x * c.x)
+        );
+        float lensMaxPx = lensDistortion * minDim * 0.006;
+        float lensFade = 1.0 - edgeProximity;
+        domeUV = dGrad * lensMaxPx * lensFade / fullSize;
+    }
 
-    // Centre dome, faded out near the rim so the two do not fight.
-    float domeFalloff = 1.0 - smoothstep(0.15, 0.55, lenP);
-    offset -= p * lens * domeFalloff;
+    // ---- Sample ----
+    vec3 color;
+    if (chromaticAberration > 0.001 && edgeProximity > 0.01) {
+        color.r = sampleBlurred(uv + offsetR + domeUV).r;
+        color.g = sampleBlurred(uv + offsetG + domeUV).g;
+        color.b = sampleBlurred(uv + offsetB + domeUV).b;
+    } else {
+        color = sampleBlurred(uv + offsetG + domeUV);
+    }
 
-    // ---- Sample the backdrop ----
-    // The offset is in element space; srcRect.zw converts it into the backdrop's
-    // space so a small tile does not refract further than a large one.
-    vec3 col;
-    vec2 baseUV = srcRect.xy + uv * srcRect.zw;
-    vec2 offUV  = offset * srcRect.zw;
+    // ---- 6. Adaptive tone mapping ----
+    float blurredLum = dot(color, vec3(0.2126, 0.7152, 0.0722));
 
-    col.r = texture(source, clamp(baseUV + offUV * (1.0 - chroma), 0.001, 0.999)).r;
-    col.g = texture(source, clamp(baseUV + offUV,                  0.001, 0.999)).g;
-    col.b = texture(source, clamp(baseUV + offUV * (1.0 + chroma), 0.001, 0.999)).b;
+    color = mix(vec3(blurredLum), color, saturation);
 
-    // ---- Glass body ----
-    // Slightly darkened and tinted. Real glass is not neutral — it takes a
-    // little light out and colours what is left.
-    col *= (1.0 - dim);
-    col = mix(col, tintColor.rgb, tintColor.a);
+    // Tight range: the blur compresses luminance into roughly 0.25..0.55, and
+    // remapping that to the full [0,1] is what gives visible per-region
+    // differentiation instead of one flat sheet of grey.
+    float lumCurve = smoothstep(0.25, 0.55, blurredLum);
 
-    // ---- Fresnel rim ----
-    // Glancing angles reflect more, which at a rim means the edge is lit. This
-    // is the single most legible part of the effect and the main thing that was
-    // missing from the gradient version of the tiles.
-    float rim = smoothstep(0.45, 1.0, edgeProximity);
-    col += tintColor.rgb * rim * fresnel;
+    color *= brightness * (1.0 - adaptiveDim * lumCurve);
+    color += vec3(adaptiveBoost * (1.0 - lumCurve) * 0.5);
+    color = mix(vec3(0.5), color, contrast);
 
-    // ---- Specular ----
-    // One soft highlight from the upper left, so every tile is lit by the same
-    // imaginary light and they read as a set rather than as individual objects.
-    vec2 lightDir = normalize(vec2(-0.55, -0.8));
-    float facing = max(0.0, dot(inward, -lightDir));
-    col += vec3(1.0, 0.97, 0.92) * pow(facing, 3.0) * rim * specular;
+    float currentLum = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    float sat = max(color.r, max(color.g, color.b))
+              - min(color.r, min(color.g, color.b));
+    float darkFactor = 1.0 - vibrancyDarkness * (1.0 - blurredLum);
+    color = mix(vec3(currentLum), color, 1.0 + vibrancy * sat * darkFactor);
 
-    fragColor = vec4(col, 1.0) * coverage * qt_Opacity;
+    // ---- 7. Tint ----
+    color = mix(color, tintColor.rgb, tintColor.a);
+
+    // ---- 8. Fresnel rim + top specular (backdrop-independent) ----
+    if (fresnelStrength > 0.001) {
+        float fresnel = edgeProximity * edgeProximity * fresnelStrength * 0.15;
+        color += vec3(1.0) * fresnel;
+    }
+
+    if (specularStrength > 0.001) {
+        float topBias = pow(max(1.0 - uv.y, 0.0), 2.0);
+        float spec = topBias * edgeProximity * edgeProximity * specularStrength * 0.08;
+        color += vec3(1.0, 0.99, 0.97) * spec;
+    }
+
+    // ---- 9. Inner shadow along the bottom rim ----
+    {
+        float bottomBias = pow(uv.y, 2.0);
+        float shadow = bottomBias * edgeProximity * edgeProximity * 0.06;
+        color *= 1.0 - shadow;
+    }
+
+    // Qt Quick composites premultiplied. Without premultiplying, a fading
+    // element keeps its full RGB contribution and washes out as it goes.
+    float glassA = glassOpacity * cornerAlpha * qt_Opacity;
+    fragColor = vec4(color * glassA, glassA);
 }
