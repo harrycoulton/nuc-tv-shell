@@ -104,6 +104,7 @@ Item {
         anchors.fill: parent
         source: contentGrid.wallpaperSource
         nav: contentGrid.navRef
+        visible: !nav || !nav.isTerminalWorkspace || nav.transitioning
     }
 
     // ---- The shared blurred backdrop every glass element samples ----
@@ -264,6 +265,15 @@ Item {
             backdropSource: backdropSource
             visible: nav.isUtilWorkspace
         }
+
+        // Terminal Workspace — liquid glass reveal overlay over terminal panes
+        TerminalWorkspace {
+            id: terminalWorkspace
+            anchors.fill: parent
+            nav: contentGrid.navRef
+            backdropSource: backdropSource
+            visible: nav.isTerminalWorkspace
+        }
     }
 
     // The fullscreen dissolve pass that used to live here is GONE. It rendered
@@ -277,6 +287,7 @@ Item {
     // Clock, date and VPN, positioned on the bottom right for couch legibility.
     Column {
         id: statusBlock
+        visible: !nav || !nav.isTerminalWorkspace
         anchors.right: parent.right
         anchors.rightMargin: Theme.sf(140)
         anchors.bottom: parent.bottom

@@ -549,11 +549,10 @@ Scope {
             (nav.launcherRunning && nav.activeWorkspaceWindowCount === 0)
                 ? false
                 : (nav.state === "app_running"
-                   || nav.isTerminalWorkspace
-                   || nav.activeWorkspaceWindowCount > 0)
+                   || (nav.activeWorkspaceWindowCount > 0 && nav.state === "app_running"))
 
         Region { id: gridClickThrough }
-        mask: contentHidden ? gridClickThrough : null
+        mask: (nav.isTerminalWorkspace || contentHidden) ? gridClickThrough : null
 
         anchors {
             top: true
