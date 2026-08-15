@@ -41,30 +41,69 @@ local hg = hl.plugin.hyprglass
 -- tint_color is RRGGBBAA where the alpha is tint STRENGTH, not transparency.
 -- 0xD4C5A9 is the skin's bone/cream, so the glass catches warm desert light
 -- instead of hyprglass's stock blue-grey.
-hg.config({
-    default_theme  = "dark",
-    default_preset = "clear",
+-- ---- The material ----
+--
+-- ⚠ RESOLUTION ORDER IS preset -> theme -> global -> default, i.e. the PRESET
+-- WINS over anything set globally in hg.config(). The first version of this
+-- file set every parameter globally while leaving default_preset = "clear",
+-- which is the plugin's SUBTLEST preset ("minimal transparent effect, like a
+-- transparent rounded border glass plate") — so the preset quietly overrode
+-- the lot and the result did not read as glass at all. That is why the tuning
+-- now lives in a preset rather than in globals.
+--
+-- Inherits "glass" (the plugin's punchiest built-in: "solid glass block effect
+-- with a lot of chromatic aberration") and pushes it further on the two axes
+-- the user asked for by name — frost and prismatic edge colour.
+hg.preset("nucglass", {
+    inherits = "glass",
 
-    blur_strength        = 1.4,
-    blur_iterations      = 2,
-    tint_color           = 0xD4C5A924,
+    -- Frost. blur_strength multiplies a 12px radius and blur_iterations is the
+    -- number of gaussian passes, so these two MULTIPLY into the real cost.
+    -- This is above the plugin's own 2.0/3 defaults on an Iris Plus 640 at
+    -- 1440p, which is deliberate but is also the first thing to wind back if
+    -- the shell starts dropping frames — blur is the most expensive lever in
+    -- the whole effect (CLAUDE.md's optimisation order puts it at #1).
+    blur_strength        = 3.0,
+    blur_iterations      = 3,
 
-    -- The prismatic edge behaviour CLAUDE.md asks for: light bending through
-    -- the rim of the glass rather than a flat coloured border.
-    refraction_strength  = 0.65,
-    chromatic_aberration = 0.45,
-    fresnel_strength     = 0.70,
-    specular_strength    = 0.75,
-    edge_thickness       = 0.05,
-    lens_distortion      = 0.35,
+    -- The prism. Aberration splits the colour channels through the rim, which
+    -- is the actual "rainbow at the edges"; refraction is how hard the image
+    -- behind bends through it; fresnel and specular are the lit edge itself.
+    chromatic_aberration = 0.95,
+    refraction_strength  = 0.90,
+    fresnel_strength     = 0.95,
+    specular_strength    = 1.00,
+
+    -- edge_thickness is a fraction of the surface's smallest dimension, so a
+    -- bigger number means a wider band of rim treatment — more of the surface
+    -- reads as the bevel of a glass slab rather than a flat pane with a line
+    -- around it. lens_distortion domes the centre, which is what sells it as
+    -- something with THICKNESS rather than a filter.
+    edge_thickness       = 0.11,
+    lens_distortion      = 0.70,
+
+    glass_opacity        = 1.0,
+
+    -- Warm bone tint (0xD4C5A9) rather than hyprglass's stock blue-grey, so
+    -- the glass catches desert light per CLAUDE.md. The alpha byte is tint
+    -- STRENGTH, not transparency.
+    tint_color           = 0xD4C5A92E,
 
     dark = {
-        brightness   = 0.86,
-        contrast     = 0.95,
-        saturation   = 0.85,
-        vibrancy     = 0.18,
-        adaptive_dim = 0.35,
+        -- adaptive_dim was 0.35 and made every glassed surface read as a dark
+        -- slab — the opposite of "glassy". Low dim + real vibrancy lets what
+        -- is behind actually come through and stay colourful.
+        brightness   = 0.98,
+        contrast     = 1.02,
+        saturation   = 0.95,
+        vibrancy     = 0.30,
+        adaptive_dim = 0.12,
     },
+})
+
+hg.config({
+    default_theme  = "dark",
+    default_preset = "nucglass",
 
     -- Off by default in the plugin. This is what lets the bar and Rofi be glass.
     layers = { enabled = true },
