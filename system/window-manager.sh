@@ -125,11 +125,23 @@ try:
             'appClass': c.get('class', ''),
             'pid': c.get('pid', 0),
             'tileX': c.get('at', [999999])[0],
+            # Real screen geometry. The shell's terminal reveal has to line its
+            # droplets up with the panes exactly, and computing that from gaps
+            # and a bar height is how it ended up 171px out — Hyprland already
+            # knows, so pass it through. (Quickshell's own toplevel model is no
+            # use for this: lastIpcObject is not refreshed when the COMPOSITOR
+            # resizes a window, so it reports the pre-bar geometry. And no
+            # backticks in here — this python is inside a double-quoted shell
+            # string, so a backtick is command substitution.)
+            'x': c.get('at', [0, 0])[0],
+            'y': c.get('at', [0, 0])[1],
+            'w': c.get('size', [0, 0])[0],
+            'h': c.get('size', [0, 0])[1],
             'floating': c.get('floating', False),
             'minimized': is_min,
             'isFocused': (addr.lower() == active_addr and not is_min)
         })
-    res.sort(key=lambda x: x['tileX'])
+    res.sort(key=lambda x: (x['x'], x['y']))
     print(json.dumps(res))
 except Exception:
     print('[]')

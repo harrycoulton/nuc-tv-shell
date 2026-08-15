@@ -8,18 +8,47 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
-**Current work: rewriting the liquid-glass dissolve.** The user judged the
-previous implementation poor. Three commits were shelved and `main` reset:
+**The liquid-glass dissolve is in and working**, per-element rather than as one
+fullscreen pass: tiles, selector bubbles, util cards and the terminal panes all
+materialise on the shared `GlassReveal` curve. The remaining ask from the user
+is the **selector bar**: the transition between the app bubbles and the bar
+icons when switching workspaces. Not started.
 
-```
-agy-dissolve-shelved   ← 94796e6, 73eec58, 9d46851 preserved here
-main                   ← 11d804b (launch ripple & top bar dissolve)
-```
+Uncommitted at the time of writing (2026-08-15 evening) — the terminal reveal,
+the util skin, the grid-surface fix and the shader rebuild described below.
 
-The goal, in the user's words: the hyprglass liquid-glass dissolve in and out
-should apply to **all windows**, to **workspace switches**, to **all the icon
-bubbles**, and to the **waybar, blobs and util page**. Shaders to be rewritten,
-not patched. See `docs/GLASS.md` for what's known about the effect.
+### What changed, and what it fixed
+
+- **The grid layer surface no longer respects the bar's exclusive zone**
+  (`exclusionMode: ExclusionMode.Ignore` on `gridWindow`). It was being pushed
+  to `0 179 2560 1261` on the terminal workspaces, which caused two separate
+  visible faults: its backdrop composed for a 179px-shorter screen and so drew
+  a misaligned, differently-scaled duplicate of the animated background over
+  the real one during a page change (the "top bar distortion" — a tear right
+  under the bar), and every coordinate inside `ContentGrid` was 179px out.
+  **Do not add an `exclusiveZone` back to that window** — writing that property
+  switches the mode back to Normal and the offset returns.
+- **The terminal pane animation now reveals instead of overdrawing.**
+  The old one expanded a gradient box on top of panes that were already fully
+  drawn, 171px away from where they actually were. The panes are real Hyprland
+  windows on a lower layer, so they are *uncovered* instead: `ContentGrid`'s
+  backdrop covers the screen during the transition and `TerminalWorkspace`
+  punches an expanding droplet-shaped hole per pane in it, with a liquid rim on
+  the hole's edge. Symmetric — the droplets close over the panes on the way out.
+- **Pane geometry comes from `hyprctl clients`** via `window-manager.sh list`
+  (now emits `x/y/w/h`), cached per workspace in `nav.paneRectCache`.
+  Quickshell's `Hyprland.toplevels[].lastIpcObject` is **not** usable for this:
+  it is not refreshed when the compositor resizes a window, and reported the
+  pre-bar geometry.
+- **The util page had no glass at all.** `ContentGrid` passed
+  `backdropSource: backdropSource`, a self-binding that stayed null, and every
+  `LiquidGlass` there is gated on it being non-null. Fixed, and the page was
+  reskinned into the app-bubble language: glass pills, mercury selection, the
+  droplet materialise, blob markers.
+- **All four `.qsb` shader binaries were rebuilt.** The committed ones fail to
+  link on a cold start; the shell had been running since before they landed, so
+  nothing showed it until a restart turned the whole background black. See
+  `CLAUDE.md`.
 
 Nothing else is in flight.
 

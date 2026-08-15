@@ -94,10 +94,28 @@ driven by `config.json`'s `workspaces[].tiles`; the per-workspace files under
   `/run/user/1000/quickshell/by-id/<id>/log.qslog`. **Only read errors since the
   last `Configuration Loaded`** — the log keeps every prior run's errors and they
   look current.
-- Drive it headlessly:
-  `quickshell -p ~/nuc-tv-shell/quickshell/shell.qml ipc call nav key left|right|down`,
-  plus `dump` and `soundStatus`.
-- `qsb` (shader compiler) is at `/usr/lib/qt6/bin/qsb`, not on PATH.
+- Drive it headlessly — address the instance by **id**, not by path:
+  ```bash
+  ID=$(quickshell list --all | grep -m1 Instance | sed 's/Instance //;s/://')
+  quickshell ipc -i "$ID" call nav key left|right|down|escape
+  ```
+  plus `dump` (state, workspace, open apps, live terminal pane geometry) and
+  `soundStatus`. The `-p <path> ipc call` form in the older notes fails with
+  "No running instances" — the live shell is started as plain `quickshell`, so
+  it is registered under the default config path, not this repo's.
+- **A config reload does not re-apply layer-surface CREATION properties.**
+  `WlrLayershell.namespace` and `exclusionMode` are read when the surface is
+  made; editing them and letting Quickshell hot-reload changes nothing and
+  `hyprctl layers` keeps reporting the old values. Restart the shell to test
+  them: `pkill -x quickshell; setsid quickshell &` (safe — it does not touch
+  the terminals; only `terminal-layout.sh` and a Hyprland restart do).
+- `qsb` (shader compiler) is at `/usr/lib/qt6/bin/qsb`, not on PATH. Rebuild
+  with `qsb --qt6 -o x.frag.qsb x.frag`. **A running shell keeps a working
+  pipeline across reloads, so a broken `.qsb` only shows up on the next cold
+  start** — all four committed `.qsb` files were in that state on 2026-08-15
+  ("Failed to link shader program: fragment shader input `qt_TexCoord0` ... has
+  no matching output") and the whole background rendered black on restart. If
+  you touch a shader, restart the shell before believing it.
 - `pgrep quickshell` is **not** a health check — a live pid with no layer
   surfaces renders nothing. Check `hyprctl layers | grep nuc-tv-shell-bar`.
 - `grim` takes ~250ms, too slow to catch a 500ms transition reliably. Burst 5–6

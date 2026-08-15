@@ -64,7 +64,11 @@ Scope {
                 workspace: nav.activeWorkspace,
                 tile: nav.focusedTile,
                 openApps: nav.openApps.map(a => a.title),
-                minimized: nav.minimizedApps.map(a => a.title)
+                minimized: nav.minimizedApps.map(a => a.title),
+                // Real pane geometry for the active workspace, straight from
+                // Hyprland. This is what the terminal reveal aligns to, and it
+                // is in here so it can be checked without a screenshot.
+                panes: nav.terminalPaneRects(nav.activeWorkspace)
             })
         }
 
@@ -582,7 +586,35 @@ Scope {
         // when the grid unmapped, leaving it alive, responsive over JSON-RPC,
         // reporting "Home" — and drawing black.
         // taskbarWindow already sets this; gridWindow was the one that didn't.
-        WlrLayershell.exclusiveZone: 0
+        //
+        // ExclusionMode.Ignore covers it: it maps to a layer-shell exclusive
+        // zone of -1, which reserves nothing (what the Kodi fix needs) AND
+        // ignores every other surface's zone. Do NOT also set `exclusiveZone`
+        // here — writing that property switches the mode back to Normal, which
+        // is exactly how this surface ended up respecting the bar's zone again.
+        //
+        // ...and it must IGNORE the bar's zone, for the same reason
+        // wallpaperWindow does (see its comment). Declining to reserve space is
+        // not the same as declining to be pushed: with a plain exclusiveZone of
+        // 0 the compositor still moved this surface down by the bar's zone on
+        // the terminal workspaces — `hyprctl layers` showed the grid at
+        // `0 179 2560 1261` instead of `0 0 2560 1440`.
+        //
+        // That offset broke two things at once, and both were visible on the TV:
+        //
+        //   1. The backdrop composed itself for 2560x1261 while the wallpaper
+        //      layer behind it composed for 2560x1440, so the animated pattern
+        //      was at a different scale AND 179px out of place. Switching into
+        //      a terminal workspace made that copy briefly visible on top of
+        //      the real one, and the join read as a tear across the screen just
+        //      under the bar — the "top bar distortion".
+        //   2. Every coordinate inside ContentGrid was silently 179px out
+        //      relative to the actual screen, which is why TerminalWorkspace's
+        //      pane overlay never lined up with the real kitty panes.
+        //
+        // On the grid workspaces the bar reserves nothing, so this changes
+        // nothing there.
+        exclusionMode: ExclusionMode.Ignore
 
         // Offset below the bar when it's visible. The grid surface spans the
         // whole screen (the bar reserves no space any more), so without this
@@ -658,3 +690,4 @@ Scope {
     }
 
 }
+

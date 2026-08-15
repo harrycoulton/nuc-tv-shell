@@ -57,6 +57,17 @@ Item {
     readonly property var tiles: (workspaceConfig && workspaceConfig.type === "grid") ? workspaceConfig.tiles : []
     readonly property int tileCount: tiles ? tiles.length : 0
 
+    // Terminal-ness of the page being DRAWN, not the one selected. Everything
+    // that draws has to read this rather than nav.isTerminalWorkspace, for the
+    // same reason as displayedWorkspace above: nav flips the instant a key is
+    // pressed, so the outgoing page would lose its backdrop and its pane
+    // droplets on the first frame of its own exit animation — which is exactly
+    // the pop the transition exists to remove.
+    readonly property bool displayedIsTerminal:
+        !!(workspaceConfig && workspaceConfig.type === "terminal-layout")
+    readonly property bool displayedIsUtil:
+        !!(workspaceConfig && workspaceConfig.key === "util")
+
     // Columns come from the DISPLAYED page's tile count, not nav.gridColumns
     // (which tracks the selected one). Otherwise a 4-tile page on its way out
     // would re-flow into the incoming page's 2-column layout while still
@@ -99,12 +110,45 @@ Item {
     // ---- Backdrop ----
     // Shared with the bar's strip on the terminal workspaces — see Backdrop.qml
     // for what it draws and why it is as plain as it is.
-    Backdrop {
-        id: bgBackdrop
+    // ---- The backdrop, and the holes punched in it ----
+    //
+    // On the grid workspaces this is simply the page's wallpaper.
+    //
+    // On the TERMINAL workspaces it does a second job: it is the cover the pane
+    // reveal uncovers. The panes are real Hyprland windows on a lower layer, so
+    // nothing here can animate them — but this surface sits above them, so
+    // painting the wallpaper across the screen hides them completely, and
+    // punching an expanding droplet-shaped hole per pane uncovers them one at
+    // a time. TerminalWorkspace supplies the mask; this inverts it.
+    //
+    // It works because the cover is pixel-identical to what is behind: both
+    // this and shell.qml's background-layer wallpaper compose for the full
+    // output at offset 0. That was NOT true until gridWindow stopped being
+    // pushed down by the bar's exclusive zone — before that this copy composed
+    // for a 179px-shorter screen, and switching into a terminal workspace
+    // flashed a misaligned, differently-scaled duplicate of the background
+    // across the top of the real one. That flash was the "top bar distortion".
+    Item {
+        id: backdropHost
         anchors.fill: parent
-        source: contentGrid.wallpaperSource
-        nav: contentGrid.navRef
-        visible: !nav || !nav.isTerminalWorkspace || nav.transitioning
+        visible: !contentGrid.displayedIsTerminal || contentGrid.transitioning
+
+        // Only masked while a terminal page is actually transitioning. The
+        // layer is a full-screen offscreen buffer, so it is not something to
+        // leave switched on at rest.
+        layer.enabled: contentGrid.displayedIsTerminal && contentGrid.transitioning
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskInverted: true
+            maskSource: terminalWorkspace.holeMask
+        }
+
+        Backdrop {
+            id: bgBackdrop
+            anchors.fill: parent
+            source: contentGrid.wallpaperSource
+            nav: contentGrid.navRef
+        }
     }
 
     // ---- The shared blurred backdrop every glass element samples ----
@@ -258,21 +302,31 @@ Item {
         }
 
         // Util Workspace — the settings menu (rewritten 2026-08-15).
+        //
+        // `backdropSource: backdropSource` used to be written here and it is a
+        // self-binding: the right-hand side resolves to the property being
+        // assigned, so it bound to itself and stayed null. Every LiquidGlass in
+        // the util menu is gated on that being non-null, so the entire settings
+        // page rendered as flat rectangles with no glass in it at all. Qualify
+        // it — `contentGrid.` — the way the terminal one already did.
         UtilWorkspace {
             id: utilWorkspace
             anchors.fill: parent
             nav: contentGrid.navRef
-            backdropSource: backdropSource
-            visible: nav.isUtilWorkspace
+            backdropSource: contentGrid.backdropSource
+            visible: contentGrid.displayedIsUtil
         }
 
-        // Terminal Workspace — liquid glass reveal overlay over terminal panes
+        // Terminal Workspace — supplies the droplet mask that uncovers the
+        // panes, and the liquid rim that rides its edge. See backdropHost.
         TerminalWorkspace {
             id: terminalWorkspace
             anchors.fill: parent
             nav: contentGrid.navRef
-            backdropSource: backdropSource
-            visible: nav.isTerminalWorkspace
+            backdropSource: contentGrid.backdropSource
+            workspaceId: contentGrid.displayedWorkspace
+            revealed: contentGrid.pageRevealed
+            visible: contentGrid.displayedIsTerminal
         }
     }
 
@@ -287,7 +341,10 @@ Item {
     // Clock, date and VPN, positioned on the bottom right for couch legibility.
     Column {
         id: statusBlock
-        visible: !nav || !nav.isTerminalWorkspace
+        // Displayed page, not the selected one — off nav.isTerminalWorkspace
+        // the clock vanished on the first frame of the transition INTO a
+        // terminal workspace, while the page it belongs to was still leaving.
+        visible: !contentGrid.displayedIsTerminal
         anchors.right: parent.right
         anchors.rightMargin: Theme.sf(140)
         anchors.bottom: parent.bottom

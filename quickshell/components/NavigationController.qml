@@ -452,6 +452,9 @@ Item {
                     const list = JSON.parse(data)
                     openApps = list
                     activeWorkspaceWindowCount = list.length
+                    // The list is for whichever workspace was asked for, which
+                    // is always activeWorkspace here.
+                    cachePaneRects(activeWorkspace, list)
                     console.log("refreshOpenApps(wmList): ws" + activeWorkspace + " window count =", list.length)
                     demoteIfWorkspaceEmptied()
                 } catch(e) {}
@@ -707,6 +710,51 @@ Item {
     readonly property bool isTerminalWorkspace: {
         const ws = currentWorkspaceConfig()
         return !!(ws && ws.type === "terminal-layout")
+    }
+
+    // ---- Where the terminal panes actually ARE, in screen coordinates ----
+    //
+    // The pane overlay used to compute this arithmetically — outer gap, inner
+    // gap, "the left pane is half the width" — and it was out by 171px, because
+    // it added the bar's reserved zone to coordinates that were ALREADY inside
+    // a surface the compositor had pushed down by that same zone, and because
+    // it ran Hyprland's gap values through Theme.sf(). Hyprland's gaps are raw
+    // pixels; scaling them is meaningless. Two independent guesses at a layout
+    // the compositor already knows exactly.
+    //
+    // So the numbers come from `hyprctl clients` via window-manager.sh, which
+    // the dock already runs on every workspace change — no extra shell-out.
+    //
+    // Quickshell's own `Hyprland.toplevels` is NOT usable here, and it looks
+    // like it should be: `lastIpcObject` carries `at`/`size`, but it is only
+    // refreshed on toplevel events, not when the COMPOSITOR resizes a window.
+    // Measured 2026-08-15: it reported [21,21] 2518x1398 (the geometry from
+    // the instant before the bar mapped) while hyprctl said [21,200] 2518x1219.
+    //
+    // Cached per workspace because the list arrives asynchronously: a page
+    // transition needs the rects on the frame it starts, and the panes on a
+    // terminal workspace do not move between visits.
+    property var paneRectCache: ({})
+
+    function cachePaneRects(wsId, list) {
+        const out = []
+        for (let i = 0; i < list.length; i++) {
+            const w = list[i]
+            if (!w || w.w <= 0 || w.h <= 0) continue
+            out.push({ x: w.x, y: w.y, w: w.w, h: w.h })
+        }
+        if (out.length === 0) return
+        const next = Object.assign({}, nav.paneRectCache)
+        next[wsId] = out
+        nav.paneRectCache = next
+    }
+
+    // Rects for a workspace, or [] if none have ever been seen. Callers fall
+    // back to their own layout for the empty case — which is only ever the
+    // first visit to a terminal workspace after a shell start.
+    function terminalPaneRects(wsId) {
+        const c = nav.paneRectCache[wsId]
+        return c ? c : []
     }
 
     // ---- Which workspace is this? Ask by KEY, never by number ----

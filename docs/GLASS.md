@@ -27,6 +27,36 @@ surface. There is no way around this.
 
 ---
 
+## Animating something we do not own: reveal by uncovering
+
+The terminal panes are real windows on a layer BELOW our grid surface. We
+cannot scale them, fade them or mask them — but we sit on top of them, so we
+can **cover** them and animate the cover.
+
+`ContentGrid`'s backdrop is the same wallpaper as the background layer,
+composed for the same full-output rect, so painting it across the screen hides
+the panes completely and is indistinguishable from what is behind them.
+`TerminalWorkspace` supplies a mask of one rounded rect per pane, growing on
+the shared droplet curve from a circle to the pane's own rounded rectangle, and
+`ContentGrid` applies it **inverted** — so each rect is a hole. A khaki rim
+rides the hole's edge and fades out as it completes.
+
+Two things this depends on, both of which have already gone wrong once:
+
+- **The cover must be pixel-aligned with what is behind it.** Our surface used
+  to be pushed down 179px by the bar's exclusive zone while still composing its
+  background for the full screen — a misaligned, differently-scaled duplicate,
+  visible as a tear under the bar on every terminal-workspace switch. Fixed by
+  `exclusionMode: ExclusionMode.Ignore` on `gridWindow`.
+- **The hole's end state must exactly equal the window's geometry**, rounding
+  included (Hyprland's `rounding = 18`, in raw output pixels — Hyprland knows
+  nothing about `Theme.s()`). Any mismatch leaves a sliver of backdrop over the
+  pane corners at rest.
+
+The same pattern works for anything the compositor owns and we merely sit over.
+
+---
+
 ## hyprglass's refraction model
 
 hyprpm builds in an ephemeral `/run/user/1000/hyprpm/` and deletes the source, so

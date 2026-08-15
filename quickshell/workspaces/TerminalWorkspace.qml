@@ -1,13 +1,35 @@
-// TerminalWorkspace.qml — liquid glass droplet reveal & dissolve materialization for terminal panes.
+// TerminalWorkspace.qml — the terminal panes materialising through liquid glass.
 //
-// In-place liquid droplet expansion across the 3 terminal panes on Workspace 5:
-//   - Pane 0: Main left terminal
-//   - Pane 1: Top-right terminal (ASCII Blinking Eye)
-//   - Pane 2: Bottom-right terminal (System / CLI)
+// ---- Why the previous version could not work ----
 //
-// Pure in-place expansion matching the Tile and Bubble materialization model (NO sliding):
-// As real width/height expands outward from a droplet seed (12% -> 100%), the glowing
-// liquid rim and milky lift sweep across each pane region at 60fps with zero GPU lag.
+// It drew an expanding gradient box on TOP of each pane and faded it out. Two
+// things were wrong with that, and the second is the interesting one:
+//
+//   1. It was in the wrong place. It added the bar's reserved zone to
+//      coordinates that were already inside a surface the compositor had
+//      pushed down by that same zone, and it ran Hyprland's gap values through
+//      Theme.sf() — but Hyprland's gaps are raw output pixels and know nothing
+//      about the skin's authored-at-4K scale. Net error: 171px.
+//   2. Even in the right place it would only ever have been a box fading off
+//      over terminals that were ALREADY fully drawn. Nothing was revealed,
+//      because a thing drawn on top of finished content cannot reveal it.
+//
+// ---- What it does now ----
+//
+// The panes are real Hyprland windows on a layer BELOW this surface, so they
+// cannot be animated from here — but they can be COVERED. ContentGrid's
+// backdrop (the same wallpaper, pixel-aligned with the background layer) is
+// painted over the whole screen during a page transition, and this component
+// supplies the mask that punches expanding droplet-shaped holes in it.
+//
+// So the terminal is uncovered from the middle of each pane outward: the hole
+// starts as a small circle and grows into the pane's own rounded rectangle,
+// with a liquid rim riding its edge. It is the same materialise as the app
+// bubbles — geometry expanding under a static glass material — just applied to
+// the hole instead of to the element.
+//
+// It runs in both directions off `revealed`, so leaving a terminal workspace
+// closes the droplets over the panes before the page swaps.
 
 import QtQuick
 import "root:/"
@@ -19,77 +41,180 @@ Item {
     property var nav: null
     property var backdropSource: null
 
-    readonly property real gapOut: Theme.sf(20)
-    readonly property real gapIn: Theme.sf(24)
-    readonly property real topOffset: Theme.sf(Theme.barDimmedBottom) + gapOut
-    readonly property real areaWidth: width - 2 * gapOut
-    readonly property real areaHeight: height - topOffset - gapOut
-    readonly property real paneW: (areaWidth - gapIn) / 2
-    readonly property real paneHHalf: (areaHeight - gapIn) / 2
+    // The workspace being DRAWN, which lags the selected one for the length of
+    // the exit animation. Reading nav.activeWorkspace here would swap the pane
+    // geometry mid-exit — see ContentGrid's note on displayedWorkspace.
+    property int workspaceId: nav ? nav.activeWorkspace : 5
+    property bool revealed: nav ? nav.pageRevealed : true
 
-    readonly property var paneDefs: [
-        { id: 0, x: gapOut, y: topOffset, w: paneW, h: areaHeight },
-        { id: 1, x: gapOut + paneW + gapIn, y: topOffset, w: paneW, h: paneHHalf },
-        { id: 2, x: gapOut + paneW + gapIn, y: topOffset + paneHHalf + gapIn, w: paneW, h: paneHHalf }
-    ]
+    // The mask ContentGrid punches its backdrop with. White = covered,
+    // transparent = revealed, and ContentGrid inverts it.
+    property alias holeMask: maskLayer
 
+    // ---- Pane geometry ----
+    //
+    // Live from Hyprland via nav (see NavigationController.terminalPaneRects).
+    // The fallback below is only reached on the first visit to a terminal
+    // workspace after a shell start, before the window list has been fetched
+    // once.
+    //
+    // These fallback numbers are RAW OUTPUT PIXELS on purpose — do not wrap
+    // them in Theme.sf(). They mirror Hyprland's own config: gaps_out 20 and
+    // gaps_in 12 from hyprland/config/workspaces.lua, border_size 1 from
+    // decorations.lua. A window's reported `at` includes its border, so the
+    // outer inset is 20+1 and the gap between two neighbours is 2*(12+1).
+    readonly property int hyprGapOuter: 21
+    readonly property int hyprGapInner: 26
+    readonly property int hyprRounding: 18
+
+    // What the bar reserves on these workspaces. Same expression shell.qml
+    // derives its exclusiveZone from, so the two cannot drift.
+    readonly property real reservedTop: Theme.s(Theme.barDimmedBottom)
+
+    readonly property var fallbackRects: {
+        const x0 = hyprGapOuter
+        const y0 = reservedTop + hyprGapOuter
+        const w = width - 2 * hyprGapOuter
+        const h = height - y0 - hyprGapOuter
+        if (w <= 0 || h <= 0) return []
+        // The 3-pane layout terminal-layout.sh builds: one full-height pane on
+        // the left, two stacked on the right.
+        const halfW = (w - hyprGapInner) / 2
+        const halfH = (h - hyprGapInner) / 2
+        return [
+            { x: x0,                          y: y0,                          w: halfW, h: h },
+            { x: x0 + halfW + hyprGapInner,   y: y0,                          w: halfW, h: halfH },
+            { x: x0 + halfW + hyprGapInner,   y: y0 + halfH + hyprGapInner,   w: halfW, h: halfH }
+        ]
+    }
+
+    readonly property var paneRects: {
+        const live = nav ? nav.terminalPaneRects(workspaceId) : []
+        return (live && live.length > 0) ? live : fallbackRects
+    }
+
+    // ---- The mask ----
+    //
+    // Never drawn directly — ContentGrid uses it as an inverted mask source, so
+    // every white pixel here is a pixel of backdrop that gets removed and a
+    // pixel of terminal that shows through.
+    Item {
+        id: maskLayer
+        anchors.fill: parent
+        visible: false
+        layer.enabled: true
+
+        Repeater {
+            model: root.paneRects
+
+            delegate: Item {
+                required property int index
+                required property var modelData
+
+                GlassReveal {
+                    id: reveal
+                    revealed: root.revealed
+                    index: parent.index
+                    stagger: Theme.revealStagger
+                    inDuration: Theme.revealIn
+                    outStagger: Theme.revealOutStagger
+                    outDuration: Theme.revealOut
+                }
+
+                // Same droplet curve the tiles and the bubbles use, so the
+                // whole shell expands at one rate.
+                readonly property real f: 0.12 + 0.88 * Math.pow(reveal.progress, 0.75)
+                readonly property real dw: Math.max(2, modelData.w * f)
+                readonly property real dh: Math.max(2, modelData.h * f)
+
+                // Starts as a circle, ends as the window's own rounded
+                // rectangle. That end state matters: any mismatch leaves a
+                // sliver of backdrop over the pane's corners at rest.
+                readonly property real dr:
+                    root.hyprRounding
+                    + (Math.min(dw, dh) / 2 - root.hyprRounding) * (1.0 - reveal.progress)
+
+                // Exposed so the rim layer can ride the same numbers rather
+                // than recomputing them and drifting.
+                readonly property real dx: modelData.x + (modelData.w - dw) / 2
+                readonly property real dy: modelData.y + (modelData.h - dh) / 2
+
+                Rectangle {
+                    x: parent.dx
+                    y: parent.dy
+                    width: parent.dw
+                    height: parent.dh
+                    radius: parent.dr
+                    color: "white"
+                    // Gone entirely at p=0 so a fully-covered page has no
+                    // stray 2px dot in the middle of each pane.
+                    opacity: reveal.progress > 0.001 ? 1.0 : 0.0
+                }
+            }
+        }
+    }
+
+    // ---- The rim ----
+    //
+    // Drawn normally, over the masked backdrop, so it reads as the meniscus at
+    // the edge of the hole. Two rings: a bright inner hairline and a wider,
+    // softer khaki bloom just outside it.
+    //
+    // It fades out as the droplet completes — at rest there is no ring around
+    // a terminal pane, only the pane.
     Repeater {
-        model: root.paneDefs
+        model: root.paneRects
 
         delegate: Item {
-            id: paneItem
-
-            x: modelData.x
-            y: modelData.y
-            width: modelData.w
-            height: modelData.h
-
-            readonly property int paneIndex: index
+            required property int index
+            required property var modelData
 
             GlassReveal {
-                id: reveal
-                revealed: root.nav ? root.nav.pageRevealed : true
-                index: paneItem.paneIndex
+                id: rimReveal
+                revealed: root.revealed
+                index: parent.index
                 stagger: Theme.revealStagger
                 inDuration: Theme.revealIn
                 outStagger: Theme.revealOutStagger
                 outDuration: Theme.revealOut
             }
 
-            // In-place liquid droplet expansion: expanding real geometry
-            readonly property real revealedW: Math.max(4, Math.round(width * (0.12 + 0.88 * Math.pow(reveal.progress, 0.75))))
-            readonly property real revealedH: Math.max(4, Math.round(height * (0.12 + 0.88 * Math.pow(reveal.progress, 0.75))))
+            readonly property real p: rimReveal.progress
+            readonly property real f: 0.12 + 0.88 * Math.pow(p, 0.75)
+            readonly property real dw: Math.max(2, modelData.w * f)
+            readonly property real dh: Math.max(2, modelData.h * f)
+            readonly property real dr:
+                root.hyprRounding + (Math.min(dw, dh) / 2 - root.hyprRounding) * (1.0 - p)
+            readonly property real dx: modelData.x + (modelData.w - dw) / 2
+            readonly property real dy: modelData.y + (modelData.h - dh) / 2
 
-            // Expanding liquid glass droplet container (in-place, centered)
-            Item {
-                id: dropletBody
-                anchors.centerIn: parent
-                width: paneItem.revealedW
-                height: paneItem.revealedH
-                visible: reveal.progress < 0.999
-                opacity: Math.min(1.0, reveal.progress * 3.0)
+            // Present through the middle of the sweep and gone at both ends:
+            // nothing to see before the droplet exists, and nothing left
+            // ringing the pane once it has arrived.
+            readonly property real rimAlpha: Math.sin(Math.PI * Math.min(1, Math.max(0, p)))
 
-                // Liquid glass milky lift fill during sweep
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.sf(20)
-                    gradient: Gradient {
-                        orientation: Gradient.Vertical
-                        GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.25 * (1.0 - reveal.progress)) }
-                        GradientStop { position: 0.55; color: Qt.rgba(0.741, 0.718, 0.420, 0.14 * (1.0 - reveal.progress)) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.45 * (1.0 - reveal.progress)) }
-                    }
-                }
+            // Soft outer bloom.
+            Rectangle {
+                x: parent.dx - Theme.sf(10)
+                y: parent.dy - Theme.sf(10)
+                width: parent.dw + Theme.sf(20)
+                height: parent.dh + Theme.sf(20)
+                radius: parent.dr + Theme.sf(10)
+                color: "transparent"
+                border.width: Math.max(1, Theme.sf(10))
+                border.color: Qt.rgba(0.741, 0.718, 0.420, 0.20 * parent.rimAlpha)
+            }
 
-                // Glowing perimeter liquid rim during expansion
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.sf(20)
-                    color: "transparent"
-                    border.width: 2.0
-                    border.color: Qt.rgba(0.88, 0.84, 0.48, (1.0 - reveal.progress) * 0.90)
-                    opacity: 1.0 - reveal.progress
-                }
+            // Bright meniscus.
+            Rectangle {
+                x: parent.dx
+                y: parent.dy
+                width: parent.dw
+                height: parent.dh
+                radius: parent.dr
+                color: "transparent"
+                border.width: Math.max(1, Theme.sf(3))
+                border.color: Qt.rgba(0.88, 0.84, 0.48, 0.85 * parent.rimAlpha)
             }
         }
     }
