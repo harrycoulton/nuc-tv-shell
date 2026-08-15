@@ -3,15 +3,8 @@
 #
 # Per CLAUDE.md Workspace 5 (Terminal): left half is ALWAYS Claude Code
 # (not a plain shell — resolved 2026-08-13). Right-top quarter runs
-# Asciiquarium on a loop (decided 2026-08-13 — this is a real terminal
-# program auto-running in its own pane, NOT a revival of the QML
-# blinking-eye idea that was tried and removed earlier the same day; that
-# was UI-layer ambient decoration, this is just another terminal command).
+# the ASCII Blinking Eye animation on a loop (system/blinking-eye/eye-loop.sh).
 # Right-bottom quarter is a plain, blank user terminal.
-#
-# Asciiquarium needs the `asciiquarium` package (Arch `extra` repo, pulls
-# in perl-term-animation) — install with the user's own sudo, this script
-# never touches package management: `sudo pacman -S asciiquarium`
 #
 # Each pane still gets a distinct --title (nuc-ai-terminal /
 # nuc-user-terminal-1 / nuc-user-terminal-2) for clarity in `hyprctl
@@ -139,8 +132,8 @@ log "Launching left pane (Claude Code, always)..."
 spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e $CLAUDE_BIN"
 sleep 0.4
 
-log "Launching top-right pane (splits left/right via dwindle; Asciiquarium, auto-running, restarts if it ever exits)..."
-spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $SCRIPT_DIR/asciiquarium-loop.sh"
+log "Launching top-right pane (splits left/right via dwindle; Blinking Eye ASCII, auto-running)..."
+spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $SCRIPT_DIR/blinking-eye/eye-loop.sh"
 sleep 0.4
 
 # Focus nuc-user-terminal-1 so dwindle splits the right pane rather than
