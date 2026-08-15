@@ -173,7 +173,20 @@ Item {
         }
 
         // ---- Icons ----
+        //
+        // The row runs the same glass dissolve as the content page, off the same
+        // nav.dissolvePhase, so the icons ripple and re-form in lockstep with it
+        // rather than snapping while the page below is still mid-transition.
+        //
+        // Note this is the ONE way to get glass onto the icons. hyprglass works
+        // per Wayland surface and all seven icons live inside a single surface
+        // (nuc-tv-shell-bar), so the compositor sees one pill, not seven icons.
+        // Giving each icon its own layer surface would technically expose them
+        // to hyprglass, but that means seven more layer-shell surfaces on a
+        // shell that has had repeated trouble with surface lifecycle — not worth
+        // it for a material effect a shader does here for nothing.
         Row {
+            id: iconRow
             anchors.centerIn: parent
             spacing: bar.gap
 
@@ -263,6 +276,36 @@ Item {
                     }
                 }
             }
+        }
+
+        // ---- The dissolve pass over the icons ----
+        //
+        // Alive only while a transition is running. That gating matters: a live
+        // ShaderEffectSource rebuilds a render target EVERY frame for as long as
+        // it exists, and this shell has already paid ~30% of a core once for
+        // leaving full-surface work running at rest (checkpoint 19). Here it
+        // costs ~520ms per workspace change and nothing in between.
+        ShaderEffectSource {
+            id: iconSource
+            anchors.fill: iconRow
+            sourceItem: iconRow
+            live: nav.transitioning
+            hideSource: nav.transitioning
+            visible: false
+            recursive: false
+        }
+
+        ShaderEffect {
+            anchors.fill: iconRow
+            visible: nav.transitioning
+            blending: true
+
+            property variant source: iconSource
+            property real phase: nav.dissolvePhase
+            property real direction: nav.dissolveDirection
+            property real aspect: height > 0 ? width / height : 1.0
+
+            fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
         }
     }
 }

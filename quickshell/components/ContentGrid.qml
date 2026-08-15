@@ -130,55 +130,19 @@ Item {
     // distortion peaks and its alpha reaches zero. That is what makes this an
     // out-THEN-in rather than a crossfade: the outgoing page is genuinely gone
     // before the incoming one exists.
-    property real dissolvePhase: 0.0
-    property bool transitioning: false
-    property real dissolveDirection: 1.0
-
-    SequentialAnimation {
-        id: pageDissolve
-
-        ScriptAction { script: contentGrid.transitioning = true }
-
-        // Out. Faster than the return: leaving should feel decisive.
-        NumberAnimation {
-            target: contentGrid
-            property: "dissolvePhase"
-            from: 0.0
-            to: 0.5
-            duration: 190
-            easing.type: Easing.InQuad
-        }
-
-        // The swap, at peak warp and zero alpha.
-        ScriptAction {
-            script: contentGrid.displayedWorkspace = contentGrid.nav.activeWorkspace
-        }
-
-        // In. Longer, and eased out, so the new page settles rather than snaps.
-        NumberAnimation {
-            target: contentGrid
-            property: "dissolvePhase"
-            from: 0.5
-            to: 1.0
-            duration: 330
-            easing.type: Easing.OutQuart
-        }
-
-        ScriptAction {
-            script: {
-                contentGrid.transitioning = false
-                contentGrid.dissolvePhase = 0.0
-            }
-        }
-    }
+    // The phase itself lives on NavigationController, not here, because the
+    // selector bar's icons dissolve on the SAME curve — two independent
+    // animations would drift apart within a few switches and the bar and the
+    // page would visibly disagree about when the swap happened.
+    readonly property real dissolvePhase: nav ? nav.dissolvePhase : 0.0
+    readonly property bool transitioning: nav ? nav.transitioning : false
+    readonly property real dissolveDirection: nav ? nav.dissolveDirection : 1.0
 
     Connections {
         target: contentGrid.nav
-        function onActiveWorkspaceChanged() {
-            // Which way along the bar, so the warp leans with the movement.
-            contentGrid.dissolveDirection =
-                contentGrid.nav.activeWorkspace >= contentGrid.displayedWorkspace ? 1.0 : -1.0
-            pageDissolve.restart()
+        // Fired at peak distortion / zero alpha, which is what hides the swap.
+        function onPageSwapPoint() {
+            contentGrid.displayedWorkspace = contentGrid.nav.activeWorkspace
         }
     }
 
