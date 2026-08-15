@@ -34,11 +34,34 @@ Item {
     property var nav: null
     readonly property var navRef: nav
 
-    readonly property var workspaceConfig: nav ? nav.currentWorkspaceConfig() : null
+    // ---- What page is DRAWN, versus what page is selected ----
+    //
+    // These are deliberately not the same thing. nav.activeWorkspace changes the
+    // instant a key is pressed; displayedWorkspace lags behind it for the length
+    // of the exit animation, so the outgoing page can actually be seen leaving
+    // instead of being replaced on the same frame. Everything that draws reads
+    // displayedWorkspace — read nav.activeWorkspace here and the old page's
+    // tiles get swapped for the new ones mid-exit, which is exactly the pop that
+    // the animation exists to remove.
+    property int displayedWorkspace: nav ? nav.activeWorkspace : 1
+
+    function configForWorkspace(id) {
+        const list = nav ? nav.workspaces : []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id) return list[i]
+        }
+        return null
+    }
+
+    readonly property var workspaceConfig: configForWorkspace(displayedWorkspace)
     readonly property var tiles: (workspaceConfig && workspaceConfig.type === "grid") ? workspaceConfig.tiles : []
     readonly property int tileCount: tiles ? tiles.length : 0
 
-    readonly property int cols: Math.max(1, nav.gridColumns)
+    // Columns come from the DISPLAYED page's tile count, not nav.gridColumns
+    // (which tracks the selected one). Otherwise a 4-tile page on its way out
+    // would re-flow into the incoming page's 2-column layout while still
+    // visible, and the tiles would jump sideways as they faded.
+    readonly property int cols: Math.max(1, nav ? nav.columnsForCount(tileCount) : 1)
     readonly property int rows: Math.max(1, Math.ceil(tileCount / cols))
 
     readonly property real tileW: Theme.sf(Theme.gridTileWidth)
@@ -88,34 +111,75 @@ Item {
         variant: "frame"
     }
 
-    // ---- Workspace enter transition ----
+    // ---- Workspace page transition: the glass dissolve ----
     //
-    // Hyprland's own `workspaces` animation leaf CANNOT do this. Workspace
-    // animations move WINDOWS between workspaces, and the tiles are not windows
-    // — they are drawn inside one layer surface (nuc-tv-shell-grid) that belongs
-    // to the monitor, not to any workspace. Switching from Media to Audio moves
-    // no window at all on this shell, so the compositor has nothing to animate
-    // and the tiles would just pop. It has to be done here.
+    // Hyprland's own `workspaces` animation leaf CANNOT do this, and it is worth
+    // being precise about why, because it looks like it should. Workspace
+    // animations move WINDOWS. The tiles are not windows — they are drawn inside
+    // one layer surface (nuc-tv-shell-grid) which belongs to the MONITOR, not to
+    // any workspace, and which never moves. Going from Media to Audio moves no
+    // window at all on this shell, so the compositor has nothing to animate.
+    // Same reason hyprglass cannot touch this: both pages are inside one
+    // surface, and hyprglass works per surface.
     //
-    // Enter-only, deliberately: an exit animation would have to hold the OLD
-    // workspace's tiles on screen after the model already changed, which means
-    // keeping a second copy of the model alive purely to animate it away. The
-    // arrival is what reads as movement anyway.
-    property real enterPhase: 1.0
+    // So the glass has to be drawn here, and shaders/glass_dissolve.frag is it —
+    // the real thing from CLAUDE.md's "Glass Dissolve" section (lens warp,
+    // ripple, chromatic split) rather than a fade dressed up as one.
+    //
+    // The page content swaps at phase 0.5, which is where the shader's
+    // distortion peaks and its alpha reaches zero. That is what makes this an
+    // out-THEN-in rather than a crossfade: the outgoing page is genuinely gone
+    // before the incoming one exists.
+    property real dissolvePhase: 0.0
+    property bool transitioning: false
+    property real dissolveDirection: 1.0
 
-    NumberAnimation {
-        id: enterAnim
-        target: contentGrid
-        property: "enterPhase"
-        from: 0.0
-        to: 1.0
-        duration: 420
-        easing.type: Easing.OutQuint
+    SequentialAnimation {
+        id: pageDissolve
+
+        ScriptAction { script: contentGrid.transitioning = true }
+
+        // Out. Faster than the return: leaving should feel decisive.
+        NumberAnimation {
+            target: contentGrid
+            property: "dissolvePhase"
+            from: 0.0
+            to: 0.5
+            duration: 190
+            easing.type: Easing.InQuad
+        }
+
+        // The swap, at peak warp and zero alpha.
+        ScriptAction {
+            script: contentGrid.displayedWorkspace = contentGrid.nav.activeWorkspace
+        }
+
+        // In. Longer, and eased out, so the new page settles rather than snaps.
+        NumberAnimation {
+            target: contentGrid
+            property: "dissolvePhase"
+            from: 0.5
+            to: 1.0
+            duration: 330
+            easing.type: Easing.OutQuart
+        }
+
+        ScriptAction {
+            script: {
+                contentGrid.transitioning = false
+                contentGrid.dissolvePhase = 0.0
+            }
+        }
     }
 
     Connections {
         target: contentGrid.nav
-        function onActiveWorkspaceChanged() { enterAnim.restart() }
+        function onActiveWorkspaceChanged() {
+            // Which way along the bar, so the warp leans with the movement.
+            contentGrid.dissolveDirection =
+                contentGrid.nav.activeWorkspace >= contentGrid.displayedWorkspace ? 1.0 : -1.0
+            pageDissolve.restart()
+        }
     }
 
     // ---- Tiles ----
@@ -153,18 +217,8 @@ Item {
             model: contentGrid.tiles
 
             delegate: Tile {
-                // Staggered arrival: each tile's own phase lags the one before
-                // it, so they land left-to-right rather than as a single block.
-                // The window is wider than 1.0 so the last tile still completes
-                // — a naive `phase - index * step` clips the tail off.
-                readonly property real reveal: Math.max(0.0, Math.min(1.0,
-                    contentGrid.enterPhase * (contentGrid.tileCount + 2) - index))
-
                 x: contentGrid.tileX(index)
-                y: contentGrid.tileY(index) + (1.0 - reveal) * Theme.sf(80)
-                opacity: reveal
-                scale: 0.94 + 0.06 * reveal
-
+                y: contentGrid.tileY(index)
                 width: contentGrid.tileW
                 height: contentGrid.tileH
 
@@ -181,6 +235,41 @@ Item {
                 }
             }
         }
+    }
+
+    // ---- The dissolve pass ----
+    //
+    // Only alive during a transition, and that gating is not a micro-optimisation
+    // — a live ShaderEffectSource means an extra full-screen render target
+    // rebuilt EVERY FRAME, forever, on an Iris Plus 640. The ambient background
+    // animations already cost this shell ~30% of a core once for exactly that
+    // kind of always-on full-surface work (checkpoint 19). `live` follows
+    // `transitioning`, so the cost exists for ~520ms per workspace change and is
+    // zero the rest of the time.
+    //
+    // hideSource swaps the real tile layer out for the shaded copy for the
+    // duration, so the two are never on screen together.
+    ShaderEffectSource {
+        id: tileSource
+        anchors.fill: parent
+        sourceItem: tileLayer
+        live: contentGrid.transitioning
+        hideSource: contentGrid.transitioning
+        visible: false
+        recursive: false
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        visible: contentGrid.transitioning
+        blending: true
+
+        property variant source: tileSource
+        property real phase: contentGrid.dissolvePhase
+        property real direction: contentGrid.dissolveDirection
+        property real aspect: height > 0 ? width / height : 1.0
+
+        fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
     }
 
     // ---- Bottom-right status block ----

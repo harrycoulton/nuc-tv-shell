@@ -58,12 +58,51 @@ Item {
                         "pos:", position, "vol:", ambientAudioOut.volume)
         }
 
-        // Duration is only known once the media has actually loaded, which is
-        // also the earliest point a seek can land. This is the login path.
-        onDurationChanged: {
-            if (ambientPlayer.duration <= 0) return
+        // ⚠ DO NOT seek off onDurationChanged. That was the bug that made the
+        // track "keep starting from the beginning" even after setPosition was
+        // fixed, and it is a nasty one because the log looked correct.
+        //
+        // duration arrives PROGRESSIVELY while the file loads: for this 60-minute
+        // mp3 the first non-zero value is a few seconds, not 3590225ms. seekRandom
+        // computes `duration - 30000`, clamps that to 0, and so picks a random
+        // offset inside a zero-length window — i.e. 0. It then logged a perfectly
+        // reasonable "Random seek to: 8 s" and the guard against re-seeking a
+        // playing track meant the real duration, arriving milliseconds later,
+        // never got a second chance.
+        //
+        // mediaStatus is the signal that actually means "loaded, duration final".
+        onMediaStatusChanged: {
+            if (soundManager.initialSeekDone) return
             if (!soundManager.ambientEnabled) return
-            if (soundManager.isPlaying) return
+            if (mediaStatus !== MediaPlayer.LoadedMedia
+                && mediaStatus !== MediaPlayer.BufferedMedia) return
+            // Belt and braces: a plausible duration, not just a non-zero one.
+            if (ambientPlayer.duration < 60000) return
+
+            soundManager.initialSeekDone = true
+            console.log("[SoundManager] Media loaded (status", mediaStatus,
+                        "duration", ambientPlayer.duration, ") — seeking to a random offset")
+            soundManager.seekRandom()
+            if (soundManager.shouldAmbientPlay()) soundManager.fadeIn()
+        }
+    }
+
+    // Set once the track has really loaded and had its one random start applied.
+    property bool initialSeekDone: false
+
+    // Last-resort catch. If mediaStatus never reaches a loaded state in a way we
+    // recognise — a backend quirk, a slow read of a 57MB file — this still gets
+    // the track off the beginning rather than leaving it playing from 0 forever,
+    // which is the exact symptom the user reported.
+    Timer {
+        interval: 4000
+        running: !soundManager.initialSeekDone && soundManager.ambientEnabled
+        repeat: true
+        onTriggered: {
+            if (soundManager.initialSeekDone) return
+            if (ambientPlayer.duration < 60000) return
+            soundManager.initialSeekDone = true
+            console.log("[SoundManager] Fallback seek — mediaStatus never reported loaded")
             soundManager.seekRandom()
             if (soundManager.shouldAmbientPlay()) soundManager.fadeIn()
         }
@@ -105,7 +144,14 @@ Item {
     // nothing (the log said "Random seek to: 2486s" while position stayed 0 for
     // weeks). setPosition() is the only thing that actually seeks.
     function seekRandom() {
-        if (ambientPlayer.duration <= 10000) return
+        // Refuse to seek against a duration that is still loading. Without this
+        // the clamp below silently collapses the random window to zero and
+        // "random" always means the very beginning — see onMediaStatusChanged.
+        if (ambientPlayer.duration < 60000) {
+            console.log("[SoundManager] seekRandom skipped — duration not settled yet:",
+                        ambientPlayer.duration)
+            return
+        }
         const maxSeek = Math.max(0, ambientPlayer.duration - 30000)
         const randomPos = Math.floor(Math.random() * maxSeek)
         ambientPlayer.setPosition(randomPos)
