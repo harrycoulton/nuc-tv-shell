@@ -1,0 +1,790 @@
+# NUC TV Shell — completed tickets (archive)
+
+> Split out of `TICKETS.md` on 2026-08-15 to keep the live ticket file small.
+> Nothing here is actionable; it is kept for the acceptance criteria and the
+> verification notes, which record how things were actually tested.
+
+## Phase 0: Project & System Foundation
+
+### [x] T-001: Repo & directory structure
+
+**Description**: Initialise the git repo with the project skeleton. No functional code — just the directory tree, placeholder files, and config scaffolds so all future tickets have a home.
+
+**What to do**:
+- Create the repo at `~/nuc-tv-shell`
+- Create the full directory tree per CLAUDE.md's Quickshell/QML Structure section
+- Create `system/packages.txt` listing every package (hyprland, quickshell-git, kodi, mixxx, nicotine+, steam, chromium, foot, wofi, pipewire, wireplumber, brightnessctl, playerctl, nordvpn-bin)
+- Create `system/setup.sh` as a stub that echoes install steps
+- Create placeholder QML files (empty with a root `Item {}`)
+- Create `quickshell/config.json` with the workspace/tile schema (names, icons, commands — values can be placeholders)
+- Init git, make first commit
+
+**Files created**:
+```
+nuc-tv-shell/
+  CLAUDE.md                        # copy from kodisetup/CLAUDE.md
+  hyprland/
+    hyprland.conf                  # empty placeholder
+  quickshell/
+    shell.qml
+    components/
+      SelectorBar.qml
+      ContentGrid.qml
+      Tile.qml
+      FocusIndicator.qml
+      SmokeTransition.qml
+      GlassSurface.qml
+      LiquidSlider.qml
+      AudioOutputSelector.qml
+      NavigationController.qml
+    workspaces/
+      MediaWorkspace.qml
+      DJWorkspace.qml
+      UtilWorkspace.qml
+      GamingWorkspace.qml
+      TerminalWorkspace.qml
+      PCWorkspace.qml
+    shaders/
+      smoke.frag
+      metaball.frag
+      glass.frag
+      glow.frag
+    config.json
+  vpn/
+    nord-monitor.sh
+  system/
+    packages.txt
+    setup.sh
+    terminal-layout.sh
+    autologin.conf
+```
+
+**Acceptance criteria**:
+- [x] Repo initialised with `.git`
+- [x] All directories and placeholder files exist
+- [x] `packages.txt` contains complete package list
+- [x] `config.json` has valid JSON with workspace/tile schema
+- [x] First commit made with message "T-001: project skeleton"
+
+**Done 2026-08-13.** One deviation from the file list above: `hyprland/hyprland.conf` became `hyprland/hyprland.lua`, since the real Hyprland install on this machine (0.56.2) confirmed uses the Lua config format, not Hyprlang `.conf`.
+
+**Tests**:
+```bash
+# Verify structure
+find ~/nuc-tv-shell -type f | sort
+# Should list all files above
+
+# Verify packages list is complete
+wc -l system/packages.txt
+# Should be 15+ packages
+
+# Verify config.json is valid
+python3 -c "import json; json.load(open('quickshell/config.json'))"
+
+# Verify git
+git log --oneline
+# Should show initial commit
+```
+
+**Dependencies**: None
+
+---
+
+
+## Phase 2: Hyprland Base Config
+
+### [x] T-006: Hyprland base configuration
+
+**Description**: Create a minimal working Hyprland config for the NUC. This is the foundation that everything else builds on. Includes monitor setup, input configuration for the Rii i8, 6 workspaces, and temporary dev keybinds.
+
+**IMPORTANT**: Hyprland may have moved to Lua-based config. The FIRST thing to do in this ticket is check `hyprland --version` and consult the current Hyprland docs/wiki to determine the correct config format. All examples in CLAUDE.md use the old Hyprlang format and may need rewriting.
+
+**What to do**:
+- Check Hyprland version and config format
+- Write `hyprland/hyprland.conf` (or `.lua`):
+  - Monitor: `monitor=,preferred,auto,1` (auto-detect, native res)
+  - Input section: keyboard (UK layout if needed), touchpad sensitivity for Rii i8
+  - Define 6 workspaces (named if supported: Media, DJ, Util, Gaming, Terminal, PC)
+  - Temporary dev keybinds: `Super+1` through `Super+6` for workspace switching (removed in T-020)
+  - `Super+Q` to close active window
+  - `Super+Return` to open terminal (foot)
+  - Autostart: `exec-once = quickshell` (commented out until T-009)
+  - Gaps: 0 (fullscreen TV feel, no wasted pixels)
+  - Borders: minimal
+  - Animations: disable or minimal (Quickshell handles visual transitions)
+- Update CLAUDE.md if config format has changed
+
+**Acceptance criteria**:
+- [x] Hyprland starts without errors on the NUC — `hyprctl configerrors` clean
+      (re-confirmed 2026-08-14 after the display change)
+- [x] TV displays at correct resolution (1080p or native) — **native 4K@60**.
+      `hyprctl monitors` committed mode `3840x2160@60.00000` as of 2026-08-14.
+      Sat at @30 for days; root cause was the TV's HDMI 3 being an
+      HDMI-1.4-only input, fixed by moving the cable to HDMI 1. Full write-up
+      in `hyprland/config/monitors.lua`.
+- [x] Rii i8 keyboard input works (type in a terminal) — user-confirmed
+      on-hardware; `hyprctl devices` shows it as `mini-keyboard`, `us` layout
+- [x] Rii i8 touchpad moves the cursor — works; `sensitivity = 1.0` needed.
+      NB: a later "touchpad dead" scare was traced to hardware (battery/RF),
+      not config — see CONTEXT.md before chasing it again
+- [x] Can switch between 6 workspaces with Super+1-6 — user-confirmed; all 6
+      exist and are persistent per `hyprctl workspaces`
+- [x] `Super+Return` opens a terminal — user-confirmed. NB: terminal is now
+      **kitty**, not foot (switched during T-008); `$TERMINAL` in
+      `variables.lua` is the single source of truth
+- [x] `Super+Q` closes active window — user-confirmed
+- [x] No visual glitches or rendering issues — user-confirmed at the TV
+
+**Tests**:
+```bash
+# Verify Hyprland running
+hyprctl version
+hyprctl monitors
+# Should show the TV at correct resolution
+
+# Verify workspaces exist
+hyprctl workspaces
+# Should list workspaces 1-6
+
+# Verify input
+hyprctl devices
+# Should list Rii i8 keyboard and touchpad
+
+# Verify keybinds work (manual)
+# Super+1 through Super+6 — workspace switches
+# Super+Return — terminal opens
+# Super+Q — terminal closes
+
+# Check for errors in log
+journalctl --user -u hyprland --no-pager | grep -i error
+```
+
+**Dependencies**: T-002
+
+---
+
+### [x] T-008: Terminal workspace layout (Hyprland)
+
+**Description**: Create a script that spawns the 3-pane terminal layout on workspace 5: left half for AI (Claude Code), right top quarter and right bottom quarter for user terminals. Uses Hyprland's IPC to position windows.
+
+**What to do**:
+- Write `system/terminal-layout.sh`:
+  - Switch to workspace 5
+  - Launch foot (or kitty) — this becomes the left master pane
+  - Launch a second foot — Hyprland tiles it to the right
+  - Launch a third foot — Hyprland stacks it with the second, creating the quarter layout
+  - Use `hyprctl dispatch` to ensure correct sizing if auto-tiling doesn't produce the right layout:
+    - Left pane: 50% width, 100% height
+    - Right top: 50% width, 50% height
+    - Right bottom: 50% width, 50% height
+  - Left terminal always launches Claude Code (decided 2026-08-13 — not optional, not a plain shell)
+- Make the script idempotent: check if terminals already exist on ws5 before launching new ones
+
+**Acceptance criteria**:
+- [ ] Running the script creates exactly 3 terminal windows on workspace 5
+- [ ] Layout is: left half | right top quarter / right bottom quarter
+- [ ] Left terminal is visually larger (half screen)
+- [ ] Running the script again when terminals exist does NOT create duplicates
+- [ ] Closing one terminal and re-running the script restores the layout
+- [ ] All three terminals are functional (can type commands)
+
+**Tests**:
+```bash
+# Clean slate
+hyprctl dispatch "hl.dsp.focus({workspace = 5})"
+# Kill any existing terminals on ws5.
+# NOTE: do NOT use `hyprctl dispatch closewindow address:$addr` here — on this
+# build the address-targeted close silently closes only the FOCUSED window and
+# returns "ok" regardless. Kill by pid instead.
+for pid in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .pid'); do
+  kill "$pid"
+done
+
+# Run the script
+bash system/terminal-layout.sh
+
+# Verify 3 windows on workspace 5
+COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
+echo "Windows on ws5: $COUNT"
+[ "$COUNT" -eq 3 ] && echo "OK" || echo "FAIL: expected 3"
+
+# Verify layout (check sizes)
+hyprctl clients -j | jq '.[] | select(.workspace.id==5) | {class, size, at}'
+# Left terminal should be ~960x1080 at 0,0
+# Right top should be ~960x540 at 960,0
+# Right bottom should be ~960x540 at 960,540
+
+# Idempotency test
+bash system/terminal-layout.sh
+COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
+echo "Windows after re-run: $COUNT"
+[ "$COUNT" -eq 3 ] && echo "OK: idempotent" || echo "FAIL: duplicated"
+```
+
+**Dependencies**: T-006
+
+---
+
+
+## Phase 3: Quickshell Skeleton
+
+### [x] T-009: Quickshell entry point & layer shell surface
+
+**Description**: Get Quickshell running as a layer-shell surface on top of Hyprland. This is the "hello world" — a fullscreen dark surface that captures keyboard input. Proves the stack works before building any UI.
+
+**What to do**:
+- Write `quickshell/shell.qml`:
+  - Import Quickshell modules (check Quickshell docs for current API)
+  - Create a `PanelWindow` (or `LayerShellWindow` — verify against current Quickshell API)
+  - Anchor to fill the entire screen
+  - Set layer to `overlay` or `top` (must be above normal windows for workspaces 1-4)
+  - Set background color to `#0A0A0A`
+  - Enable keyboard interactivity (`keyboardFocus: true` or equivalent)
+  - Add a `Keys.onPressed` handler that logs key events to console
+- Uncomment the `exec-once = quickshell` line in Hyprland config
+- Verify Quickshell starts automatically with Hyprland
+
+**Acceptance criteria**:
+- [ ] Quickshell launches automatically when Hyprland starts
+- [ ] A dark (#0A0A0A) fullscreen surface covers the screen
+- [ ] Pressing arrow keys logs events to Quickshell's stdout/journal
+- [ ] Pressing other keys (letters, Enter, Escape) also logs
+- [ ] The surface appears on top of any Hyprland windows
+- [ ] Quickshell process stays running (no crash loops)
+
+**Tests**:
+```bash
+# Verify Quickshell is running
+pgrep -a quickshell
+
+# Check for errors
+journalctl --user -u quickshell --no-pager 2>/dev/null || \
+  journalctl --user | grep -i quickshell | tail -20
+
+# Verify layer shell surface exists
+# (press keys and watch logs)
+journalctl --user -f | grep -i "key"
+# Press arrows, Enter, Escape — should see log output
+
+# Verify it survives Hyprland reload
+hyprctl reload
+sleep 2
+pgrep -a quickshell && echo "OK: still running" || echo "FAIL: crashed on reload"
+```
+
+**Dependencies**: T-006
+
+---
+
+### [x] T-010: Navigation state machine
+
+**Description**: Implement the core three-state navigation model (SELECTOR / GRID / APP_RUNNING) that governs all keyboard input routing. No visual UI yet — this is pure logic with console logging. This is the brain of the entire TV interface.
+
+**What to do**:
+- Create `quickshell/components/NavigationController.qml` (or a JS module):
+  - Property `state`: one of `"selector"`, `"grid"`, `"app_running"`
+  - Property `activeWorkspace`: integer 1-6
+  - Property `focusedTile`: integer (index within current workspace grid)
+  - Property `gridColumns`: columns in current workspace grid (for row detection)
+  - State transitions:
+    - **SELECTOR**: Left/Right changes `activeWorkspace`, dispatches Hyprland workspace switch. Down -> GRID (set focusedTile to 0).
+    - **GRID**: Left/Right/Up/Down navigates `focusedTile`. Up from top row (focusedTile < gridColumns) -> SELECTOR. Enter -> APP_RUNNING.
+    - **APP_RUNNING**: Escape -> GRID. All other keys pass through.
+  - Workspace switch uses Hyprland IPC. RESOLVED on-hardware: the classic
+    string form (`Hyprland.dispatch("workspace", "N")` / `hyprctl dispatch
+    workspace N`) silently fails on this Lua-configured build — it logs a WARN
+    in Quickshell's Hyprland IPC log and never throws. Use the Lua dispatcher
+    expression instead: `hl.dsp.focus({workspace = N})`.
+  - Special cases: workspaces 5 (Terminal) and 6 (PC) skip GRID state — Down from SELECTOR goes directly to Hyprland windows (release keyboard grab)
+  - Console log every state transition: `"STATE: selector -> grid (workspace 1, tile 0)"`
+- Wire into `shell.qml` key handler
+
+**Acceptance criteria**:
+- [ ] Starting state is `selector` on workspace 1
+- [ ] Left/Right in selector cycles through workspaces 1-6 (wraps or clamps — decide)
+- [ ] Workspace switch triggers actual Hyprland workspace change (visible in `hyprctl activeworkspace`)
+- [ ] Down from selector enters grid state
+- [ ] Arrow keys in grid navigate tile index correctly (respects grid columns)
+- [ ] Up from top row of grid returns to selector
+- [ ] Enter in grid transitions to app_running
+- [ ] Escape in app_running returns to grid
+- [ ] Workspaces 5 and 6: down from selector releases keyboard to Hyprland
+- [ ] All transitions logged to console
+
+**Tests**:
+```bash
+# Watch logs while testing
+journalctl --user -f | grep "STATE:"
+
+# Test sequence (press these keys in order, verify log output):
+# 1. Right, Right, Right — should see workspace changes: 1->2->3->4
+# 2. Down — should see "selector -> grid"
+# 3. Right, Right, Down — should see tile index changes
+# 4. Up (enough times to reach top row) — should see "grid -> selector"
+# 5. Down, Enter — should see "grid -> app_running"
+# 6. Escape — should see "app_running -> grid"
+
+# Verify Hyprland workspace actually changes
+hyprctl activeworkspace
+# Should match the activeWorkspace property after selector navigation
+
+# Test workspace 5 (Terminal) special case
+# Navigate to workspace 5 in selector, press Down
+# Should release keyboard (no more key logs until returning to selector)
+```
+
+**Dependencies**: T-009
+
+---
+
+### [x] T-011: Selector bar — basic
+
+**Description**: Render the workspace selector bar at the top of the screen. Functional only — plain dark background, text labels, highlight on active tab. No glass material or animations yet (those come in T-024).
+
+**What to do**:
+- Create `quickshell/components/SelectorBar.qml`:
+  - A `PanelWindow` (layer-shell) anchored to the top of the screen
+  - Height: 70px, full width
+  - Background: `#1A1A18` (secondary surface color)
+  - Layer: `overlay` (always on top)
+  - Horizontal `Row` of 6 workspace labels: "Media", "DJ", "Util", "Gaming", "Terminal", "PC"
+  - Each label is a `Text` element in warm white (`#F5F5F0`)
+  - Active workspace label has khaki color (`#BDB76B`) and a simple underline rectangle
+  - Labels evenly spaced across the bar width
+  - Responds to `NavigationController.activeWorkspace` — highlight follows the active workspace
+  - When in SELECTOR state, Left/Right visually moves the highlight
+- Modify `shell.qml` to include the SelectorBar
+- The selector bar must be visible on ALL workspaces (it's a persistent layer-shell surface)
+
+**Acceptance criteria**:
+- [ ] Bar renders at top of screen, 70px height, full width
+- [ ] All 6 workspace names visible and readable
+- [ ] Active workspace label is highlighted in khaki
+- [ ] Navigating with Left/Right in selector state moves the highlight
+- [ ] Bar is visible on all 6 workspaces (persists across workspace switches)
+- [ ] Bar doesn't obscure content below (content grid should start below 70px)
+- [ ] Text is readable on a TV from ~2-3m (font size appropriate)
+
+**Tests**:
+```bash
+# Visual verification (manual):
+# - Bar visible at top
+# - Navigate Left/Right in selector, watch highlight move
+# - Press Down to enter grid, switch workspaces from within — bar stays visible
+# - Switch to each workspace (1-6) — bar always there
+
+# Verify layer shell surface
+# (Quickshell logs or hyprctl layers should show the bar surface)
+
+# Verify bar height doesn't overlap content
+# Launch a maximized terminal on ws6 (PC mode)
+# Top of terminal should start at y=70, not y=0
+```
+
+**Dependencies**: T-010
+
+---
+
+### [x] T-012: Content grid — basic
+
+**Description**: Render a grid of tiles below the selector bar, populated from `config.json`. Basic rounded rectangles with text labels — no glass material, no fancy focus animation. Just functional navigation.
+
+**What to do**:
+- Create `quickshell/components/ContentGrid.qml`:
+  - Positioned below the selector bar (y: 70px, fills remaining screen)
+  - Reads tile definitions from `config.json` for the current workspace
+  - Renders tiles as `Rectangle` items: rounded corners (radius 16px), dark fill (`#1A1A18`), 1px border
+  - Each tile shows: placeholder icon area + app name text below
+  - Tile size: ~250x200px, arranged in a centered grid with gaps
+  - Grid adapts to number of tiles (e.g., 4 tiles in a 2x2, 3 tiles in a row)
+- Create `quickshell/components/Tile.qml`:
+  - Individual tile component: rounded rect, icon placeholder (colored circle or square for now), label
+  - Focused state: border color changes to khaki (`#BDB76B`), slight scale up (1.05x)
+  - Unfocused: dim border (`#333333`), scale 1.0
+- Populate `quickshell/config.json` with real data:
+  ```json
+  {
+    "workspaces": [
+      {
+        "name": "Media",
+        "tiles": [
+          {"name": "Kodi", "icon": "kodi", "command": "kodi"},
+          {"name": "YouTube", "icon": "youtube", "command": "chromium --kiosk --app=https://www.youtube.com/tv"},
+          {"name": "Channel 4", "icon": "channel4", "command": "chromium --kiosk --app=https://www.channel4.com"},
+          {"name": "Mubi", "icon": "mubi", "command": "chromium --kiosk --app=https://mubi.com"}
+        ]
+      },
+      ...
+    ]
+  }
+  ```
+- Wire to NavigationController: focused tile index controls which tile has the focus visual
+- No tiles rendered for workspaces 5 (Terminal) and 6 (PC)
+
+**Acceptance criteria**:
+- [ ] Tiles render for workspaces 1-4 with correct names from config
+- [ ] No tiles on workspaces 5 and 6
+- [ ] Arrow keys move focus between tiles (border color changes)
+- [ ] Focus wraps or clamps at grid edges (decide — clamping is safer)
+- [ ] Up from top row returns focus to selector bar
+- [ ] Tiles are centered on screen and evenly spaced
+- [ ] Tile text is readable on TV from couch distance
+- [ ] Switching workspaces (via selector) updates the grid to show that workspace's tiles
+
+**Tests**:
+```bash
+# Visual verification (manual):
+# - Navigate to Media workspace: 4 tiles visible (Kodi, YouTube, Channel 4, Mubi)
+# - Arrow keys move focus highlight between tiles
+# - Navigate to DJ workspace: 3 tiles (Mixxx, Soulseek, RekordBox-alt)
+# - Navigate to Util workspace: 3 tiles (Volume, Brightness, Audio Output)
+# - Navigate to Gaming workspace: 1+ tile (Steam)
+# - Navigate to Terminal workspace: no grid, just selector bar
+# - Navigate to PC workspace: no grid, just selector bar
+
+# Verify config.json is being read
+cat quickshell/config.json | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+for ws in d['workspaces']:
+    print(f\"{ws['name']}: {len(ws['tiles'])} tiles\")
+"
+```
+
+**Dependencies**: T-011
+
+---
+
+### [x] T-013: App launching & return
+
+**Description**: Make tiles actually launch apps. Enter on a focused tile executes the command from config.json, transitions to APP_RUNNING state, releases keyboard so the app can use it. Escape (or app natural exit) returns to the grid.
+
+**What to do**:
+- In NavigationController, on Enter in GRID state:
+  - Get the command from the focused tile's config
+  - Execute it via `Qt.createProcess()` or equivalent Quickshell API (check docs)
+  - Store the launched process/PID
+  - Transition to APP_RUNNING state
+  - Release keyboard grab on the layer-shell surface (so the app receives input)
+  - Optionally hide the grid overlay (keep selector bar visible)
+- On Escape in APP_RUNNING state:
+  - Kill the launched process (send SIGTERM, then SIGKILL after timeout)
+  - Transition back to GRID
+  - Re-grab keyboard on the layer-shell surface
+  - Re-show the grid overlay
+- On natural app exit (process ends):
+  - Detect via process signal/callback
+  - Auto-transition back to GRID
+  - Re-grab keyboard
+- Edge case: if the launched app doesn't create a window within 10s, time out and return to GRID
+
+**Acceptance criteria**:
+- [ ] Enter on Kodi tile launches Kodi — Kodi appears fullscreen on workspace 1
+- [ ] While Kodi is running, arrow keys work within Kodi (not consumed by Quickshell)
+- [ ] Escape returns to grid — Kodi process is killed
+- [ ] Enter on YouTube tile launches Chromium kiosk — YouTube TV interface appears
+- [ ] YouTube TV arrow navigation works (not consumed by Quickshell)
+- [ ] Escape closes Chromium and returns to grid
+- [ ] If user closes an app from within (e.g., exits Kodi via its own menu), grid reappears automatically
+- [ ] Rapid Enter/Escape doesn't crash or leave zombie processes
+
+**Tests**:
+```bash
+# Test Kodi launch and return
+# 1. Navigate to Media > Kodi tile
+# 2. Press Enter — Kodi should launch fullscreen
+# 3. Verify: hyprctl clients | grep kodi
+# 4. Press Escape — Kodi should close, grid reappears
+# 5. Verify: hyprctl clients | grep kodi (should be gone)
+# 6. Verify: no zombie processes: ps aux | grep kodi
+
+# Test Chromium kiosk
+# 1. Navigate to Media > YouTube tile
+# 2. Press Enter — Chromium kiosk opens youtube.com/tv
+# 3. Arrow keys navigate YouTube (not the grid)
+# 4. Escape — Chromium closes, grid reappears
+
+# Test natural exit
+# 1. Launch Kodi
+# 2. Exit Kodi using Kodi's own shutdown option
+# 3. Grid should reappear automatically
+
+# Stress test
+# Rapidly: Enter, wait 2s, Escape, Enter, wait 2s, Escape (repeat 5x)
+# No crashes, no zombies, no leftover windows
+ps aux | grep -E "kodi|chromium" | grep -v grep
+# Should be empty after all apps closed
+```
+
+**Dependencies**: T-012, T-007
+
+---
+
+
+## Phase 4: Workspace-Specific Implementations
+
+### [x] T-016: Util workspace — system controls
+
+**Description**: Build the Util workspace with oversized, TV-friendly QML widgets for volume, brightness, and audio output. These are NOT app launches — they render directly in the Quickshell overlay. Also display VPN status from the monitoring daemon.
+
+**What to do**:
+- Create `quickshell/components/LiquidSlider.qml`:
+  - Large horizontal slider (at least 400px wide, 80px tall)
+  - Arrow-key controllable: Left decreases, Right increases (step: 5%)
+  - Current value displayed as large text in center (e.g., "75%")
+  - Visual: filled bar in khaki on dark background, rounded ends
+  - Emits `valueChanged(newValue)` signal
+- Create `quickshell/components/AudioOutputSelector.qml`:
+  - Lists available PipeWire audio sinks (parse `wpctl status` or use PipeWire DBus API)
+  - Each sink shown as a large selectable row
+  - Up/Down to navigate, Enter to activate
+  - Active sink highlighted with green indicator
+  - Refreshes sink list on workspace entry
+- Create `quickshell/workspaces/UtilWorkspace.qml`:
+  - Layout: three control sections arranged vertically or in a grid
+  - **Volume**: LiquidSlider bound to `wpctl set-volume @DEFAULT_AUDIO_SINK@`
+  - **Brightness**: LiquidSlider bound to `brightnessctl set`
+  - **Audio Output**: AudioOutputSelector
+  - **VPN Status**: reads `/tmp/vpn-status.json`, displays:
+    - Connection status (Connected/Disconnected) with green/red indicator
+    - Server name and city
+    - Latency
+  - Navigation: Left/Right moves between control sections, Up/Down adjusts values within a section
+
+**Acceptance criteria**:
+- [ ] Volume slider is visible and large enough to read from couch
+- [ ] Left/Right on volume slider changes actual system volume (verify with `wpctl get-volume @DEFAULT_AUDIO_SINK@`)
+- [ ] Volume change is audible immediately
+- [ ] Brightness slider changes screen brightness (verify with `brightnessctl get`)
+- [ ] Audio output selector lists all available sinks
+- [ ] Selecting a different sink switches audio output (verify with `wpctl status`)
+- [ ] VPN status section shows current connection info matching `nordvpn status`
+- [ ] All controls navigable by arrow keys only — no mouse needed
+- [ ] Visual styling uses palette colors (khaki, green, warm white on dark)
+
+**Tests**:
+```bash
+# Test volume control (while on Util workspace):
+# Navigate to volume slider
+# Press Right 5 times
+VOL_BEFORE=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2}')
+# (press Right 5 times via UI)
+VOL_AFTER=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2}')
+echo "Before: $VOL_BEFORE, After: $VOL_AFTER"
+# VOL_AFTER should be higher
+
+# Test brightness
+BRIGHT_BEFORE=$(brightnessctl get)
+# (adjust slider via UI)
+BRIGHT_AFTER=$(brightnessctl get)
+echo "Before: $BRIGHT_BEFORE, After: $BRIGHT_AFTER"
+
+# Test audio output
+wpctl status | grep -A10 "Sinks"
+# Verify the UI shows the same sinks
+# Select a different sink, verify:
+wpctl status | grep "*"
+# Asterisk should move to the newly selected sink
+
+# Test VPN display
+cat /tmp/vpn-status.json | python3 -m json.tool
+nordvpn status
+# Verify UI shows matching info
+```
+
+**Dependencies**: T-013, T-004
+
+---
+
+### [x] T-018: Terminal workspace
+
+**Description**: Implement the Terminal workspace. Unlike other workspaces, this one doesn't show a tile grid — it auto-creates a tiled terminal layout (half screen AI + two quarter screen user terminals) managed by Hyprland.
+
+**What to do**:
+- Create `quickshell/workspaces/TerminalWorkspace.qml`:
+  - When workspace 5 becomes active AND no terminals exist on it:
+    - Execute `system/terminal-layout.sh` to create the 3-pane layout
+  - When workspace 5 becomes active AND terminals already exist:
+    - Do nothing (just show existing terminals)
+  - Quickshell only renders the selector bar on this workspace (no grid overlay)
+  - Release keyboard grab so terminals receive input
+- Handle the selector bar return:
+  - A dedicated key (e.g., Super+Up or a function key) must re-focus the selector bar
+  - Since terminals consume arrow keys, bare arrows can't return to selector
+  - Document the chosen key in the config and in a "help" overlay
+- Detect when all terminals on ws5 are closed:
+  - Listen for Hyprland window close events
+  - If ws5 becomes empty, re-launch the layout on next entry
+
+**Acceptance criteria**:
+- [ ] First entry to Terminal workspace creates 3-pane terminal layout
+- [ ] Left half terminal is ~50% screen width
+- [ ] Right terminals are stacked ~25% height each
+- [ ] All three terminals accept keyboard input
+- [ ] Re-entering the workspace (from another workspace and back) doesn't duplicate terminals
+- [ ] Closing all terminals and re-entering creates fresh layout
+- [ ] Can return to selector bar (via Super+Up or chosen key)
+- [ ] Selector bar remains visible at top
+
+**Tests**:
+```bash
+# First entry
+# Navigate to Terminal workspace via selector
+COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
+echo "Terminals on ws5: $COUNT"
+[ "$COUNT" -eq 3 ] && echo "OK" || echo "FAIL"
+
+# Navigate away and back
+# Go to Media workspace, then back to Terminal
+COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
+echo "After re-entry: $COUNT"
+[ "$COUNT" -eq 3 ] && echo "OK: no duplicates" || echo "FAIL"
+
+# Close all terminals (kill by pid — address-targeted closewindow is broken
+# on this build, see T-008 tests)
+for pid in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id==5) | .pid'); do
+  kill "$pid"
+done
+# Navigate away and back
+COUNT=$(hyprctl clients -j | jq '[.[] | select(.workspace.id==5)] | length')
+echo "After relaunch: $COUNT"
+[ "$COUNT" -eq 3 ] && echo "OK: relaunched" || echo "FAIL"
+```
+
+**Dependencies**: T-013, T-008
+
+---
+
+### [x] T-019: PC workspace
+
+**Description**: Implement the PC workspace — a normal desktop environment with only the selector bar at the top. This is "computer mode" for general use with mouse/touchpad.
+
+**What to do**:
+- Create `quickshell/workspaces/PCWorkspace.qml`:
+  - Only the selector bar is rendered (no grid overlay, no fullscreen surface)
+  - Quickshell releases keyboard grab on this workspace
+  - The rest of the screen is normal Hyprland desktop
+- Set up app launcher:
+  - `Super+D` opens wofi/fuzzel (configured in Hyprland keybinds)
+  - Launcher should work for arbitrary apps
+- Ensure floating windows work on this workspace (Hyprland default)
+- Consider: should Quickshell's fullscreen overlay be hidden on ws6, or just transparent? Transparent risks blocking mouse clicks. It should be hidden/no-input.
+
+**Acceptance criteria**:
+- [ ] Workspace 6 shows only the selector bar at top
+- [ ] Rest of screen shows Hyprland desktop (wallpaper or empty)
+- [ ] Mouse (Rii i8 touchpad) works for clicking, dragging, scrolling
+- [ ] Can open apps via `Super+D` launcher
+- [ ] Can manage windows normally (resize, move, close)
+- [ ] Keyboard input goes to focused Hyprland windows (not consumed by Quickshell)
+- [ ] Selector bar still accessible (Super+Up or chosen key) to navigate away
+- [ ] Windows opened on ws6 don't appear on other workspaces
+
+**Tests**:
+```bash
+# Verify no overlay blocking mouse
+# On ws6, open wofi (Super+D), launch a terminal
+# Click on the terminal — should focus
+# Type in terminal — text appears (keyboard not grabbed)
+
+# Verify window management
+# Open two terminals, tile them, resize with mouse
+# Both should respond to input
+
+# Verify selector bar
+# Press Super+Up (or chosen key) — selector bar focuses
+# Left/Right — can navigate to other workspaces
+# Down on another workspace — returns to that workspace's grid
+
+# Verify isolation
+# Open an app on ws6
+hyprctl clients -j | jq '.[] | select(.workspace.id==6) | .class'
+# Should only show apps opened on ws6
+```
+
+**Dependencies**: T-013
+
+---
+
+### [x] T-020a: Workspace reorder & rename (Media/Audio/Gaming/PC/Terminal/Util)
+
+**Description**: The user has confirmed (2026-08-13 checkpoint) a target workspace order and rename, different from both `CLAUDE.md`'s written spec and the current live order — see `CONTEXT.md` §1's three-column table. This ticket didn't exist when that decision was made; it's being added now so the decision has a place to live instead of getting lost or re-invented.
+
+**Target state** (SUPERSEDED 2026-08-15 — the user re-specified the order when this
+was actually picked up; the August draft below is kept only for history):
+- Order: **Media, Audio, Gaming, PC, Terminal, Util**, plus the temporary Dev scratch at 7.
+  ID moves: Gaming 4→3, PC 6→4, Util 3→6. Media/Terminal/Dev keep their numbers.
+- Renames: **DJ → Audio** only. PC and Util keep their names (the earlier
+  "Computer"/"Utilities" renames were dropped).
+- ~~Order: Media, Audio, Gaming, Terminal, Computer, Utilities~~ (August draft, not built)
+- Selector-bar icons: user is supplying their own SVGs — a first-pass reconstruction was already tried and rejected ("close but far"). **Do not attempt to design/guess replacement icons.** If the SVGs haven't arrived, do the non-visual plumbing only (below) and leave icon wiring as a follow-up.
+
+**What to do**:
+- `quickshell/config.json`: reorder the `workspaces` array to match the target order; rename `key`/`label` fields (`dj`→`audio`, `pc`→`computer`, `util`→`utilities`)
+- Hyprland workspace IDs change as a side effect of the reorder (per the last full checkpoint: Terminal 5→4, Gaming 4→3, PC 6→5, Util 3→6) — audit and update every hardcoded workspace-ID reference: `hyprland/config/binds.lua`, `hyprland/config/windowrules.lua`, `hyprland/config/workspaces.lua`, and `system/terminal-layout.sh`'s hardcoded `WS=5`
+- If icon SVGs have arrived from the user by the time this is picked up: wire them into `config.json` as per-workspace `icon` fields, replacing the current icon references
+- Update `CLAUDE.md` (both copies — `~/nuc-tv-shell/CLAUDE.md` and `~/Projects/kodisetup/CLAUDE.md`) and `TICKETS.md` workspace-number references throughout once this is live, so the docs stop describing three different orderings
+
+**Acceptance criteria**:
+- [x] `config.json` workspace order/names/IDs match the target state
+- [x] All Hyprland config files' workspace-ID references updated consistently — `variables.lua`
+      (WORKSPACE_NAMES), `windowrules.lua` (Steam 4→3). `binds.lua` needed no change (it loops
+      over NUM_WPM). `workspaces.lua`'s gap rules target Terminal/Dev, which kept their numbers.
+- [x] `terminal-layout.sh` targets the correct workspace — Terminal stayed 5, so `WS=5` is still
+      right. `app-launcher.sh` (6→4) and `window-manager.sh`'s restore fallback (6→4) DID need
+      updating; neither was listed in the original ticket.
+- [x] `luac -p` clean on all touched `.lua` files; `quickshell -p -n` loads with zero errors
+- [x] Verified live on-hardware: all 7 workspaces sync, Util's settings menu renders at 6,
+      Gaming's grid at 3, the PC taskbar surface maps at 4, and the selector bar's icons follow
+      the reorder automatically (they resolve by `key`, not by index).
+
+**Done differently than specified — worth knowing**: the ticket assumed a find-and-replace over
+hardcoded workspace IDs. That was not safe here: `activeWorkspace === 6` meant PC *before* the
+reorder and means Util *after*, so a blind replace would have silently swapped two workspaces'
+behaviour. Instead all ~20 hardcoded IDs in QML were replaced with checks on each workspace's
+stable `key` (`nav.isPCWorkspace`, `isUtilWorkspace`, `isMainTerminalWorkspace`, `isDevWorkspace`).
+**A future reorder should now need no QML changes at all** — only `config.json`, `variables.lua`
+and `windowrules.lua`.
+
+**Not done**: the user's own selector-bar SVGs still haven't arrived, so icons are unchanged
+(they were already correct per-key and simply followed the reorder). Do not attempt to draw them.
+- [ ] Both `CLAUDE.md` copies and this file updated to reflect the new order once live
+
+**Dependencies**: none blocking the plumbing work; the icon-wiring sub-task depends on the user supplying SVGs.
+
+---
+
+
+## Phase 7: Stretch Goals (Future)
+
+### [x] T-043: Quickshell monitor-hotplug recovery watchdog
+
+**Description**: Quickshell can survive a monitor hotplug as a *live process with no layer surfaces*, leaving the TV with no bar and no way for the user to recover from the couch. Detect that state and restart it.
+
+**Root cause** (observed for real 2026-08-14, after the HDMI cable was moved between TV inputs — see the 4K@60 fix in `hyprland/config/monitors.lua`). Quickshell's own log:
+
+```
+Received event: "monitorremoved>>FALLBACK"
+Got removal for monitor "FALLBACK" which was not previously tracked.
+There are no outputs - creating placeholder screen
+```
+
+Once it falls back to that placeholder screen it never re-binds to the real output when it returns. The process keeps running and keeps handling Hyprland IPC events — it looks completely healthy to `pgrep` — but never maps a bar or grid again. This is what produced the "black screen" reported that night: nothing was drawing at all, and it was misread as a Kodi problem.
+
+**What was done**:
+- New `system/quickshell-watchdog.sh`. Polls every 20s. Restart condition is deliberately narrow: quickshell process alive **AND** `nuc-tv-shell-bar` absent from `hyprctl layers`. That namespace is mapped unconditionally by `shell.qml` in every nav state and on every workspace, so its absence is unambiguous breakage.
+- `nuc-tv-shell-grid` is deliberately **not** checked — it legitimately unmaps in `app_running` and on terminal-layout workspaces.
+- Requires two consecutive misses before acting, so an in-progress restart can't trigger a spurious kill.
+- Deliberately does **not** start Quickshell when it isn't running at all. `pkill quickshell` is a documented recovery action in this project (it releases the exclusive keyboard grab) and a watchdog that fought the user on that would be worse than the bug.
+- `QS_WATCHDOG_INTERVAL` / `QS_WATCHDOG_NAMESPACE` env overrides exist so the recovery path can be exercised without reproducing a hotplug.
+- Wired into `hyprland/config/autostart.lua` alongside the `quickshell` exec.
+
+**Acceptance criteria**:
+- [x] Detects "process alive, bar surface missing" and restarts Quickshell — verified by pointing `QS_WATCHDOG_NAMESPACE` at a namespace that can never exist: watchdog logged `(1/2)` then `(2/2)`, restarted, quickshell pid changed 416206 -> 417170, and `hyprctl layers` confirmed `nuc-tv-shell-bar` mapped again under the new pid
+- [x] Does not act when Quickshell is legitimately not running
+- [x] Does not fire during normal operation — grid unmapping in `app_running` does not trigger it
+- [x] `bash -n` clean, `luac -p` clean on the autostart change
+- [x] Running live now (started manually so today is covered, not just after the next Hyprland restart)
+- [ ] Survives a real monitor hotplug end-to-end — **not yet tested against an actual replug**, only against the synthetic trigger. Test next time the cable moves.
+
+---

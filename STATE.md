@@ -1,0 +1,236 @@
+# Where the project actually is
+
+Rewritten 2026-08-15, replacing `CONTEXT.md`, `GLASS-CONTEXT.md`, `UX-ISSUES.md`
+and `.claude/RESUME.md`. Those four overlapped, contradicted each other on
+workspace order, and carried long superseded investigations as if they were live.
+
+---
+
+## Right now
+
+**Current work: rewriting the liquid-glass dissolve.** The user judged the
+previous implementation poor. Three commits were shelved and `main` reset:
+
+```
+agy-dissolve-shelved   ← 94796e6, 73eec58, 9d46851 preserved here
+main                   ← 11d804b (launch ripple & top bar dissolve)
+```
+
+The goal, in the user's words: the hyprglass liquid-glass dissolve in and out
+should apply to **all windows**, to **workspace switches**, to **all the icon
+bubbles**, and to the **waybar, blobs and util page**. Shaders to be rewritten,
+not patched. See `docs/GLASS.md` for what's known about the effect.
+
+Nothing else is in flight.
+
+---
+
+## Build status
+
+**Working and hardware-verified**: repo skeleton, Hyprland base config
+(live-symlinked, `configerrors` clean), the 3-pane terminal workspace layout, the
+Quickshell layer-shell surface, nav state machine, selector bar, content grid,
+app launching and return, the PC/taskbar workspace, the Util workspace's volume
+and VPN widgets, and the monitor-hotplug watchdog.
+
+**Real but incomplete** — tracked as `[~]` in `TICKETS.md`: the CachyOS install
+script (written, never run end-to-end), the NordVPN *script* (though the actual
+VPN is live and configured — see `docs/SYSTEM.md`), the VPN monitor (no
+latency-based rotation, no systemd unit), window rules (class regexes derived
+from docs, not captured from live `hyprctl clients`), and the Media/DJ/Gaming
+workspace content.
+
+**Not started**: essentially all of Phase 5 visual polish (T-021 through T-030),
+which is what the current glass work falls under.
+
+### Architecture deviations — intentional, don't "fix" them
+
+- `SelectorBar` and `ContentGrid` are **embedded regions inside `shell.qml`'s
+  single `PanelWindow`**, not separate `PanelWindow`s as the original spec text
+  said. Separate windows would each want their own keyboard grab.
+- `ContentGrid.qml` is **config-driven from `config.json`'s `workspaces[].tiles`**.
+  The per-workspace files (`MediaWorkspace.qml`, `DJWorkspace.qml`,
+  `GamingWorkspace.qml`, and friends) are 5-line dead stubs that nothing imports.
+  Don't add logic to them — that would create two competing implementations.
+  Delete them or leave them, but don't wire them up.
+
+### Known open threads
+
+- **Workspace 7 ("dev") is temporary scaffolding** — commit `7178b95`: "remove
+  when project's done". It's in `config.json`, `workspaces.lua` and the selector
+  bar. T-020 is about removing `Super+1..6` keybinds and does **not** cover ws7;
+  don't close one as satisfying the other. Leave ws7 alone unless asked.
+- **The DJ workspace's third tile was never decided.** RekordBox has no Linux
+  build. Options are Mixxx's own library management, a dedicated library tool, or
+  RekordBox under Wine/Bottles. Flag it, don't invent an answer.
+- **`asciiquarium` is not installed** — needs a hand-off, see `docs/SYSTEM.md`.
+- **hyprpm can't be driven by an agent**, which gates every plugin install.
+- **Caer font not purchased**; `inspo/reference/` never populated.
+
+### Ticket-number hazard
+
+Ticket numbers have been **reused for different things** across informal
+renumbering passes. An old doc's "T-014 audio sink switcher" is T-016's
+acceptance criteria in the current file; a memory note's "T-018 blinking eye" is
+a completely different ticket from the current T-018. **Always resolve a T-0XX
+against the current `TICKETS.md` *title*, never trust a bare number from an older
+doc or from memory.**
+
+---
+
+## UX issues
+
+Bugs that were built and behaved wrongly from the couch. **None currently open.**
+
+<details>
+<summary><strong>UX-001 — Home didn't close the app, it just drew over it</strong> (fixed)</summary>
+
+`returnToBar()` ran `pkill -9 -f kodi`, so Chromium kiosks survived. It was also
+a blunt pattern match (`-f kodi` matches the launcher script's own path) and `-9`
+denied Kodi any chance to save state.
+
+**Fix**: `closeAppsOnActiveWorkspace()` closes every window on the active
+workspace by pid from `hyprctl clients`, using **SIGTERM** so Kodi saves state and
+Chromium doesn't show a crash-recovery prompt next launch.
+
+**Deliberately excluded**: the terminal workspaces (they hold the user's
+terminals and possibly a live Claude session — Home there means "show me the
+bar", not "destroy my work") and ws6/PC (its taskbar exists to switch between
+apps that stay open).
+
+**Verified**: Chromium kiosk on ws1, pressed Home, zero windows left.
+</details>
+
+<details>
+<summary><strong>UX-002 — Picking an app opened the previous app instead</strong> (fixed)</summary>
+
+`launchFocusedTile()` checked `countWindowsOnActiveWorkspace() > 0` and, if
+anything was already open, just focused the workspace instead of launching.
+Combined with UX-001 (apps never closed) the previous app was always still there,
+so selecting a tile reliably showed the *last* app rather than the chosen one.
+
+**Fix**: selecting a tile is an explicit instruction to open THAT app. A
+non-empty workspace gets closed (SIGTERM) and the chosen app launches once it has
+exited, behind the existing "Opening…" overlay.
+
+**Verified**: launched YouTube, pressed Home, selected Kodi → got Kodi at
+`fullscreen=2`, not YouTube.
+</details>
+
+<details>
+<summary><strong>UX-003 — BBC iPlayer 403s on some NordVPN servers</strong> (external, self-healing now)</summary>
+
+Not a shell or Kodi bug. BBC's mediaselector replies 403 with
+`{"result":"geolocation"}`. The VPN was genuinely UK at the time — BBC blocks
+known commercial VPN/datacentre ranges regardless of nominal country, so a UK IP
+is not sufficient; that *particular server* was blacklisted.
+
+**Confirmed per-server, not per-provider** — same request, same moment: uk2012
+403'd while uk1911, uk1999 and uk2039 all returned media. All four mediasets
+failed on the bad server, so it wasn't a deprecated endpoint either.
+
+**Fixed**: `vpn/nord-monitor.sh` probes the endpoint every 5 minutes and rotates
+the exit automatically on a `geolocation` result. Two deliberate safety rails —
+**never rotates while Kodi is playing** (rotation tears down every connection and
+would kill playback; a BBC-blocked exit still serves debrid content fine), and
+**backs off 30 minutes after 3 failed rotations**. `bbc` state is published in
+`/tmp/vpn-status.json`.
+
+Quick diagnostic, no Kodi needed:
+```bash
+curl -s "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/mediaset/pc/vpid/bbc_one_hd/format/json/cors/1" | head -c 200
+```
+`"result":"geolocation"` = blocked exit. Anything else = fine.
+
+Note BBC's blocking is dynamic (uk2012 was blocked at 18:09 and serving by
+18:20), so verification used a local endpoint returning a fixed `geolocation`
+response rather than waiting for a real block.
+</details>
+
+<details>
+<summary><strong>UX-004 — The dock's minimize button ate windows</strong> (fixed)</summary>
+
+A live `agy` session vanished with no way back — found on `special:minimized`,
+still running. Two separate real bugs:
+
+1. **`special:*` workspaces are a one-way trip on this build.** `focus` silently
+   refuses (dispatcher still returns `ok`), `toggle_special` ignores table args
+   and takes a positional name — and even with the workspace shown, focus still
+   won't go to a window on it. `change_id` refuses: "cannot change id of
+   workspace with a managed id".
+2. **Focus and move as two separate dispatches moves the WRONG window.** This bit
+   for real during the fix — a focus-then-move pair moved the *visible terminal*
+   to another workspace.
+
+**Fix**: minimized windows park on **workspace 99** — normal and still
+addressable. Every targeted move is a **single Lua expression** that focuses,
+re-reads `hl.get_active_window()`, and refuses to move unless it got the window
+it asked for. The dock also grew a minimized tray — minimize without a way back
+should never have shipped.
+
+**Verified on hardware**: round-tripped a throwaway window ws7 → shelf → ws7 with
+the view staying on ws7. The stranded `agy` session was recovered alive.
+</details>
+
+<details>
+<summary><strong>UX-005 — The dock listed the previous workspace's windows</strong> (fixed)</summary>
+
+`syncWorkspace()` "recounted" via a function that just returned `openApps.length`
+— re-reading the same stale list it was meant to refresh. Nothing re-ran the
+window query on a workspace change, because a switch fires no open/close event.
+
+**Fix**: `syncWorkspace()` now calls `refreshOpenApps()`.
+</details>
+
+---
+
+## Resolved investigations — recorded so they aren't repeated
+
+**The black screen was Quickshell, not Kodi.** Quickshell survived an HDMI cable
+move as a live process with no layer surfaces: `monitorremoved>>FALLBACK`,
+`There are no outputs - creating placeholder screen`. It never re-binds to the
+real output when the monitor returns — the process keeps handling IPC events and
+looks perfectly healthy to `pgrep`, but never maps a bar or grid again. Fixed by
+`system/quickshell-watchdog.sh` (T-043).
+
+Two lessons: **`pgrep` is not a health check** — check
+`hyprctl layers | grep nuc-tv-shell-bar`. And the direct-scanout theory was
+**wrong**; `grim` was accurate the whole time, the screen really was black. Don't
+spend time on `no_direct_scanout`.
+
+**The 4K@30 problem was a cable in the wrong TV port**, not a colour-depth
+toggle. Full write-up in `docs/SYSTEM.md`.
+
+**Audio visualizer: removed entirely, do not re-litigate.** `SoundwavePlayer.qml`,
+`system/audio-visualizer*`, `waveform.json`, `system/audio-monitor.py` all gone.
+The last leaked one polling process per shell reload — ten were live at ~3.5% of a
+core each with load average 5–6 on a 2-core box.
+
+Qt media gotchas found along the way: **`MediaPlayer.position` is read-only in
+Qt6**, use `setPosition()`. **`duration` arrives progressively** — seeking off
+`onDurationChanged` picks an offset inside a zero-length window (always 0) while
+logging a plausible-looking value. Seek off `mediaStatus` instead.
+
+**The minimize/restore feature on the ws6 taskbar was tried and reverted once**
+before UX-004 reintroduced it properly with a tray. It works now.
+
+---
+
+## Related repos
+
+| Path | What | Status |
+|---|---|---|
+| `~/nuc-tv-shell` | **The live implementation.** This is what you edit. | Active |
+| `~/Projects/kodisetup` | Reference assets only — `inspo/`, `openclaw/`, PREFLIGHT, research, style-decisions. Its duplicate `CLAUDE.md`/`TICKETS.md` were deleted 2026-08-15; they had drifted before. | Read-only |
+| `~/Projects/tellybox` | The OLD Mint/XFCE/X11 system — Chrome kiosk hub, `server.py` on port 7788, NordVPN automation. | Archival |
+| `~/nuc-tv-shell-cube` | An early fork. Not live. | Dormant |
+
+**Still worth mining from `tellybox`**: its Kodi userdata + skinshortcuts
+backup/restore pipeline (handles the Arctic Horizon 2 skin-shortcuts-cache-hash
+wipe on restore) — nothing equivalent exists here, and the AH2 setup was fiddly
+to get working. Already ported: `extensions/force-h264`, 16+ SVG icons, the
+kiosk launcher scripts.
+
+**Superseded, don't resurrect**: the whole Chrome-kiosk `dashboard/` web hub,
+`rii_volume_daemon.py` (native Hyprland `wpctl` binds replaced it), and
+`set_tv_display.sh` (xrandr — `monitors.lua` handles this natively).
