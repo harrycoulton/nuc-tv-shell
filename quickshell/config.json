@@ -75,8 +75,8 @@
     },
     {
       "id": 2,
-      "key": "dj",
-      "label": "DJ",
+      "key": "audio",
+      "label": "Audio",
       "type": "grid",
       "tiles": [
         {
@@ -101,17 +101,6 @@
     },
     {
       "id": 3,
-      "key": "util",
-      "label": "Util",
-      "type": "widgets",
-      "widgets": [
-        "volume",
-        "audioOutput",
-        "vpnStatus"
-      ]
-    },
-    {
-      "id": 4,
       "key": "gaming",
       "label": "Gaming",
       "type": "grid",
@@ -128,6 +117,12 @@
       ]
     },
     {
+      "id": 4,
+      "key": "pc",
+      "label": "PC",
+      "type": "app-launcher"
+    },
+    {
       "id": 5,
       "key": "terminal",
       "label": "Terminal",
@@ -136,9 +131,14 @@
     },
     {
       "id": 6,
-      "key": "pc",
-      "label": "PC",
-      "type": "app-launcher"
+      "key": "util",
+      "label": "Util",
+      "type": "widgets",
+      "widgets": [
+        "volume",
+        "audioOutput",
+        "vpnStatus"
+      ]
     },
     {
       "id": 7,

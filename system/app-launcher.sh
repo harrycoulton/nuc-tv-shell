@@ -18,8 +18,10 @@ export PATH="/home/camelandpigeon/.local/bin:${PATH}"
 MODE="${1:-drun}"
 THEME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rofi-dune.rasi"
 
-# Ensure we are focused on Workspace 6 so any spawned app lands on WS6
-hyprctl dispatch "hl.dsp.focus({ workspace = 6 })" >/dev/null 2>&1 || true
+# Ensure we are focused on the PC workspace so any spawned app lands there.
+# PC moved 6 -> 4 in the 2026-08-15 reorder; keep in step with
+# quickshell/config.json if it ever moves again.
+hyprctl dispatch "hl.dsp.focus({ workspace = 4 })" >/dev/null 2>&1 || true
 
 if command -v rofi >/dev/null 2>&1; then
     exec rofi -show "$MODE" -theme "$THEME"

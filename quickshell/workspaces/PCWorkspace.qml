@@ -96,7 +96,7 @@ Item {
             launchApp(index)
         }
         function onFocusedTileChanged() {
-            if (nav && nav.activeWorkspace === 6 && gridView) {
+            if (nav && nav.isPCWorkspace && gridView) {
                 gridView.currentIndex = nav.focusedTile
             }
         }
@@ -294,14 +294,14 @@ Item {
         cellWidth: Math.floor(width / root.columns)
         cellHeight: 270
         model: root.filteredAppsList
-        currentIndex: (nav && nav.state === "grid" && nav.activeWorkspace === 6) ? nav.focusedTile : -1
+        currentIndex: (nav && nav.state === "grid" && nav.isPCWorkspace) ? nav.focusedTile : -1
 
         delegate: Item {
             id: appDelegate
             width: gridView.cellWidth
             height: gridView.cellHeight
 
-            readonly property bool isFocused: !!nav && nav.state === "grid" && nav.activeWorkspace === 6 && index === nav.focusedTile
+            readonly property bool isFocused: !!nav && nav.state === "grid" && nav.isPCWorkspace && index === nav.focusedTile
             readonly property var appItem: modelData
 
             Rectangle {

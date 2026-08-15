@@ -36,10 +36,15 @@
 --
 -- Maps apps to their designated workspaces per CLAUDE.md architecture:
 --   Workspace 1: Media (Kodi, Chromium kiosk YouTube/Channel 4/Mubi)
---   Workspace 2: DJ (Mixxx, Nicotine+)
---   Workspace 4: Gaming (Steam, Steam Big Picture, games)
+--   Workspace 2: Audio (Mixxx, Nicotine+)
+--   Workspace 3: Gaming (Steam, Steam Big Picture, games)
+--   Workspace 4: PC (Apps & desktop mode, normal tiling/floating)
 --   Workspace 5: Terminal (handled via terminal-layout.sh)
---   Workspace 6: PC (Apps & desktop mode, normal tiling/floating)
+--   Workspace 6: Util (settings menu, no windows of its own)
+--
+-- Reordered 2026-08-15: Gaming 4->3, PC 6->4, Util 3->6. If these numbers are
+-- ever changed again they must move in lockstep with quickshell/config.json
+-- and hyprland/config/variables.lua.
 
 ------------------------------------------
 -- Workspace 1: Media
@@ -75,7 +80,7 @@ hl.window_rule({
 })
 
 ------------------------------------------
--- Workspace 2: DJ
+-- Workspace 2: Audio (formerly "DJ")
 ------------------------------------------
 -- Mixxx (DJ mixing software)
 -- CONFIRMED live on-hardware 2026-08-14 — and it uses TWO distinct classes:
@@ -98,14 +103,14 @@ hl.window_rule({
 })
 
 ------------------------------------------
--- Workspace 4: Gaming
+-- Workspace 3: Gaming (was workspace 4 before the 2026-08-15 reorder)
 ------------------------------------------
 -- Steam / Games / Gamescope
 local gamingApps = "^(steam|steamwebhelper|steam_app.*|gamescope)$"
 
 hl.window_rule({
     match = { class = gamingApps },
-    workspace = "4",
+    workspace = "3",
 })
 
 -- No fullscreen rules here — see the header, they don't work on this build.

@@ -524,7 +524,7 @@ Scope {
     PanelWindow {
         id: taskbarWindow
 
-        visible: (nav.activeWorkspace === 6)
+        visible: nav.isPCWorkspace
 
         anchors {
             bottom: true

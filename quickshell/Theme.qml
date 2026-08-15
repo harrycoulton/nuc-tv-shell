@@ -219,7 +219,7 @@ Singleton {
     // glyph — it is a terminal-layout workspace like ws5.
     readonly property var selectorIcon: ({
         "media":    "media",
-        "dj":       "audio",
+        "audio":    "audio",
         "util":     "utilities",
         "gaming":   "gaming",
         "terminal": "terminal",

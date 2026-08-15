@@ -55,15 +55,16 @@ Boot -> CachyOS -> Hyprland (compositor) -> Quickshell (shell/UI)
          +-------------------------------------+-------------------------------------+
          |            |            |            |            |            |
     Workspace 1  Workspace 2  Workspace 3  Workspace 4  Workspace 5  Workspace 6
-    MEDIA        DJ           GAMING       UTIL         TERMINAL     APPS
-    (TV UI)      (TV UI)      (TV UI)      (TV UI)      (auto-tiled) (App list / PC mode)
+    MEDIA        AUDIO        GAMING       PC           TERMINAL     UTIL
+    (TV UI)      (TV UI)      (TV UI)      (App list /  (auto-tiled) (settings
+                                            desktop)                  menu)
 ```
 
 ### Two-Layer UI Model
 
 ```
 +-----------------------------------------------------------------------+
-|  (Media)  (DJ)  (Gaming)  (Util)  (Terminal)  (Apps)                  |  <- Selector bar (circular icon bubbles)
+|  (Media)  (Audio)  (Gaming)  (PC)  (Terminal)  (Util)                 |  <- Selector bar (circular icon bubbles)
 +-----------------------------------------------------------------------+
 |                                                                        |
 |   +----------+  +----------+  +----------+  +----------+              |
@@ -119,6 +120,17 @@ The UI has three states. Arrow keys behave differently in each:
 
 ## Workspace Definitions
 
+> **Ordering (set 2026-08-15).** Media, Audio, Gaming, PC, Terminal, Util, plus a
+> temporary Dev scratch at 7. This supersedes every earlier ordering in this file's
+> history. The numbers live in three places that MUST move together:
+> `quickshell/config.json` (the `workspaces` array — ids must stay contiguous and in
+> array order, the bar and arrow-key nav both depend on it),
+> `hyprland/config/variables.lua` (`WORKSPACE_NAMES`) and
+> `hyprland/config/windowrules.lua` (which workspace each app is pinned to).
+> QML no longer hardcodes ids at all — it branches on each workspace's stable `key`
+> (media/audio/gaming/pc/terminal/util/dev) via `nav.isPCWorkspace` and friends, so a
+> future reorder should not need any QML change.
+
 ### Workspace 1: Media
 Tile grid with 4 items:
 - **Kodi** — native app launch, fullscreen
@@ -126,7 +138,7 @@ Tile grid with 4 items:
 - **Channel 4** — `chromium --kiosk --app=https://www.channel4.com`
 - **Mubi** — `chromium --kiosk --app=https://mubi.com`
 
-### Workspace 2: DJ
+### Workspace 2: Audio
 Tile grid with 3 items:
 - **Mixxx** — native app launch, fullscreen (DJ mixing software)
 - **Soulseek** — Nicotine+ (Linux Soulseek client), for music discovery/downloading
@@ -137,13 +149,13 @@ Tile grid:
 - **Steam** — launch Steam Big Picture mode (already designed for TV/controller navigation)
 - Individual game tiles could be populated dynamically from Steam library
 
-### Workspace 4: Util
-Tile grid with large, TV-friendly controls:
-- **Volume** — large slider/control, must be usable from the couch with arrow keys
-- **Audio Output** — selector to switch between HDMI, Bluetooth, headphones etc.
-- **VPN Status** — connected/disconnected, current node, latency. Warning overlay if kill switch active (VPN down, traffic blocked).
-- All controls should be oversized, high contrast, easy to read from couch distance
-- These are NOT app launches — they are inline Quickshell QML widgets rendered directly in the grid area
+### Workspace 4: PC
+- Application list / PC mode
+- Quickshell renders the selector bar at the top
+- Below is a scrollable app launcher grid (all installed applications) — same tile aesthetic as other workspaces
+- Can also drop into full desktop mode: normal Hyprland desktop (floating/tiled windows, mouse via Rii i8 touchpad)
+- Has app launcher (wofi/fuzzel) accessible via a keybind for launching arbitrary apps
+- Mouse-driven via Rii i8 touchpad
 
 ### Workspace 5: Terminal
 This workspace behaves differently from others:
@@ -169,13 +181,13 @@ This workspace behaves differently from others:
 - These terminals are managed by Hyprland's tiling, launched on workspace entry
 - Arrow keys here would need a modifier or a mode-switch to move between terminal panes (since terminals consume arrow keys). Consider: the selector bar is still accessible, and a specific key (e.g., Super or Fn) switches between terminal panes.
 
-### Workspace 6: Apps
-- Application list / PC mode
-- Quickshell renders the selector bar at the top
-- Below is a scrollable app launcher grid (all installed applications) — same tile aesthetic as other workspaces
-- Can also drop into full desktop mode: normal Hyprland desktop (floating/tiled windows, mouse via Rii i8 touchpad)
-- Has app launcher (wofi/fuzzel) accessible via a keybind for launching arbitrary apps
-- Mouse-driven via Rii i8 touchpad
+### Workspace 6: Util
+Tile grid with large, TV-friendly controls:
+- **Volume** — large slider/control, must be usable from the couch with arrow keys
+- **Audio Output** — selector to switch between HDMI, Bluetooth, headphones etc.
+- **VPN Status** — connected/disconnected, current node, latency. Warning overlay if kill switch active (VPN down, traffic blocked).
+- All controls should be oversized, high contrast, easy to read from couch distance
+- These are NOT app launches — they are inline Quickshell QML widgets rendered directly in the grid area
 
 ## Visual Design
 
@@ -381,11 +393,11 @@ exec-once = quickshell  # launches the TV shell
     AudioOutputSelector.qml    # Large audio output picker for Util workspace
   workspaces/
     MediaWorkspace.qml         # Workspace 1: Kodi, YouTube, Ch4, Mubi
-    DJWorkspace.qml            # Workspace 2: Mixxx, Soulseek, RekordBox-alt
+    DJWorkspace.qml            # Workspace 2 (Audio): Mixxx, Soulseek
     GamingWorkspace.qml        # Workspace 3: Steam, game tiles
-    UtilWorkspace.qml          # Workspace 4: Volume, Audio Output, VPN
+    PCWorkspace.qml            # Workspace 4 (PC): app list / desktop mode
     TerminalWorkspace.qml      # Workspace 5: tiled terminals (AI + Asciiquarium + blank)
-    AppsWorkspace.qml          # Workspace 6: app list / PC mode
+    UtilWorkspace.qml          # Workspace 6 (Util): settings menu
   shaders/
     glass_dissolve.frag        # GLSL: glass dissolve workspace transition
     metaball.frag              # GLSL: liquid bleed focus indicator

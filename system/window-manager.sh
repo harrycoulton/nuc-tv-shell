@@ -193,8 +193,10 @@ except Exception:
             WS="$EXTRA"
             [ -z "$WS" ] && WS="$(current_ws)"
             # Never restore onto the shelf itself, or onto a special workspace.
+            # Falls back to the PC workspace, which is where the dock that owns
+            # minimize/restore lives. PC moved 6 -> 4 in the 2026-08-15 reorder.
             case "$WS" in
-                "$MINIMIZED_WS"|-*|special*|"") WS=6 ;;
+                "$MINIMIZED_WS"|-*|special*|"") WS=4 ;;
             esac
             if ! move_window_guarded "$ADDR" "$WS" "$WS"; then
                 echo "restore: refused — could not confirm $ADDR moved to workspace $WS" >&2

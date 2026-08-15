@@ -370,7 +370,7 @@ Item {
     // in openApps — demoting while it is up would take the keyboard grab back
     // from the launcher the user is typing into.
     function demoteIfWorkspaceEmptied() {
-        if (activeWorkspace !== 6) return
+        if (!isPCWorkspace) return
         if (state !== "app_running") return
         if (openApps.length > 0) return
         if (pendingAppLaunch || appLauncherProcess.running) return
@@ -581,7 +581,7 @@ Item {
             if (!pendingAppLaunch) return
             pendingAppLaunch = false
             console.log("app launch: timed out waiting for the launched app's window")
-            if (activeWorkspace === 6 && state === "app_running" && liveWindowCountOnActiveWorkspace() === 0) {
+            if (isPCWorkspace && state === "app_running" && liveWindowCountOnActiveWorkspace() === 0) {
                 returnToBar()
             }
         }
@@ -604,21 +604,45 @@ Item {
         return !!(ws && ws.type === "terminal-layout")
     }
 
+    // ---- Which workspace is this? Ask by KEY, never by number ----
+    //
+    // Workspace IDs are an ordering decision and they have now moved twice
+    // (2026-08-15: Gaming 4->3, PC 6->4, Util 3->6). Every `activeWorkspace === 6`
+    // scattered through the shell had to be re-checked by hand each time, and a
+    // blind find/replace was actively dangerous on this pass because 6 meant PC
+    // before and means Util after.
+    //
+    // `key` in config.json is stable and semantic (media/audio/gaming/pc/
+    // terminal/util/dev), so it survives any reorder. Reordering is now a
+    // config.json edit plus the Hyprland side — no QML changes at all.
+    readonly property string currentKey: {
+        const ws = currentWorkspaceConfig()
+        return ws && ws.key ? ws.key : ""
+    }
+
+    readonly property bool isPCWorkspace: currentKey === "pc"
+    readonly property bool isUtilWorkspace: currentKey === "util"
+    // The 3-pane Claude/asciiquarium/shell workspace specifically, NOT the dev
+    // scratch — both are type "terminal-layout" but only this one is built by
+    // terminal-layout.sh.
+    readonly property bool isMainTerminalWorkspace: currentKey === "terminal"
+    readonly property bool isDevWorkspace: currentKey === "dev"
+
     readonly property bool isGridWorkspace: {
         const ws = currentWorkspaceConfig()
-        return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "apps" || ws.type === "app-launcher" || ws.id === 6 || ws.id === 3))
+        return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "apps" || ws.type === "app-launcher"))
     }
 
     function currentTileCount() {
         const ws = currentWorkspaceConfig()
-        if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+        if (isPCWorkspace || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
             return appsCount
         }
         return (ws && ws.tiles) ? ws.tiles.length : 0
     }
 
     function columnsForCount(n) {
-        if (activeWorkspace === 6) return appCols
+        if (isPCWorkspace) return appCols
         if (n <= 0) return 1
         if (n <= 3) return n        // single row for small counts
         return Math.ceil(Math.sqrt(n)) // squarish grid otherwise
@@ -649,9 +673,9 @@ Item {
         // very possibly a live Claude session; ws7 is the dev scratch. Home
         // there means "show me the bar", not "destroy my work".
         if (isTerminalWorkspace) return
-        // ws6 is desktop/PC mode — its taskbar exists to switch between apps
-        // that stay open, so closing them would break that model.
-        if (activeWorkspace === 6) return
+        // The PC workspace is desktop mode — its taskbar exists to switch
+        // between apps that stay open, so closing them would break that model.
+        if (isPCWorkspace) return
 
         console.log("closeAppsOnActiveWorkspace: closing windows on ws", activeWorkspace)
         closeAppsProcess.command = ["sh", "-c",
@@ -736,7 +760,7 @@ Item {
             switchWorkspace(Math.min(7, activeWorkspace + 1))
         } else if (key === Qt.Key_Down || key === Qt.Key_Return || key === Qt.Key_Enter) {
             const ws = currentWorkspaceConfig()
-            if (activeWorkspace === 5) {
+            if (isMainTerminalWorkspace) {
                 state = "app_running"
                 logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
                 // Still guarded rather than assumed: syncWorkspace() builds the
@@ -746,7 +770,7 @@ Item {
                 spawnWs5TerminalIfNeeded()
                 focusWindowTitleTimer.pendingTitle = "nuc-ai-terminal"
                 focusWindowTitleTimer.restart()
-            } else if (activeWorkspace === 7) {
+            } else if (isDevWorkspace) {
                 // ws7 "dev" — TEMPORARY scratch workspace, see hyprland/config/workspaces.lua.
                 // Just one plain terminal (kept alive by autostart.lua), unlike ws5's
                 // 3-pane spawn — no layout script needed here.
@@ -754,7 +778,7 @@ Item {
                 logTransition("selector", "app_running", "(workspace 7, dev terminal)")
                 focusWindowTitleTimer.pendingTitle = "nuc-dev-terminal"
                 focusWindowTitleTimer.restart()
-            } else if (activeWorkspace === 6 || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+            } else if (isPCWorkspace || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
                 // Down on the PC workspace means "take me into this screen".
                 // What that means depends on whether anything is running:
                 //
@@ -787,7 +811,7 @@ Item {
                     logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
                     launchAppLauncher()
                 }
-            } else if (ws && (ws.type === "grid" || ws.type === "widgets" || activeWorkspace === 3)) {
+            } else if (ws && (ws.type === "grid" || ws.type === "widgets")) {
                 focusedTile = 0
                 state = "grid"
                 logTransition("selector", "grid", "(workspace " + activeWorkspace + ", tile 0)")
@@ -804,16 +828,16 @@ Item {
         // columns and rows of controls, so it does its own arrow handling. The
         // bar owns the keyboard grab in this state, so keys reach it by signal
         // rather than by the page taking focus.
-        if (activeWorkspace === 3) {
+        if (isUtilWorkspace) {
             utilKey(key)
             return
         }
 
         const count = currentTileCount()
-        const cols = (activeWorkspace === 6) ? appCols : gridColumns
+        const cols = isPCWorkspace ? appCols : gridColumns
 
         // Workspace 6: Live text search input
-        if (activeWorkspace === 6) {
+        if (isPCWorkspace) {
             if (key === Qt.Key_Backspace) {
                 if (searchQuery.length > 0) {
                     searchQuery = searchQuery.slice(0, -1)
@@ -849,13 +873,13 @@ Item {
             }
             focusedTile -= cols
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-            if (activeWorkspace === 6) {
+            if (isPCWorkspace) {
                 requestLaunchApp(focusedTile)
             } else {
                 launchFocusedTile()
             }
         } else if (key === Qt.Key_Escape) {
-            if (activeWorkspace === 6 && searchQuery.length > 0) {
+            if (isPCWorkspace && searchQuery.length > 0) {
                 searchQuery = ""
                 focusedTile = 0
             } else {

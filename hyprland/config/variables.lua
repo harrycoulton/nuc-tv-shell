@@ -22,12 +22,17 @@ PRIMARY_MONITOR = MONITOR1
 --   6 PC (full desktop mode / escape hatch)
 NUM_WPM = 6
 
+-- Reordered 2026-08-15 per the user's chosen layout. Gaming 4->3, PC 6->4,
+-- Util 3->6; DJ renamed to Audio. Media/Terminal/Dev keep their numbers.
+-- These names are display-only on the Hyprland side (Hyprland has no concept
+-- of a named numeric workspace here — see workspaces.lua); the selector bar
+-- gets its labels from quickshell/config.json, which must stay in step.
 WORKSPACE_NAMES = {
     [1] = "Media",
-    [2] = "DJ",
-    [3] = "Util",
-    [4] = "Gaming",
+    [2] = "Audio",
+    [3] = "Gaming",
+    [4] = "PC",
     [5] = "Terminal",
-    [6] = "PC",
+    [6] = "Util",
     [7] = "Dev",
 }

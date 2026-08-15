@@ -1007,7 +1007,7 @@ which nicotine || which nicotine+ || echo "MISSING: find correct binary name"
 
 ---
 
-### [~] T-016: Util workspace — system controls
+### [x] T-016: Util workspace — system controls
 
 **Description**: Build the Util workspace with oversized, TV-friendly QML widgets for volume, brightness, and audio output. These are NOT app launches — they render directly in the Quickshell overlay. Also display VPN status from the monitoring daemon.
 
@@ -1277,13 +1277,17 @@ AFTER=$(hyprctl activeworkspace -j | jq '.id')
 
 ---
 
-### [ ] T-020a: Workspace reorder & rename (Media/Audio/Gaming/Terminal/Computer/Utilities)
+### [x] T-020a: Workspace reorder & rename (Media/Audio/Gaming/PC/Terminal/Util)
 
 **Description**: The user has confirmed (2026-08-13 checkpoint) a target workspace order and rename, different from both `CLAUDE.md`'s written spec and the current live order — see `CONTEXT.md` §1's three-column table. This ticket didn't exist when that decision was made; it's being added now so the decision has a place to live instead of getting lost or re-invented.
 
-**Target state**:
-- Order: **Media, Audio, Gaming, Terminal, Computer, Utilities** (Utilities moves from position 3 to last)
-- Renames: **DJ → Audio**, **PC → Computer** (Util → Utilities, Media/Gaming/Terminal unchanged in name)
+**Target state** (SUPERSEDED 2026-08-15 — the user re-specified the order when this
+was actually picked up; the August draft below is kept only for history):
+- Order: **Media, Audio, Gaming, PC, Terminal, Util**, plus the temporary Dev scratch at 7.
+  ID moves: Gaming 4→3, PC 6→4, Util 3→6. Media/Terminal/Dev keep their numbers.
+- Renames: **DJ → Audio** only. PC and Util keep their names (the earlier
+  "Computer"/"Utilities" renames were dropped).
+- ~~Order: Media, Audio, Gaming, Terminal, Computer, Utilities~~ (August draft, not built)
 - Selector-bar icons: user is supplying their own SVGs — a first-pass reconstruction was already tried and rejected ("close but far"). **Do not attempt to design/guess replacement icons.** If the SVGs haven't arrived, do the non-visual plumbing only (below) and leave icon wiring as a follow-up.
 
 **What to do**:
@@ -1293,11 +1297,28 @@ AFTER=$(hyprctl activeworkspace -j | jq '.id')
 - Update `CLAUDE.md` (both copies — `~/nuc-tv-shell/CLAUDE.md` and `~/Projects/kodisetup/CLAUDE.md`) and `TICKETS.md` workspace-number references throughout once this is live, so the docs stop describing three different orderings
 
 **Acceptance criteria**:
-- [ ] `config.json` workspace order/names/IDs match the target state
-- [ ] All Hyprland config files' workspace-ID references updated consistently (no stale `workspace = 5` etc left over from the old numbering)
-- [ ] `terminal-layout.sh` targets the correct new workspace ID
-- [ ] `luac -p` clean on all touched `.lua` files; `quickshell -p -n` (background, kill after ~4s per rule 0.3) loads with zero errors
-- [ ] Live-swap into the symlinked `~/.config/hypr`/`~/.config/quickshell` is a separate, explicit step — NOT done unattended without the user present (same caution as T-006's original live-swap), per `CONTEXT.md` §0.2/§4.1
+- [x] `config.json` workspace order/names/IDs match the target state
+- [x] All Hyprland config files' workspace-ID references updated consistently — `variables.lua`
+      (WORKSPACE_NAMES), `windowrules.lua` (Steam 4→3). `binds.lua` needed no change (it loops
+      over NUM_WPM). `workspaces.lua`'s gap rules target Terminal/Dev, which kept their numbers.
+- [x] `terminal-layout.sh` targets the correct workspace — Terminal stayed 5, so `WS=5` is still
+      right. `app-launcher.sh` (6→4) and `window-manager.sh`'s restore fallback (6→4) DID need
+      updating; neither was listed in the original ticket.
+- [x] `luac -p` clean on all touched `.lua` files; `quickshell -p -n` loads with zero errors
+- [x] Verified live on-hardware: all 7 workspaces sync, Util's settings menu renders at 6,
+      Gaming's grid at 3, the PC taskbar surface maps at 4, and the selector bar's icons follow
+      the reorder automatically (they resolve by `key`, not by index).
+
+**Done differently than specified — worth knowing**: the ticket assumed a find-and-replace over
+hardcoded workspace IDs. That was not safe here: `activeWorkspace === 6` meant PC *before* the
+reorder and means Util *after*, so a blind replace would have silently swapped two workspaces'
+behaviour. Instead all ~20 hardcoded IDs in QML were replaced with checks on each workspace's
+stable `key` (`nav.isPCWorkspace`, `isUtilWorkspace`, `isMainTerminalWorkspace`, `isDevWorkspace`).
+**A future reorder should now need no QML changes at all** — only `config.json`, `variables.lua`
+and `windowrules.lua`.
+
+**Not done**: the user's own selector-bar SVGs still haven't arrived, so icons are unchanged
+(they were already correct per-key and simply followed the reorder). Do not attempt to draw them.
 - [ ] Both `CLAUDE.md` copies and this file updated to reflect the new order once live
 
 **Dependencies**: none blocking the plumbing work; the icon-wiring sub-task depends on the user supplying SVGs.

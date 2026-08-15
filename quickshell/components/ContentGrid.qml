@@ -92,7 +92,7 @@ Item {
     Item {
         id: tileLayer
         anchors.fill: parent
-        visible: nav.activeWorkspace !== 6 && contentGrid.tileCount > 0
+        visible: !nav.isPCWorkspace && contentGrid.tileCount > 0
 
         // Mercury travels between tile centres in 2D, including diagonal jumps.
         // Behind the tiles, so a focused tile's transparent glass lets it read
@@ -218,7 +218,7 @@ Item {
         id: utilWorkspace
         anchors.fill: parent
         nav: contentGrid.navRef
-        visible: nav.activeWorkspace === 3
+        visible: nav.isUtilWorkspace
     }
 
     // PC Workspace: replaced with Rofi launcher
