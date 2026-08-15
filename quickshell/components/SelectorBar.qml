@@ -218,25 +218,9 @@ Item {
                 delegate: Item {
                     id: cellItem
                     readonly property bool selected: modelData.id === nav.activeWorkspace
-                    readonly property real distFromActive: Math.abs(index - bar.activeIndex)
 
                     width: bar.cell
                     height: pill.height
-
-                    // Liquid glass ripple wave: travels across icons when navigating
-                    readonly property real rippleWave: nav.transitioning
-                        ? Math.sin(Math.max(0.0, nav.dissolvePhase * Math.PI * 2 - distFromActive * 0.45))
-                        : 0.0
-
-                    scale: 1.0 + Math.max(0.0, rippleWave) * 0.12
-
-                    transform: Translate {
-                        y: nav.transitioning
-                            ? Math.sin(Math.max(0.0, nav.dissolvePhase * Math.PI - distFromActive * 0.35)) * Theme.sf(-6)
-                            : 0
-                    }
-
-                    Behavior on scale { NumberAnimation { duration: 80 } }
 
                     readonly property real iconSize:
                         Theme.sf(bar.focused ? (selected ? Theme.barIconSelected : Theme.barIcon)

@@ -1,12 +1,16 @@
 #version 440
 
-// glass_dissolve.frag — Hyprglass-style liquid glass ripple & fade-in/out workspace transition.
+// glass_dissolve.frag — Frosted liquid glass dissolve in / dissolve out workspace transition.
 //
 // ---- Visual Design ----
-// 1. Liquid Glass Ripple: Expanding radial wavefront with organic lens dome distortion.
-// 2. Chromatic Dispersion: Per-channel offset scaling (R/G/B split along the ripple wavefront).
-// 3. Frosted Milky Blur: Soft Gaussian/Poisson tap dispersion that peaks at mid-transition.
-// 4. Smooth Fade: Symmetrical ease-in / ease-out curve that cleanly transitions between pages.
+// 1. Dissolve Out (Phase 0.0 -> 0.5):
+//    Outgoing workspace smoothly dissolves out with frosted glass blur,
+//    soft optical dispersion, and opacity fade (1.0 -> 0.0).
+// 2. Content Swap (Phase = 0.5):
+//    Model swaps at peak blur / zero alpha so the transition is seamless.
+// 3. Dissolve In (Phase 0.5 -> 1.0):
+//    Incoming workspace smoothly dissolves in (0.0 -> 1.0) resolving from
+//    frosted liquid glass back into crystal-clear sharpness.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -15,10 +19,10 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
 
-    // 0.0 = clear (start), 0.5 = peak frosted ripple (content swap), 1.0 = clear (end)
+    // 0.0 = sharp (start), 0.5 = fully dissolved (swap), 1.0 = sharp (end)
     float phase;
 
-    // -1.0 or +1.0 (direction of navigation along the selector bar)
+    // Navigation direction
     float direction;
 
     // width / height aspect ratio
@@ -39,37 +43,40 @@ void main() {
     vec2 uv = qt_TexCoord0;
     float p = clamp(phase, 0.0, 1.0);
 
-    // Transition bell curve: 0 at ends, 1.0 at peak (p = 0.5)
-    float bell = sin(p * 3.14159265);
-    float bellCurve = pow(bell, 1.4);
+    // Determine dissolve strength and opacity based on half-phase
+    float dissolveAmount;
+    float alpha;
 
-    // Dynamic wave origin offset based on travel direction
-    vec2 origin = vec2(0.5 + direction * 0.15, 0.5);
-    vec2 delta = (uv - origin) * vec2(aspect, 1.0);
-    float dist = length(delta);
-    vec2 normDelta = dist > 0.001 ? delta / dist : vec2(0.0);
+    if (p < 0.5) {
+        // Outgoing: dissolves from 0.0 -> 1.0 (opacity 1.0 -> 0.0)
+        float t = p / 0.5;
+        dissolveAmount = smoothstep(0.0, 1.0, t);
+        alpha = 1.0 - dissolveAmount;
+    } else {
+        // Incoming: resolves from 1.0 -> 0.0 (opacity 0.0 -> 1.0)
+        float t = (p - 0.5) / 0.5;
+        dissolveAmount = 1.0 - smoothstep(0.0, 1.0, t);
+        alpha = 1.0 - dissolveAmount;
+    }
 
-    // ---- Liquid Glass Ripple Wave ----
-    // Wave travels outward as phase advances
-    float wavePhase = dist * 14.0 - p * 16.0 * (direction >= 0.0 ? 1.0 : 1.0);
-    float wave = sin(wavePhase) * exp(-dist * 1.2);
+    // Subtle optical dome refraction during dissolve
+    vec2 center = vec2(0.5, 0.5);
+    vec2 pCenter = (uv - center) * vec2(aspect, 1.0);
+    float dist = length(pCenter);
+    vec2 inward = dist > 0.001 ? pCenter / dist : vec2(0.0);
 
-    // Center dome lens distortion
-    float dome = (1.0 - smoothstep(0.0, 0.9, dist)) * 0.04;
+    float dome = (1.0 - smoothstep(0.0, 0.8, dist)) * 0.015 * dissolveAmount;
+    vec2 warp = inward * dome;
+    warp.x /= max(aspect, 0.001);
 
-    // Combined refraction offset vector
-    vec2 refraction = (normDelta * (wave * 0.035 + dome)) * bellCurve;
-    refraction.x /= max(aspect, 0.001);
+    // Chromatic dispersion (spectral separation proportional to dissolve)
+    float chroma = dissolveAmount * 0.012;
+    vec2 offR = warp * (1.0 - chroma);
+    vec2 offG = warp;
+    vec2 offB = warp * (1.0 + chroma);
 
-    // ---- Chromatic Aberration ----
-    // Blue disperses furthest along the wavefront, red least
-    float chroma = bellCurve * 0.028;
-    vec2 offR = refraction * (1.0 - chroma);
-    vec2 offG = refraction;
-    vec2 offB = refraction * (1.0 + chroma);
-
-    // ---- Multi-tap Frosted Blur Sampling ----
-    float blurRadius = bellCurve * 0.016;
+    // Multi-tap frosted blur sampling
+    float blurRadius = dissolveAmount * 0.018;
     vec2 blurScale = vec2(blurRadius / max(aspect, 0.001), blurRadius);
 
     vec4 sampleR = vec4(0.0);
@@ -90,21 +97,13 @@ void main() {
     // Composite spectral channels
     vec4 col = vec4(sampleR.r, sampleG.g, sampleB.b, sampleG.a);
 
-    // ---- Frosted Glass Milky Lift & Specular Sheen ----
-    // Soft bone-white milky glow across the wavefront
-    float milk = bellCurve * 0.26 + abs(wave) * bellCurve * 0.15;
-    col.rgb = mix(col.rgb, vec3(0.91, 0.88, 0.82), milk * 0.50);
+    // Frosted glass milky lift
+    float milk = dissolveAmount * 0.20;
+    col.rgb = mix(col.rgb, vec3(0.92, 0.89, 0.83), milk);
 
-    // Highlight sheen along wave crests
-    float sheen = max(0.0, wave) * bellCurve * 0.20;
-    col.rgb += vec3(1.0, 0.98, 0.94) * sheen;
+    // Soft specular highlight lift
+    col.rgb += vec3(1.0, 0.98, 0.94) * (dissolveAmount * 0.08);
 
-    // ---- Smooth Alpha Fade ----
-    // Smooth opacity envelope to prevent any swap popping
-    float fadeOut = 1.0 - smoothstep(0.35, 0.50, p);
-    float fadeIn = smoothstep(0.50, 0.65, p);
-    float alphaFade = (p < 0.5) ? fadeOut : fadeIn;
-    float finalAlpha = mix(1.0, alphaFade, bellCurve * 0.85);
-
-    fragColor = col * finalAlpha * qt_Opacity;
+    // Output with smooth dissolve alpha
+    fragColor = col * alpha * qt_Opacity;
 }
