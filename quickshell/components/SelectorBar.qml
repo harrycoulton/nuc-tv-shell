@@ -278,34 +278,18 @@ Item {
             }
         }
 
-        // ---- The dissolve pass over the icons ----
+        // NO transition shader over the icons.
         //
-        // Alive only while a transition is running. That gating matters: a live
-        // ShaderEffectSource rebuilds a render target EVERY frame for as long as
-        // it exists, and this shell has already paid ~30% of a core once for
-        // leaving full-surface work running at rest (checkpoint 19). Here it
-        // costs ~520ms per workspace change and nothing in between.
-        ShaderEffectSource {
-            id: iconSource
-            anchors.fill: iconRow
-            sourceItem: iconRow
-            live: nav.transitioning
-            hideSource: nav.transitioning
-            visible: false
-            recursive: false
-        }
-
-        ShaderEffect {
-            anchors.fill: iconRow
-            visible: nav.transitioning
-            blending: true
-
-            property variant source: iconSource
-            property real phase: nav.dissolvePhase
-            property real direction: nav.dissolveDirection
-            property real aspect: height > 0 ? width / height : 1.0
-
-            fragmentShader: Qt.resolvedUrl("../shaders/glass_dissolve.frag.qsb")
-        }
+        // A glass dissolve was run over this row and removed on the user's call
+        // the same day: at icon size the chromatic aberration turned each glyph
+        // into a rainbow smear rather than reading as glass. Worth knowing why,
+        // so it does not get reintroduced — the effect needs area to be legible.
+        // Over a 1300px page it reads as a pane of glass; over a 90px icon there
+        // is not enough surface for a rim, a lip and a body to be distinct, so
+        // all that survives is the colour fringing.
+        //
+        // The icons still move with the transition: the mercury body travels to
+        // the newly selected bubble, and the selected icon inverts on the same
+        // curve. That is the bar's transition, and it is enough.
     }
 }

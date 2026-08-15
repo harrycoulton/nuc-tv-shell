@@ -1,36 +1,28 @@
 #version 440
 
-// glass_dissolve.frag — the workspace page transition.
+// glass_dissolve.frag — the page transition: a frosted glass pane wiping across.
 //
-// CLAUDE.md: "the current workspace distorts as if being seen through
-// increasingly thick, refractive glass — warping, bending, losing clarity...
-// the new workspace materialises in reverse", and elsewhere "transitions are
-// water ripples, not slides".
+// ---- This is modelled on the reference video, frame by frame ----
+// The user supplied the clip from the hyprglass "per class window opening
+// shader" post (reddit itself is not fetchable from here, the mp4 was). Pulled
+// apart with ffmpeg at 30fps, the effect is:
 //
-// ---- Why a shader, and why HERE rather than hyprglass ----
-// hyprglass works per Wayland SURFACE. Both pages live inside the same surface
-// (nuc-tv-shell-grid), so the compositor cannot see a page change at all —
-// there is no second surface for it to transition between. Same reason
-// Hyprland's `workspaces` animation leaf does nothing here: it moves windows,
-// and tiles are not windows.
+//   1. A WIPE. A hard-ish boundary sweeps across the window. Above it the image
+//      is untouched and sharp; below it the image is frosted. It is a
+//      travelling front, NOT a radial ripple from the centre.
+//   2. Behind the front, heavy MILKY BLUR — the picture goes translucent-white,
+//      like breathing on a window, not like a fade.
+//   3. Organic WAVE distortion: hard edges behind the glass go lumpy and
+//      irregular, the way they do through reeded bathroom glass.
+//   4. NO chromatic aberration. It is essentially monochrome frosting. The
+//      earlier version of this shader leaned hard on rainbow fringing and that
+//      was simply the wrong effect — the user asked for it to go.
 //
-// ---- The refraction model is hyprglass's own ----
-// Ported from the GLSL embedded in hyprglass.so (extracted with `strings`,
-// since hyprpm builds in an ephemeral dir and deletes the source). Using the
-// plugin's model rather than an invented one means the transition refracts the
-// same way the static glass around it does, instead of being a different
-// effect that happens to also be shiny. The three parts taken from it:
-//
-//   1. edgeProximity = exp(sdf / bezelWidth) — refraction concentrated at the
-//      rim with exponential falloff inward, rather than a linear ramp.
-//   2. Chromatic aberration as a PER-CHANNEL SCALE OF ONE OFFSET
-//      (blue refracts furthest), not three independent samples. This is what
-//      makes fringes hug the geometry instead of smearing radially.
-//   3. A centre dome lens that fades out near the rim so it does not fight
-//      the edge refraction.
-//
-// What is added here is the thing hyprglass has no reason to have: a ripple
-// that travels outward through the slab over the life of the transition.
+// ---- Structure ----
+// p runs 0 -> 1. The front sweeps down covering the surface over the first half,
+// the content swaps under full cover, then the front sweeps down again
+// UNCOVERING it. So the glass comes in and then goes out, rather than pulsing
+// in place.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -39,137 +31,103 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
 
-    // 0 = settled, 0.5 = peak distortion (the page content swaps here), 1 = settled.
+    // 0 = clear, 0.5 = fully frosted (content swaps here), 1 = clear again.
     float phase;
 
-    // -1 or +1, which way along the bar the user moved. The slab leans with it.
+    // -1 or +1. Flips which way the front travels, so moving back along the bar
+    // wipes the other way.
     float direction;
 
-    // width / height. Without it every radial term is an ellipse on a 16:9 surface.
+    // width / height, so the wave frequency does not stretch on a wide surface.
     float aspect;
 };
 
 layout(binding = 1) uniform sampler2D source;
 
-const float PI = 3.14159265;
-
-// Rounded-box SDF, hyprglass's lpNorm form. Negative inside, 0 at the edge.
-// Units are aspect-corrected so the corners are actually round.
-float roundedBoxSDF(vec2 p, vec2 halfSize, float r) {
-    vec2 q = abs(p) - halfSize + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
-}
+// Frost, as a small poisson-ish disc of taps. A true gaussian would be two
+// passes and another render target; on an Iris Plus 640 driving 1440p that is
+// not worth it for a 520ms effect. Twelve taps on a spiral reads as frost
+// because the wave offset below decorrelates them — the irregularity is doing
+// as much work as the blur radius.
+const vec2 TAPS[12] = vec2[12](
+    vec2( 0.000,  1.000), vec2( 0.866,  0.500), vec2( 0.866, -0.500),
+    vec2( 0.000, -1.000), vec2(-0.866, -0.500), vec2(-0.866,  0.500),
+    vec2( 0.000,  0.500), vec2( 0.433,  0.250), vec2( 0.433, -0.250),
+    vec2( 0.000, -0.500), vec2(-0.433, -0.250), vec2(-0.433,  0.250)
+);
 
 void main() {
     vec2 uv = qt_TexCoord0;
     float p = clamp(phase, 0.0, 1.0);
 
-    // Bell curve: 0 at both ends, 1 in the middle. Everything scales off this,
-    // so the effect physically cannot leave residue once it finishes.
-    float amp = sin(p * PI);
+    // ---- The travelling front ----
+    // First half: front runs 0 -> 1 and everything BEHIND it (above) is frosted.
+    // Second half: front runs 0 -> 1 again, and everything behind it is CLEAR.
+    // Reusing one sweep for both halves is what makes the in and the out feel
+    // like the same pane of glass moving, rather than two separate effects.
+    float sweep = fract(p * 2.0);
+    bool covering = p < 0.5;
 
-    // Aspect-corrected space centred on the surface.
-    vec2 centred = (uv - 0.5) * vec2(aspect, 1.0);
-    float dist = length(centred);
-    vec2 outward = dist > 0.0001 ? centred / dist : vec2(0.0);
+    // Travel axis flips with direction so left and right differ.
+    float axis = direction >= 0.0 ? uv.y : 1.0 - uv.y;
 
-    // ---- The slab ----
-    // The page is treated as one thick pane of glass that grows a bezel as the
-    // transition peaks. Below `bezel` the rim is a hairline; at the peak it is
-    // a wide bevel, which is what makes the page read as becoming glass rather
-    // than as being filtered.
-    vec2 halfSize = vec2(aspect, 1.0) * 0.5;
-    float sdf = roundedBoxSDF(centred, halfSize, 0.16);
-    float bezel = mix(0.02, 0.30, amp);
-    float edgeProximity = exp(sdf / bezel);   // 1 at the rim, decaying inward
+    // Softness of the boundary. Not a hard line — in the reference the edge has
+    // a visible band a few percent of the height where the glass is thickest.
+    const float EDGE = 0.16;
+    float front = smoothstep(sweep - EDGE, sweep + EDGE, axis);
 
-    // ---- Ripple ----
-    // Concentric rings travelling outward from the centre, driven by phase so
-    // they actually MOVE across the transition instead of sitting still and
-    // fading. exp(-dist) keeps them strongest near the middle, like a dropped
-    // stone rather than a uniform grid, and the second, slower wave stops the
-    // rings from reading as a regular sine pattern.
-    float ring  = sin(dist * 26.0 - p * 22.0) * exp(-dist * 1.6);
-    float swell = sin(dist * 9.0  - p * 8.0)  * 0.45;
-    float ripple = (ring + swell) * amp;
+    // frost: 1 where the pane covers, 0 where it does not.
+    float frost = covering ? (1.0 - front) : front;
 
-    // ---- Caustics ----
-    // A pure UV warp is nearly INVISIBLE on this page, and that is not a tuning
-    // problem — it is geometric. Distortion is only perceptible where there is
-    // detail to distort, and most of this surface is flat near-black with a few
-    // small tiles on it, so the wave passes over dead pixels and does nothing.
-    //
-    // Real water does not just bend light, it CONCENTRATES it — the bright lines
-    // on the floor of a pool are the wave crests focusing. Adding that back as a
-    // luminous band riding the crest is what makes the ripple legible on a dark
-    // ground, and it is physically the right addition rather than a cheat.
-    float crest = max(0.0, ring);
-    float caustic = pow(crest, 2.5) * amp;
+    // The leading edge itself — a narrow band riding the boundary, where the
+    // glass is at its thickest and most distorting. This is the part that reads
+    // as a physical pane passing over rather than a crossfade.
+    float lip = (1.0 - abs(axis - sweep) / EDGE);
+    lip = clamp(lip, 0.0, 1.0);
+    lip *= lip;
 
-    // ---- One combined refraction offset ----
-    // Everything that bends light contributes to a single offset, which is then
-    // scaled per channel below. Keeping it as ONE vector is what makes the
-    // chromatic fringing look like dispersion through a shape rather than three
-    // differently-warped copies of the page.
-    vec2 offset = vec2(0.0);
+    // ---- Reeded wave ----
+    // Two frequencies so the distortion is irregular rather than a sine grid.
+    // Scaled by aspect on x so the ripples stay square on a 16:9 surface.
+    float w1 = sin(uv.y * 42.0 * aspect + p * 6.0);
+    float w2 = sin(uv.y * 17.0 - uv.x * 9.0 + p * 3.0);
+    float wave = (w1 * 0.6 + w2 * 0.4);
 
-    // Rim refraction, pulling inward — hyprglass's edge term.
-    offset -= outward * edgeProximity * amp * 0.075;
+    // Distortion is strongest at the lip and holds a lower level across the
+    // frosted area, exactly as in the reference — the ring's outline stays
+    // lumpy for as long as the glass is over it.
+    float distortAmount = frost * 0.006 + lip * 0.016;
+    vec2 warp = vec2(wave * distortAmount, wave * distortAmount * 0.35);
 
-    // The ripple, along the radius.
-    offset += outward * ripple * 0.055;
+    // ---- Sample ----
+    // Blur radius follows the same profile as the distortion. At frost = 0 the
+    // loop still runs but every tap collapses onto the same texel, so the
+    // untouched part of the surface is genuinely untouched.
+    float radius = (frost * 0.010 + lip * 0.012);
 
-    // Centre dome: magnifies the flat interior, faded out near the rim so it
-    // does not fight the edge refraction. This is what gives the slab apparent
-    // THICKNESS instead of looking like a decal.
-    float domeFalloff = 1.0 - smoothstep(0.25, 0.95, dist);
-    offset -= centred * amp * 0.13 * domeFalloff;
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 12; i++) {
+        vec2 o = TAPS[i] * radius * vec2(1.0 / aspect, 1.0);
+        acc += texture(source, clamp(uv + warp + o, 0.0, 1.0));
+    }
+    vec4 col = acc / 12.0;
 
-    // Directional lean, so moving right feels different from moving left.
-    offset.x += direction * amp * 0.05;
+    // ---- Milky ----
+    // Frosted glass scatters light forward, so it lifts blacks toward white
+    // rather than simply blurring. Without this the effect reads as "out of
+    // focus"; with it, it reads as glass. Alpha lifts too, otherwise the frost
+    // is invisible over the transparent parts of the page — which is most of it.
+    float milk = frost * 0.22 + lip * 0.30;
+    col.rgb = mix(col.rgb, vec3(0.86, 0.82, 0.74), milk);
+    col.a = clamp(col.a + milk * 0.55, 0.0, 1.0);
 
-    // ---- Chromatic aberration ----
-    // Per-channel scale of that one offset. Blue refracts furthest, red least —
-    // the ordering is what makes the fringes read as a prism rather than as a
-    // colour-shifted ghost.
-    const float spread = 0.42;
-    vec3 col;
-    col.r = texture(source, clamp(uv + offset * (1.0 - spread), 0.0, 1.0)).r;
-    col.g = texture(source, clamp(uv + offset,                  0.0, 1.0)).g;
-    col.b = texture(source, clamp(uv + offset * (1.0 + spread), 0.0, 1.0)).b;
+    // ---- Blank the swap ----
+    // The content model changes at p = 0.5. Full frost hides most of that, but
+    // not all, so this drops to zero in a narrow window right at the swap and is
+    // 1.0 for essentially the whole rest of the transition. A wide fade here
+    // would turn the whole thing back into the crossfade this replaces.
+    float mid = 1.0 - abs(p - 0.5) * 2.0;
+    float blank = 1.0 - pow(mid, 6.0);
 
-    // Alpha from the UNSPLIT sample. Averaging the three leaves a coloured
-    // ghost outside the tiles' real silhouette, because the offset samples pick
-    // up alpha from where the tile is not.
-    float a = texture(source, clamp(uv + offset, 0.0, 1.0)).a;
-
-    // ---- Specular rim ----
-    // A lit edge that only exists while the glass does. Without it the slab has
-    // no surface — it is the highlight that tells the eye there is something
-    // physical there rather than a warped image.
-    float rim = smoothstep(0.55, 1.0, edgeProximity) * amp;
-
-    // Warm bone, matching hyprglass's tint so the shader's glass and the
-    // compositor's glass are the same colour of light.
-    const vec3 glassLight = vec3(0.83, 0.77, 0.66);
-
-    col += glassLight * rim * 0.30 * a;
-
-    // The crest, drawn ON TOP of the page rather than multiplied into it, so it
-    // is visible over the flat black areas as well as over the tiles. This is
-    // the part you actually see travelling outward.
-    col += glassLight * caustic * 0.55;
-
-    // ---- Fade through the peak ----
-    // Reaches exactly zero at phase 0.5, the frame the content swaps on, which
-    // is what hides the swap. Squared so the page holds its presence and then
-    // leaves quickly; linear reads as sluggish over 190ms.
-    float visibility = 1.0 - amp * amp;
-
-    // Alpha carries the caustic too, otherwise the crest is invisible wherever
-    // the page is transparent — which is most of it, and exactly where the wave
-    // most needs to be seen.
-    float outA = clamp(a + caustic * 0.5, 0.0, 1.0);
-
-    fragColor = vec4(col, outA) * visibility * qt_Opacity;
+    fragColor = col * blank * qt_Opacity;
 }
