@@ -6,11 +6,10 @@
 //   - Pane 2: Bottom-right terminal (System / CLI)
 //
 // Pure in-place expansion matching the Tile and Bubble materialization model (NO sliding):
-// As real width/height expands outward from a droplet seed (12% -> 100%), the refractive
-// SDF rim and chromatic fringes sweep across each pane region.
+// As real width/height expands outward from a droplet seed (12% -> 100%), the glowing
+// liquid rim and milky lift sweep across each pane region at 60fps with zero GPU lag.
 
 import QtQuick
-import QtQuick.Effects
 import "root:/"
 import "../components"
 
@@ -57,7 +56,7 @@ Item {
                 outDuration: Theme.revealOut
             }
 
-            // In-place liquid droplet expansion: expanding real geometry sweeps the glass rim
+            // In-place liquid droplet expansion: expanding real geometry
             readonly property real revealedW: Math.max(4, Math.round(width * (0.12 + 0.88 * Math.pow(reveal.progress, 0.75))))
             readonly property real revealedH: Math.max(4, Math.round(height * (0.12 + 0.88 * Math.pow(reveal.progress, 0.75))))
 
@@ -67,29 +66,19 @@ Item {
                 anchors.centerIn: parent
                 width: paneItem.revealedW
                 height: paneItem.revealedH
-                // Sweeps across the pane during transition and clears to transparent once fully open (progress -> 1.0)
                 visible: reveal.progress < 0.999
                 opacity: Math.min(1.0, reveal.progress * 3.0)
 
-                // Thick liquid glass material sweep
-                LiquidGlass {
+                // Liquid glass milky lift fill during sweep
+                Rectangle {
                     anchors.fill: parent
-                    source: root.backdropSource
-                    globalX: paneItem.x + (paneItem.width - width) / 2
-                    globalY: paneItem.y + (paneItem.height - height) / 2
-                    rootWidth: root.width
-                    rootHeight: root.height
-
-                    glassPreset: "surface"
-                    cornerRadius: Theme.sf(20)
-                    roundingPower: 2.2
-
-                    // Elevated milky lift while expanding, settling to crisp resting glass
-                    adaptiveBoost: 0.20 + 0.20 * (1.0 - reveal.progress)
-                    fresnelStrength: 1.85
-                    specularStrength: 1.55
-                    glassOpacity: Math.min(1.0, (1.0 - Math.pow(reveal.progress, 3.5)) * 1.5)
-                    tintColor: Qt.rgba(0.741, 0.718, 0.420, 0.20 * (1.0 - reveal.progress))
+                    radius: Theme.sf(20)
+                    gradient: Gradient {
+                        orientation: Gradient.Vertical
+                        GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.25 * (1.0 - reveal.progress)) }
+                        GradientStop { position: 0.55; color: Qt.rgba(0.741, 0.718, 0.420, 0.14 * (1.0 - reveal.progress)) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.45 * (1.0 - reveal.progress)) }
+                    }
                 }
 
                 // Glowing perimeter liquid rim during expansion

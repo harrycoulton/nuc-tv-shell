@@ -74,7 +74,9 @@ Item {
         ScriptAction {
             script: {
                 nav.pageSwapPoint()
+                Hyprland.dispatch("hl.dsp.focus({workspace = " + nav.activeWorkspace + "})")
                 nav.pageRevealed = true
+                Qt.callLater(nav.refreshOpenApps)
             }
         }
 
@@ -842,8 +844,6 @@ Item {
         activeWorkspace = n
         focusedTile = 0
         searchQuery = ""
-        Hyprland.dispatch("hl.dsp.focus({workspace = " + n + "})")
-        Qt.callLater(refreshOpenApps)
     }
 
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
