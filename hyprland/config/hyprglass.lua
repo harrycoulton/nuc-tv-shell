@@ -1,0 +1,122 @@
+-- nuc-tv-shell — hyprglass (compositor-level liquid glass)
+--
+-- ---- Why this file exists ----
+-- CLAUDE.md's whole visual language is "liquid glass", and until now every
+-- glass surface in the shell was a FAKE: a flat translucent gradient, because
+-- a Wayland client cannot blur or refract what is behind it. Only the
+-- compositor can. hyprglass is that missing seam, and it was blocked for days
+-- on hyprpm needing sudo (see the no-sudo rule) until the user ran
+-- `hyprpm add`/`hyprpm enable` themselves on 2026-08-15.
+--
+-- ---- The API, and why it is guarded ----
+-- The plugin publishes a Lua namespace at `hl.plugin.hyprglass`. If the plugin
+-- failed to load, that table is nil and every call below would be a hard config
+-- error, taking the whole compositor config down with it — so the guard is not
+-- decoration, it is what keeps a plugin problem from becoming a boot problem.
+--
+-- ---- What hyprglass can and cannot do here ----
+-- It works per SURFACE, not per QML element. So:
+--   CAN   — real glass on each window (the terminal panes), on the bar's pill,
+--           on the ws6 dock, and on Rofi.
+--   CANNOT — glass on individual content tiles. Those are drawn inside ONE
+--           fullscreen layer surface (nuc-tv-shell-grid), so glassing it would
+--           frost the entire screen, not the tiles. Tiles stay Quickshell-side
+--           gradients. Do not "fix" this by adding the grid to the layer list.
+
+if not hl.plugin or not hl.plugin.hyprglass then
+    return
+end
+
+local hg = hl.plugin.hyprglass
+
+-- ---- Global material ----
+--
+-- blur_strength is a multiplier on a 12px radius and blur_iterations is the
+-- number of gaussian passes, so the two multiply into the real cost. Defaults
+-- (2.0 / 3) are tuned for modern hardware; this is an Iris Plus 640 driving
+-- 2560x1440, and blur is the single most expensive lever in the whole effect
+-- (see CLAUDE.md's optimisation order — "reduce blur radius" is #1). Starting
+-- deliberately below default; raise only after measuring.
+--
+-- tint_color is RRGGBBAA where the alpha is tint STRENGTH, not transparency.
+-- 0xD4C5A9 is the skin's bone/cream, so the glass catches warm desert light
+-- instead of hyprglass's stock blue-grey.
+hg.config({
+    default_theme  = "dark",
+    default_preset = "clear",
+
+    blur_strength        = 1.4,
+    blur_iterations      = 2,
+    tint_color           = 0xD4C5A924,
+
+    -- The prismatic edge behaviour CLAUDE.md asks for: light bending through
+    -- the rim of the glass rather than a flat coloured border.
+    refraction_strength  = 0.65,
+    chromatic_aberration = 0.45,
+    fresnel_strength     = 0.70,
+    specular_strength    = 0.75,
+    edge_thickness       = 0.05,
+    lens_distortion      = 0.35,
+
+    dark = {
+        brightness   = 0.86,
+        contrast     = 0.95,
+        saturation   = 0.85,
+        vibrancy     = 0.18,
+        adaptive_dim = 0.35,
+    },
+
+    -- Off by default in the plugin. This is what lets the bar and Rofi be glass.
+    layers = { enabled = true },
+})
+
+-- ---- Layer surfaces ----
+--
+-- Namespaces CONFIRMED live via `hyprctl layers` on 2026-08-15:
+--   nuc-tv-shell-wallpaper  background   (the animated shader plate)
+--   nuc-tv-shell-grid       top          (backdrop + content tiles)
+--   nuc-tv-shell-bar        overlay      (the selector pill)
+--   nuc-tv-shell-taskbar    overlay      (the ws6 dock)
+--   rofi                    overlay
+--
+-- mask_threshold is an ALPHA CUTOFF: pixels below it are left alone. This is
+-- the load-bearing setting for the bar, which is a fullscreen surface that is
+-- almost entirely transparent with one pill floating in it. Without a
+-- threshold the whole screen would be treated as glass.
+-- 0.12 was too aggressive and visibly CLIPPED THE TOP OF THE PILL: the pill's
+-- upper edge fades out rather than ending hard, so everything above the alpha
+-- cutoff was left un-glassed and the capsule looked sliced off. Low enough to
+-- keep the whole pill, high enough to ignore the surface's empty area.
+hg.layer("nuc-tv-shell-bar",     { mask_threshold = 0.02 })
+hg.layer("nuc-tv-shell-taskbar", { mask_threshold = 0.02 })
+hg.layer("rofi",                 { mask_threshold = 0.05 })
+
+-- Explicit excludes. Whitelisting via hg.layer() should already leave these
+-- out, but both of these would be actively bad if they ever got glassed —
+-- they are fullscreen and opaque, so the effect would frost the whole screen.
+hg.layer("nuc-tv-shell-grid",       { exclude = true })
+hg.layer("nuc-tv-shell-wallpaper",  { exclude = true })
+
+-- ---- Windows that must NOT be glassed ----
+--
+-- Glass on a fullscreen video app is wrong twice over: there is nothing behind
+-- it to refract, and it puts a per-frame blur pass over 4K video on an iGPU
+-- that is already the bottleneck. The fullscreen match is the general net; the
+-- class matches catch the same apps before they go fullscreen.
+--
+-- ⚠ VERIFY, do not assume: HL.WindowRuleSpec in /usr/share/hypr/stubs is
+-- autogenerated and documents only `enabled`/`match`/`name`, and this build
+-- SILENTLY DROPS unknown rule keys (that is how `fullscreen_state` wasted a
+-- session). Confirm these landed with `hyprctl clients -j` and look for the
+-- tag on a real window — a clean `hyprctl configerrors` proves nothing here.
+hl.window_rule({
+    name  = "hyprglass-off-fullscreen",
+    match = { fullscreen = true },
+    tag   = "+hyprglass_disabled",
+})
+
+hl.window_rule({
+    name  = "hyprglass-off-media",
+    match = { class = "^([Kk]odi.*|chrome-.*|Chromium|chromium.*|google-chrome|steam|steam_app.*|gamescope)$" },
+    tag   = "+hyprglass_disabled",
+})

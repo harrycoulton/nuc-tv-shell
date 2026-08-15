@@ -14,3 +14,6 @@ require("config.binds")
 require("config.autostart")
 require("config.workspaces")
 require("config.windowrules")
+-- Last: hyprglass's rules tag windows that earlier rules have already matched,
+-- and its layer whitelist needs the shell's namespaces to already be known.
+require("config.hyprglass")

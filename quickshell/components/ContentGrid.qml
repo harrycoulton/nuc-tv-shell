@@ -88,6 +88,36 @@ Item {
         variant: "frame"
     }
 
+    // ---- Workspace enter transition ----
+    //
+    // Hyprland's own `workspaces` animation leaf CANNOT do this. Workspace
+    // animations move WINDOWS between workspaces, and the tiles are not windows
+    // — they are drawn inside one layer surface (nuc-tv-shell-grid) that belongs
+    // to the monitor, not to any workspace. Switching from Media to Audio moves
+    // no window at all on this shell, so the compositor has nothing to animate
+    // and the tiles would just pop. It has to be done here.
+    //
+    // Enter-only, deliberately: an exit animation would have to hold the OLD
+    // workspace's tiles on screen after the model already changed, which means
+    // keeping a second copy of the model alive purely to animate it away. The
+    // arrival is what reads as movement anyway.
+    property real enterPhase: 1.0
+
+    NumberAnimation {
+        id: enterAnim
+        target: contentGrid
+        property: "enterPhase"
+        from: 0.0
+        to: 1.0
+        duration: 420
+        easing.type: Easing.OutQuint
+    }
+
+    Connections {
+        target: contentGrid.nav
+        function onActiveWorkspaceChanged() { enterAnim.restart() }
+    }
+
     // ---- Tiles ----
     Item {
         id: tileLayer
@@ -123,8 +153,18 @@ Item {
             model: contentGrid.tiles
 
             delegate: Tile {
+                // Staggered arrival: each tile's own phase lags the one before
+                // it, so they land left-to-right rather than as a single block.
+                // The window is wider than 1.0 so the last tile still completes
+                // — a naive `phase - index * step` clips the tail off.
+                readonly property real reveal: Math.max(0.0, Math.min(1.0,
+                    contentGrid.enterPhase * (contentGrid.tileCount + 2) - index))
+
                 x: contentGrid.tileX(index)
-                y: contentGrid.tileY(index)
+                y: contentGrid.tileY(index) + (1.0 - reveal) * Theme.sf(80)
+                opacity: reveal
+                scale: 0.94 + 0.06 * reveal
+
                 width: contentGrid.tileW
                 height: contentGrid.tileH
 
