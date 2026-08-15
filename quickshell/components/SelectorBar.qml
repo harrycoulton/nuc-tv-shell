@@ -336,10 +336,29 @@ Item {
                         cornerRadius: width / 2
                         roundingPower: 2.0
 
-                        // Floors at 0.62 for the same reason the size does —
-                        // going to zero exposes the mercury underneath.
-                        glassOpacity: (0.62 + 0.38 * reveal.progress)
-                                      * (cellItem.selected ? 1.0 : 0.82)
+                        // ---- Selected is the CLEAREST glass, not the thickest ----
+                        //
+                        // This was backwards: the selected bubble was the most
+                        // opaque, so it covered its own mercury body hardest and
+                        // the selection became the hardest thing on the bar to
+                        // pick out. The mercury IS the selection indicator, so
+                        // the selected bubble has to be the one you can see
+                        // through — clear glass over the liquid, with the others
+                        // frosted over dark background.
+                        //
+                        // Floors above zero regardless: going to zero during a
+                        // page change uncovers the mercury completely and the
+                        // bar flashes white.
+                        glassOpacity: cellItem.selected
+                            ? (0.20 + 0.18 * reveal.progress)
+                            : (0.70 + 0.30 * reveal.progress)
+
+                        // Warmer and stronger on the selected one so the rim
+                        // still reads as a glass edge around the mercury rather
+                        // than the bubble simply vanishing.
+                        tintColor: cellItem.selected
+                            ? Qt.rgba(0.831, 0.773, 0.663, 0.10)
+                            : Qt.rgba(0.741, 0.718, 0.420, 0.20)
                     }
 
                     // The crisp glyph on top of its own sphere. hyprglass does
