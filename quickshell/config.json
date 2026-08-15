@@ -113,6 +113,24 @@
             "type": "app",
             "command": "steam -bigpicture"
           }
+        },
+        {
+          "id": "pcsx2",
+          "label": "PCSX2",
+          "icon": "gaming",
+          "launch": {
+            "type": "app",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-pcsx2.sh"
+          }
+        },
+        {
+          "id": "dolphin",
+          "label": "Dolphin",
+          "icon": "gaming",
+          "launch": {
+            "type": "app",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-dolphin.sh"
+          }
         }
       ]
     },

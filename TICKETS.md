@@ -530,6 +530,30 @@ which nicotine || which nicotine+ || echo "MISSING: find correct binary name"
 - [ ] Escape from Big Picture returns to grid (may need to handle Steam's own escape behavior)
 - [ ] Steam startup delay (10-15s) doesn't cause the shell to think it failed
 
+**Update 2026-08-15 — PCSX2 and Dolphin tiles added.** `config.json` gaming
+tiles are now Steam / PCSX2 / Dolphin, reusing the `gaming` icon (no distinct
+per-emulator SVGs yet). Both route to workspace 3 via
+`hyprland/config/windowrules.lua`'s `emulatorApps` rule, **CONFIRMED live**
+on-hardware (`hyprctl clients`, launched from ws7 with the rule already
+loaded — landed on ws3 both times, verified after fixing a real bug, see
+below):
+- **PCSX2** — Flatpak `net.pcsx2.PCSX2`, installed `--user` (no sudo).
+  `apps/launch-pcsx2.sh` runs `-bigpicture -fullscreen`. Live class:
+  `pcsx2-qt`, `xwayland: false`. **BIOS not configured** — first real launch
+  will hit PCSX2's setup wizard; that's on the user, not scriptable headlessly.
+- **Dolphin** — native package `dolphin-emu`, already installed. **Do not
+  confuse with `/usr/bin/dolphin`**, KDE's file manager, same box. Live class:
+  `dolphin-emu`, `xwayland: true`. `apps/launch-dolphin.sh` passes
+  `-C Dolphin.Display.Fullscreen=True`; UNVERIFIED end-to-end since Dolphin's
+  render-window fullscreen only applies once a game is actually booted, and
+  there's no ROM on this box yet to test with.
+- **Real bug caught while writing the window rule**: `match.class` in
+  `hl.window_rule` is a genuine regex, not a Lua pattern — see the comment
+  by `emulatorApps` in `windowrules.lua`. A first attempt escaped the hyphen
+  Lua-pattern-style (`%-`) and silently matched nothing, exact same silent-
+  failure shape as the fullscreen properties documented at the top of that
+  file. Worth remembering for any future rule with a `-` in the class name.
+
 **Tests**:
 ```bash
 # Test Steam launch

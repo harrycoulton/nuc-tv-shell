@@ -113,10 +113,31 @@ hl.window_rule({
     workspace = "3",
 })
 
+-- PCSX2 (PS2 emulator, Flatpak net.pcsx2.PCSX2) and Dolphin (GC/Wii
+-- emulator, native package dolphin-emu — NOT /usr/bin/dolphin, that's KDE's
+-- file manager). Classes CONFIRMED live on-hardware 2026-08-15 via
+-- `hyprctl clients`, same as Kodi's Flatpak reporting "Kodi" rather than its
+-- Flatpak app id: PCSX2-Qt's window is lowercase "pcsx2-qt" (xwayland:
+-- false), Dolphin's is "dolphin-emu" (xwayland: true, unlike native Kodi).
+-- GOTCHA hit while writing this rule: `match.class` here is a real regex
+-- (see `\\.` used for a literal dot elsewhere in this file), NOT a Lua
+-- pattern — a first attempt at `pcsx2%-qt` (Lua-pattern-style hyphen escape)
+-- silently matched nothing and the window sat on the launching workspace
+-- with no error anywhere (`hyprctl configerrors` stayed clean, same silent
+-- failure shape as the fullscreen properties above). A literal `-` needs no
+-- escaping in regex outside a character class — just write `-`.
+local emulatorApps = "^(pcsx2-qt.*|dolphin-emu.*)$"
+
+hl.window_rule({
+    match = { class = emulatorApps },
+    workspace = "3",
+})
+
 -- No fullscreen rules here — see the header, they don't work on this build.
 -- Steam Big Picture fullscreens itself via `steam -bigpicture`, and games
 -- generally set their own fullscreen. Steam's classes are still UNVERIFIED
--- against live windows.
+-- against live windows. PCSX2/Dolphin fullscreen comes from their own launch
+-- flags in apps/launch-pcsx2.sh and apps/launch-dolphin.sh.
 
 -- Float Steam auxiliary popups / friends / settings
 hl.window_rule({
