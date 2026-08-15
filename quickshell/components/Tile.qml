@@ -172,6 +172,15 @@ Item {
         // ---- Edge ----
         // Hairline only, and gone entirely when focused so the mercury reads as
         // the fill rather than as something sitting inside a ring.
+        //
+        // ---- Asymmetric timing, on purpose ----
+        // The glass body above disappears the INSTANT this tile is focused
+        // (`visible: !tile.focused`), while this outline used to take the full
+        // 550ms tile curve to fade. So for a third of a second the tile was an
+        // empty ring with the droplet landing inside it — "a brief outline of
+        // the droplet", which is what the user saw. Leaving is now quick enough
+        // to go with the body; arriving keeps the slow curve, because there the
+        // outline is settling in behind a droplet that is flying away.
         Blob {
             anchors.fill: parent
             shapeIndex: tile.shapeIndex
@@ -179,7 +188,9 @@ Item {
             strokeColor: tile.focused ? "transparent" : Qt.rgba(0.925, 0.906, 0.863, 0.28)
             strokeWidth: Math.max(1, Theme.sf(2))
 
-            Behavior on strokeColor { ColorAnimation { duration: Theme.durTile } }
+            Behavior on strokeColor {
+                ColorAnimation { duration: tile.focused ? 90 : Theme.durTile }
+            }
         }
 
         // ---- The app's own icon ----
@@ -191,7 +202,10 @@ Item {
         Image {
             id: appIcon
             anchors.centerIn: parent
-            width: Math.round(parent.width * 0.42)
+            // 0.52 of the blob, up from 0.42 (user's call, 2026-08-15). These
+            // are real app logos at TV distance, and the blob grew around them
+            // twice without the icon following.
+            width: Math.round(parent.width * 0.52)
             height: width
             source: tile.icon ? Qt.resolvedUrl("../icons/" + tile.icon + ".svg") : ""
             sourceSize.width: width * 2

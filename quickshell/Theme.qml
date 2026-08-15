@@ -197,12 +197,13 @@ Singleton {
     readonly property int  gridTileWidth:     700
     readonly property int  gridTileHeight:    520
     readonly property int  gridGap:            90
-    // Blob diameter / tile height. Raised from 0.68 on 2026-08-15 — the user
-    // called the bubbles too small on the real panel. The tile RECT is
-    // unchanged, so this only spends the empty margin the blob was sitting in:
-    // at 0.86 two neighbouring blobs still clear each other by ~340 authored px
-    // horizontally and ~160 vertically.
-    readonly property real gridBlobFraction:  0.86
+    // Blob diameter / tile height. Raised 0.68 -> 0.86 -> 0.94 across two
+    // passes on 2026-08-15, both the user's call on the real panel. The tile
+    // RECT is unchanged, so this only spends the empty margin the blob was
+    // sitting in: at 0.94 two neighbouring blobs still clear each other by
+    // ~300 authored px horizontally and ~120 vertically, and the focus scale
+    // (1.03) plus lift (-20) still fit inside the cell.
+    readonly property real gridBlobFraction:  0.94
     readonly property int  gridSelectedLift:  -20
     readonly property real gridSelectedScale: 1.03
 
