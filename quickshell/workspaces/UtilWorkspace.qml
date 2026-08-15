@@ -373,8 +373,8 @@ Item {
                     // recomputes its bezel from fullSize, so an actual size
                     // change is what makes the rim sweep across the row's
                     // content. A transform would just zoom it. See docs/GLASS.md.
-                    height: Math.max(1, root.rowH * (0.55 + 0.45 * catReveal.progress))
-                    opacity: Math.min(1.0, catReveal.progress * 1.7)
+                    height: Math.max(1, root.rowH * (0.20 + 0.80 * Math.pow(catReveal.progress, 0.80)))
+                    opacity: Math.min(1.0, catReveal.progress * 2.5)
                     radius: height / 2
 
                     color: focused ? Theme.bone
@@ -487,8 +487,8 @@ Item {
                         }
 
                         width: rowColumn.width
-                        height: Math.max(1, root.rowH * 0.86 * (0.60 + 0.40 * rowReveal.progress))
-                        opacity: Math.min(1.0, rowReveal.progress * 1.8)
+                        height: Math.max(1, root.rowH * 0.86 * (0.20 + 0.80 * Math.pow(rowReveal.progress, 0.80)))
+                        opacity: Math.min(1.0, rowReveal.progress * 2.5)
                         radius: Theme.sf(20)
 
                         color: focused ? Theme.bone : "transparent"

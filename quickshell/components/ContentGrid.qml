@@ -239,6 +239,7 @@ Item {
                     revealIndex: contentGrid.dissolveDirection >= 0
                                  ? index
                                  : Math.max(0, contentGrid.tileCount - 1 - index)
+                    dissolveDirection: contentGrid.dissolveDirection
 
                     backdropSource: contentGrid.backdropSource
                     globalX: x + (width - blobSize) / 2

@@ -130,25 +130,20 @@ Item {
             adaptiveDim = 0.12;    adaptiveBoost = 0.14;
             break;
         case "tile":
-            // A tile is ~260px, so the same 0.11 bezel is a much larger share
-            // of it than on a 1300px panel. Pull the bezel and the aberration
-            // back a little so the tile keeps a clear body.
-            edgeThickness = 0.09;  refractionStrength = 0.70;
-            chromaticAberration = 0.60; lensDistortion = 0.60;
-            fresnelStrength = 1.05; specularStrength = 1.05;
-            adaptiveDim = 0.12;    adaptiveBoost = 0.16;
+            // A tile is ~260px-350px. Refined bezel and subtle prismatic catch
+            // so the tile keeps a clear body and luminous lit rim.
+            edgeThickness = 0.08;  refractionStrength = 0.75;
+            chromaticAberration = 0.50; lensDistortion = 0.55;
+            fresnelStrength = 1.15; specularStrength = 1.10;
+            adaptiveDim = 0.10;    adaptiveBoost = 0.18;
             break;
         case "bubble":
-            // The case that failed before. At ~110px every pixel is within the
-            // bezel at nucglass settings, so the body disappears and only
-            // fringing survives. Thin bezel to keep a clear centre, aberration
-            // OFF so it cannot degenerate into rainbow, and the self-lit layers
-            // pushed up because they are the only ones that do not need
-            // contrast behind them. See the SIZING note at the top.
-            edgeThickness = 0.06;  refractionStrength = 0.45;
-            chromaticAberration = 0.0;  lensDistortion = 0.35;
-            fresnelStrength = 1.45; specularStrength = 1.40;
-            adaptiveDim = 0.10;    adaptiveBoost = 0.22;
+            // Circular glass spheres (~110px). Thin bezel, subtle chromatic catch (0.18)
+            // with strong self-lit fresnel rim and dome magnification.
+            edgeThickness = 0.06;  refractionStrength = 0.50;
+            chromaticAberration = 0.18; lensDistortion = 0.40;
+            fresnelStrength = 1.55; specularStrength = 1.45;
+            adaptiveDim = 0.08;    adaptiveBoost = 0.24;
             break;
         }
     }

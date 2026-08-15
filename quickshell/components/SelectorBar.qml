@@ -270,7 +270,9 @@ Item {
                     // glass. The bubbles must never fully clear their own
                     // mercury — hence 0.88 and 0.62 floors rather than 0.
                     readonly property real bubbleSize:
-                        Math.max(1, bubbleFull * (0.88 + 0.12 * reveal.progress))
+                        Math.max(1, bubbleFull * (cellItem.selected
+                                                 ? (0.92 + 0.08 * reveal.progress)
+                                                 : (0.80 + 0.20 * reveal.progress)))
 
                     // The icon is a white-on-transparent alpha mask, never a
                     // coloured sprite — the handoff doc is explicit about that.

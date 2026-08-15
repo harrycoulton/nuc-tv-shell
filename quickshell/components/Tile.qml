@@ -45,6 +45,9 @@ Item {
 
     signal clicked()
 
+    // Direction of travel passed from ContentGrid (1.0 = moving right, -1.0 = moving left)
+    property real dissolveDirection: 1.0
+
     // ---- Materialise / dematerialise ----
     // Set by ContentGrid from the page transition. `revealIndex` is this tile's
     // place in the stagger queue.
@@ -61,24 +64,25 @@ Item {
         outDuration: Theme.revealOut
     }
 
-    // The blob's REAL size, animated. This has to be width/height and not
-    // `scale`: scale is a transform, so the glass shader's fullSize never
-    // changes, the bezel is never recomputed, and the rim just zooms instead of
-    // travelling across the content. Animating the real size is what makes the
-    // refracting edge sweep — which is the whole effect. See docs/GLASS.md.
+    // The blob's REAL size, sweeping outward from a small droplet seed (12%)
+    // to full size (100%). As real width/height expands, the refractive bezel
+    // and chromatic rim sweep across the full tile area — this sweep IS the
+    // liquid glass materialise effect. See docs/GLASS.md.
     readonly property real blobSize: Math.round(height * blobFraction)
     readonly property real revealedBlobSize:
-        Math.round(blobSize * (0.72 + 0.28 * reveal.progress))
+        Math.max(4, Math.round(blobSize * (0.12 + 0.88 * Math.pow(reveal.progress, 0.75))))
+
+    // Directional drift along the direction of travel during page transition
+    readonly property real revealDriftX:
+        (1.0 - reveal.progress) * Theme.sf(40) * (tile.dissolveDirection >= 0 ? -1.0 : 1.0)
 
     // Lift and scale on focus, over the skin's shared curve.
-    //
-    // Driven through an animatable `lift` property rather than putting the
-    // conditional straight in a Translate: a Behavior can only attach to a
-    // property, and a ternary inside the transform would snap instead of
-    // easing.
     property real lift: focused ? Theme.sf(Theme.gridSelectedLift) : 0
 
-    transform: Translate { y: tile.lift }
+    transform: Translate {
+        x: tile.revealDriftX
+        y: tile.lift
+    }
 
     scale: focused ? Theme.gridSelectedScale : 1.0
 
@@ -102,15 +106,11 @@ Item {
         anchors.centerIn: parent
         width: tile.revealedBlobSize
         height: tile.revealedBlobSize
-        opacity: Math.min(1.0, reveal.progress * 1.6)
+        // Opaque immediately once materialising starts so the sweeping glass
+        // rim is optically visible rather than hidden behind an alpha fade.
+        opacity: Math.min(1.0, reveal.progress * 3.0)
 
         // ---- Glass body, clipped to the blob ----
-        //
-        // The glass shader and the halftone are drawn into a rectangle and then
-        // masked by the blob shape, rather than trying to texture the Shape
-        // itself — QML's Shape can fill with a colour or a gradient but not
-        // with a tiled image, and the halftone has to be inside the blob edge
-        // or it reads as a square of dots sitting behind a round tile.
         Item {
             anchors.fill: parent
             visible: !tile.focused
@@ -122,9 +122,7 @@ Item {
             }
 
             // The real material — hyprglass's model, sampling the shared
-            // blurred backdrop. Same material the terminal panes wear, so a
-            // tile and a window refract identically rather than being two
-            // different effects that both happen to be shiny.
+            // blurred backdrop.
             LiquidGlass {
                 anchors.fill: parent
                 visible: tile.backdropSource !== null
@@ -135,14 +133,12 @@ Item {
                 rootHeight: tile.rootHeight
                 glassPreset: "tile"
 
-                // Corner radius is irrelevant here — the blob mask above
-                // decides the silhouette — but the SDF still drives the bezel,
-                // so it has to describe roughly the same shape or the rim
-                // lights the wrong part of the blob.
                 cornerRadius: width * 0.48
-                roundingPower: 2.6
+                roundingPower: 2.2
 
-                glassOpacity: reveal.progress
+                // Elevated milky lift while expanding, settling to crisp resting glass
+                adaptiveBoost: 0.16 + 0.16 * (1.0 - reveal.progress)
+                glassOpacity: Math.min(1.0, reveal.progress * 1.4)
             }
 
             // Fallback gradient if no backdrop source is bound
