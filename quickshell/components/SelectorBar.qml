@@ -221,29 +221,23 @@ Item {
                     width: bar.cell
                     height: pill.height
 
-                    // ---- Materialise, per icon ----
-                    // Staggered outward from the icon being selected, so the
-                    // row re-forms around wherever the user just landed.
-                    GlassReveal {
-                        id: reveal
-                        revealed: nav.pageRevealed
-                        index: Math.abs(cellItem.cellIndex - bar.activeIndex)
-                        stagger: Theme.revealStagger
-                        inDuration: Theme.revealIn
-                        outStagger: Theme.revealOutStagger
-                        outDuration: Theme.revealOut
-                    }
-
                     readonly property real iconSize:
                         Theme.sf(bar.focused ? (selected ? Theme.barIconSelected : Theme.barIcon)
                                              : Theme.barIconDimmed)
 
-                    // The bubble is the circular glass sphere.
-                    readonly property real bubbleFull: Math.min(bar.cell, pill.height) * 0.84
+                    // The bubble is the circular glass sphere — generous, large size
+                    readonly property real bubbleFull: Math.min(bar.cell, pill.height) * 0.90
 
-                    // Sweeping liquid droplet expansion: expands from droplet seed (15%) to full sphere (100%)
-                    readonly property real bubbleSize:
-                        Math.max(4, Math.round(bubbleFull * (0.15 + 0.85 * Math.pow(reveal.progress, 0.75))))
+                    // Persistent across workspace switches: smoothly breathes between 92% and 100% on selection
+                    property real bubbleSize: cellItem.selected ? bubbleFull : (bubbleFull * 0.92)
+
+                    Behavior on bubbleSize {
+                        NumberAnimation {
+                            duration: Theme.durTile
+                            easing.type: Easing.Bezier
+                            easing.bezierCurve: [0.22, 1.0, 0.28, 1.0, 1.0, 1.0]
+                        }
+                    }
 
                     // ---- Active Khaki / Green Glow Halo & Border ----
                     Rectangle {
@@ -252,11 +246,11 @@ Item {
                         height: cellItem.bubbleSize + Theme.sf(4)
                         radius: width / 2
                         color: "transparent"
-                        border.width: cellItem.selected ? 1.5 : 1.0
+                        border.width: cellItem.selected ? 2.0 : 1.0
                         border.color: cellItem.selected
-                            ? Qt.rgba(0.741, 0.718, 0.420, bar.focused ? 0.75 : 0.40)
-                            : Qt.rgba(0.831, 0.773, 0.663, 0.10)
-                        opacity: cellItem.selected ? Math.min(1.0, reveal.progress * 1.5) : (0.35 * reveal.progress)
+                            ? Qt.rgba(0.88, 0.84, 0.48, bar.focused ? 0.95 : 0.65)
+                            : Qt.rgba(0.831, 0.773, 0.663, 0.22)
+                        opacity: cellItem.selected ? 1.0 : (bar.focused ? 0.55 : 0.35)
 
                         Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
                         Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
@@ -270,10 +264,10 @@ Item {
                         radius: width / 2
                         gradient: Gradient {
                             orientation: Gradient.Vertical
-                            GradientStop { position: 0.0; color: Qt.rgba(0.741, 0.718, 0.420, cellItem.selected ? (bar.focused ? 0.22 : 0.08) : 0.0) }
-                            GradientStop { position: 1.0; color: Qt.rgba(0.290, 0.871, 0.502, cellItem.selected ? (bar.focused ? 0.15 : 0.05) : 0.0) }
+                            GradientStop { position: 0.0; color: Qt.rgba(0.741, 0.718, 0.420, cellItem.selected ? (bar.focused ? 0.24 : 0.12) : 0.0) }
+                            GradientStop { position: 1.0; color: Qt.rgba(0.290, 0.871, 0.502, cellItem.selected ? (bar.focused ? 0.16 : 0.08) : 0.0) }
                         }
-                        opacity: cellItem.selected ? Math.min(1.0, reveal.progress * 2.0) : 0.0
+                        opacity: cellItem.selected ? 1.0 : 0.0
                         Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
                     }
 
@@ -295,16 +289,15 @@ Item {
                         cornerRadius: width / 2
                         roundingPower: 2.0
 
-                        // Active bubble is brighter, thicker gleaming glass;
-                        // inactive bubbles are dark translucent glass spheres
-                        glassOpacity: Math.min(1.0, (cellItem.selected ? 0.95 : 0.65) * reveal.progress * 1.4)
-                        adaptiveBoost: cellItem.selected ? 0.30 : (0.16 + 0.12 * (1.0 - reveal.progress))
-                        fresnelStrength: cellItem.selected ? 1.85 : 1.35
-                        specularStrength: cellItem.selected ? 1.60 : 1.10
+                        // Bright, gleaming glass in both states for couch visibility
+                        glassOpacity: cellItem.selected ? 1.0 : 0.80
+                        adaptiveBoost: cellItem.selected ? 0.38 : 0.25
+                        fresnelStrength: cellItem.selected ? 2.10 : 1.65
+                        specularStrength: cellItem.selected ? 1.80 : 1.30
 
                         tintColor: cellItem.selected
-                            ? Qt.rgba(0.741, 0.718, 0.420, 0.18)
-                            : Qt.rgba(0.831, 0.773, 0.663, 0.10)
+                            ? Qt.rgba(0.741, 0.718, 0.420, 0.22)
+                            : Qt.rgba(0.831, 0.773, 0.663, 0.12)
                     }
 
                     // Hidden icon source for tinting
@@ -344,21 +337,24 @@ Item {
                         source: iconMask
                         colorization: 1.0
 
-                        // Coalesce in from fluid: scale up and fade in
-                        opacity: (cellItem.selected ? 1.0 : (bar.focused ? 0.75 : 0.45))
-                                 * (0.20 + 0.80 * reveal.lateProgress)
-                        scale: 0.75 + 0.25 * reveal.lateProgress
+                        // High visibility in both active and inactive states
+                        opacity: cellItem.selected ? 1.0 : (bar.focused ? 0.88 : 0.72)
 
-                        // Warm bone white for active, dimmed bone for inactive
+                        // Warm bone white for active, clear warm bone for inactive
                         colorizationColor: cellItem.selected
                             ? Theme.bone
-                            : (bar.focused ? Qt.rgba(0.831, 0.773, 0.663, 0.75)
-                                           : Qt.rgba(0.831, 0.773, 0.663, 0.40))
+                            : (bar.focused ? Qt.rgba(0.92, 0.90, 0.82, 0.90)
+                                           : Qt.rgba(0.85, 0.83, 0.75, 0.72))
 
                         Behavior on colorizationColor {
                             ColorAnimation {
                                 duration: Theme.durIcon
                                 easing.type: Easing.InOutQuad
+                            }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Theme.durIcon
                             }
                         }
                     }

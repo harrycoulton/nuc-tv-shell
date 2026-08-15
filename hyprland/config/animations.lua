@@ -67,15 +67,10 @@ hl.animation({ leaf = "windowsOut", enabled = true, speed = 7,   bezier = "nucLi
 hl.animation({ leaf = "fadeIn",     enabled = true, speed = 5,   bezier = "nucOutQuint" })
 hl.animation({ leaf = "fadeOut",    enabled = true, speed = 7,   bezier = "nucLinear" })
 
--- Workspace switching. NOTE this only moves real WINDOWS — the selector bar and
--- the tile grid are layer surfaces, which belong to the monitor rather than to
--- a workspace and so are untouched by this. Switching between the tile
--- workspaces (Media/Audio/Gaming) animates nothing here; that transition is
--- Quickshell's job and lives in ContentGrid.qml's dissolve pass. What this DOES
--- cover is moving on and off the terminal workspaces, where real windows exist.
---
--- Pure fade removes the heavy slide lurch across the iGPU, eliminating stutter.
-hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "nucOutQuint", style = "fade" })
+-- Workspace switching for real windows (terminals on WS 5 / 7).
+-- `slidefade 20%` glides the terminal panes smoothly in the direction of travel
+-- with a subtle 20% slide and smooth cubic fade, avoiding harsh full-screen lurches.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "nucOutQuint", style = "slidefade 20%" })
 
 hl.animation({ leaf = "border",     enabled = false })
 

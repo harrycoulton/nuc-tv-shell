@@ -83,9 +83,9 @@ Singleton {
     readonly property int barCell:          230
     readonly property int barGap:            90
     readonly property int barPadX:           80
-    readonly property int barIconSelected:  128
-    readonly property int barIcon:          112
-    readonly property int barIconDimmed:     88
+    readonly property int barIconSelected:  144
+    readonly property int barIcon:          130
+    readonly property int barIconDimmed:    112
     readonly property real barBlurFocused:   42
     readonly property real barBlurDimmed:    68
     readonly property real barSatFocused:   1.10
