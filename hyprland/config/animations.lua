@@ -67,10 +67,9 @@ hl.animation({ leaf = "windowsOut", enabled = true, speed = 7,   bezier = "nucLi
 hl.animation({ leaf = "fadeIn",     enabled = true, speed = 5,   bezier = "nucOutQuint" })
 hl.animation({ leaf = "fadeOut",    enabled = true, speed = 7,   bezier = "nucLinear" })
 
--- Workspace switching for real windows (terminals on WS 5 / 7).
--- `slidefade 20%` glides the terminal panes smoothly in the direction of travel
--- with a subtle 20% slide and smooth cubic fade, avoiding harsh full-screen lurches.
-hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "nucOutQuint", style = "slidefade 20%" })
+-- Workspace switching: pure in-place fade so there is NO horizontal slide lurch.
+-- The liquid bubble / glass expansion is handled in-place by the shaders and QML.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "nucOutQuint", style = "fade" })
 
 hl.animation({ leaf = "border",     enabled = false })
 
