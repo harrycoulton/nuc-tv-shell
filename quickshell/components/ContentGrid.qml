@@ -246,19 +246,54 @@ Item {
                 // No point integrating springs for a body nobody can see.
                 running: tileLayer.visible
 
+                // The body is liquid GLASS, refracting the same shared
+                // backdrop the tiles do. This item fills the whole surface, so
+                // it needs no offset — srcRect defaults to the full texture.
+                source: contentGrid.backdropSource
+                tint: Qt.rgba(0.741, 0.718, 0.420, 0.16)
+
                 readonly property int i: Math.min(Math.max(nav.focusedTile, 0),
                                                   Math.max(0, contentGrid.tileCount - 1))
 
-                targetX: contentGrid.tileX(i) + contentGrid.tileW / 2
-                targetY: contentGrid.tileY(i) + contentGrid.tileH / 2
-                         + (nav.state === "grid" ? Theme.sf(Theme.gridSelectedLift) : 0)
-                targetW: contentGrid.tileH * Theme.gridBlobFraction * 1.02
-                targetH: contentGrid.tileH * Theme.gridBlobFraction * 1.02
+                // ---- The droplet comes from the bar ----
+                //
+                // While focus is up in the selector this body is PARKED on the
+                // active bar bubble, at the bubble's size, invisible. Pressing
+                // Down makes it visible and re-targets it at the tile, so it
+                // flies the whole way down as one liquid body instead of
+                // fading in on top of a tile.
+                //
+                // It works because this surface spans the entire output — the
+                // bar is a different Wayland surface and a Qt item cannot cross
+                // that boundary, but it can start underneath it. The bar's own
+                // mercury fades out at the same rate from the same point, so
+                // the handover is invisible.
+                //
+                // Up from the top row runs it in reverse: the droplet flies
+                // back up to the bubble and fades as it arrives.
+                readonly property bool inGrid: nav.state === "grid"
+                readonly property int barIndex: {
+                    const ws = nav.workspaces
+                    if (!ws) return 0
+                    for (let k = 0; k < ws.length; k++)
+                        if (ws[k].id === nav.activeWorkspace) return k
+                    return 0
+                }
+                readonly property int barCount: nav.workspaces ? nav.workspaces.length : 6
 
-                // Only present while focus is actually in the grid. It fades rather
-                // than teleporting, so returning to the grid resumes from where the
-                // body was left.
-                targetAlpha: nav.state === "grid" ? 1.0 : 0.0
+                targetX: inGrid
+                    ? contentGrid.tileX(i) + contentGrid.tileW / 2
+                    : Theme.barBubbleCenterX(contentGrid.width, barCount, barIndex)
+                targetY: inGrid
+                    ? contentGrid.tileY(i) + contentGrid.tileH / 2
+                      + Theme.sf(Theme.gridSelectedLift)
+                    : Theme.barBubbleCenterY(true)
+                targetW: inGrid ? contentGrid.tileH * Theme.gridBlobFraction * 1.02
+                                : Theme.barBubbleBodySize(true)
+                targetH: inGrid ? contentGrid.tileH * Theme.gridBlobFraction * 1.02
+                                : Theme.barBubbleBodySize(true)
+
+                targetAlpha: inGrid ? 1.0 : 0.0
             }
 
             Repeater {

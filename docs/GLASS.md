@@ -27,6 +27,49 @@ surface. There is no way around this.
 
 ---
 
+## The mercury is liquid glass, and it crosses surfaces
+
+`mercury.frag` used to fill its metaball union with a flat tint. It had the
+right motion and none of the substance — a coloured smudge sliding under the
+icons. It now runs the same thick-glass model as `liquid_glass.frag`, with the
+metaball SDF standing in for that shader's rounded box. Two consequences:
+
+- The refraction direction is the FIELD's outward normal (a weighted blend of
+  the three body directions, so no extra field evaluations), which means the
+  bridge between two merging bodies refracts along its own curvature. That
+  moment is what reads as two droplets pulling into one.
+- The bezel is measured from the union's edge, so the rim travels around the
+  merged silhouette rather than around either body.
+
+Cost is controlled by an early-out on the SDF: the item is usually far larger
+than the blob inside it (the grid's mercury spans the whole screen), so
+everything expensive is skipped for pixels more than ~1.5px outside the union.
+
+**Do not use `edgeProximity²` for the fresnel here.** `liquid_glass.frag` does,
+and on a still hard-edged element it is a correct crisp lit rim — but on the
+droplet it concentrates into a hard bright circle that reads as a *focus ring*
+sitting on top of the body. `pow(edgeProximity, 1.35)` spreads the same light
+across the whole bezel, which is what a meniscus looks like.
+
+### The bar-to-grid handoff
+
+The selector bar and the content grid are different Wayland surfaces, and a Qt
+item cannot span them — so the droplet that appears to fly from a bar bubble
+down into a tile is two bodies, not one:
+
+- The grid's mercury is **parked on the active bar bubble** whenever focus is in
+  the selector, at the bubble's size, with alpha 0. It can be, because the grid
+  surface covers the whole output including the strip under the bar.
+- Pressing Down re-targets it at the tile and takes it to alpha 1, while the
+  bar's own body goes to alpha 0 from the same point at the same rate.
+
+The cross-fade is invisible because both bodies are the same size, shape and
+material in the same place at the moment of the swap. `Theme.barBubbleCenterX/Y`
+and `barBubbleBodySize` exist so the two surfaces cannot disagree about where
+that place is.
+
+---
+
 ## Animating something we do not own: reveal by uncovering
 
 The terminal panes are real windows on a layer BELOW our grid surface. We

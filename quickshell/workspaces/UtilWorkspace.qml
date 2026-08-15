@@ -398,6 +398,12 @@ Item {
                 anchors.fill: parent
                 running: root.visible
 
+                source: root.backdropSource
+                globalX: root.padX
+                globalY: root.contentTop
+                rootWidth: root.width
+                rootHeight: root.height
+
                 targetX: root.colW / 2
                 targetY: catColumn.slotY(root.catIndex) + root.rowH / 2
                 targetW: root.colW * 0.99
@@ -648,6 +654,12 @@ Item {
                 id: rowMercury
                 anchors.fill: parent
                 running: root.visible && root.rows.length > 0
+
+                source: root.backdropSource
+                globalX: root.padX + root.colW + root.panelGap
+                globalY: root.contentTop
+                rootWidth: root.width
+                rootHeight: root.height
 
                 targetX: parent.width / 2
                 targetY: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))

@@ -79,13 +79,17 @@ Singleton {
     // this by animating the window height.
     readonly property int barTop:            84
     readonly property int barHeightFocused: 276
-    readonly property int barHeightDimmed:  200
+    // Raised from 200 on 2026-08-15 (user's call — the bar was too small once
+    // focus dropped away from it). This feeds barDimmedBottom, which is what
+    // the terminal workspaces reserve, so the panes move down with it; the
+    // pane reveal reads its geometry from Hyprland, so it follows on its own.
+    readonly property int barHeightDimmed:  240
     readonly property int barCell:          230
     readonly property int barGap:            90
     readonly property int barPadX:           80
-    readonly property int barIconSelected:  144
-    readonly property int barIcon:          130
-    readonly property int barIconDimmed:    112
+    readonly property int barIconSelected:  152
+    readonly property int barIcon:          138
+    readonly property int barIconDimmed:    126
     readonly property real barBlurFocused:   42
     readonly property real barBlurDimmed:    68
     readonly property real barSatFocused:   1.10
@@ -105,6 +109,42 @@ Singleton {
     // instead would leave a permanent empty band above the panes; reserving
     // nothing hides the top line of every terminal behind the pill.
     readonly property int barDimmedBottom: barTop + barDimLiftY + barHeightDimmed
+
+    // ---- Where a bar bubble is, in SCREEN pixels ----
+    //
+    // The grid needs this, not just the bar: the selection droplet flows from
+    // the bar bubble down into the tile when focus enters the grid, and it is
+    // drawn in the grid's surface (which spans the whole output), so it has to
+    // know where the bubble it is leaving actually sits.
+    //
+    // Both the bar and the grid go through these, so the two cannot disagree.
+    // Deriving it twice is precisely the mistake that put the terminal pane
+    // overlay 171px away from the panes.
+    function barPillWidth(count) {
+        return count * sf(barCell)
+             + Math.max(0, count - 1) * sf(barGap)
+             + 2 * sf(barPadX)
+    }
+    function barPillLeft(surfaceWidth, count) {
+        return Math.round((surfaceWidth - barPillWidth(count)) / 2)
+    }
+    function barPillHeight(focused) {
+        return sf(focused ? barHeightFocused : barHeightDimmed)
+    }
+    function barPillTop(focused) {
+        return sf(barTop) + (focused ? 0 : sf(barDimLiftY))
+    }
+    function barBubbleCenterX(surfaceWidth, count, index) {
+        return barPillLeft(surfaceWidth, count)
+             + sf(barPadX) + index * (sf(barCell) + sf(barGap)) + sf(barCell) / 2
+    }
+    function barBubbleCenterY(focused) {
+        return barPillTop(focused) + barPillHeight(focused) / 2
+    }
+    // The mercury body's diameter inside a bubble — not the bubble itself.
+    function barBubbleBodySize(focused) {
+        return Math.min(sf(barCell), barPillHeight(focused)) * 0.82
+    }
 
     // ---- Mercury selection ----
     // Three overlaid soft bodies, each spring-driven at a different stiffness,
@@ -157,7 +197,12 @@ Singleton {
     readonly property int  gridTileWidth:     700
     readonly property int  gridTileHeight:    520
     readonly property int  gridGap:            90
-    readonly property real gridBlobFraction:  0.68   // blob diameter / tile height
+    // Blob diameter / tile height. Raised from 0.68 on 2026-08-15 — the user
+    // called the bubbles too small on the real panel. The tile RECT is
+    // unchanged, so this only spends the empty margin the blob was sitting in:
+    // at 0.86 two neighbouring blobs still clear each other by ~340 authored px
+    // horizontally and ~160 vertically.
+    readonly property real gridBlobFraction:  0.86
     readonly property int  gridSelectedLift:  -20
     readonly property real gridSelectedScale: 1.03
 

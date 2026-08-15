@@ -34,6 +34,34 @@ Item {
 
     property color tint: Theme.bone
 
+    // ---- The glass ----
+    //
+    // Bind `source` to the same GlassBackdrop output the tiles and bubbles
+    // refract and the body becomes an actual droplet of liquid glass instead of
+    // a tinted smudge. Leave it null and the shader falls back to the old flat
+    // fill, so nothing that has not been wired up yet renders as a hole.
+    //
+    // globalX/globalY/rootWidth/rootHeight place this item inside that shared
+    // texture, exactly as LiquidGlass does — passed analytically rather than via
+    // mapToItem() so it stays correct under a lift or scale transform.
+    property var source: null
+    property real globalX: 0
+    property real globalY: 0
+    property real rootWidth: 0
+    property real rootHeight: 0
+
+    // Material. Defaults sit between LiquidGlass's "bubble" and "tile" presets:
+    // a mercury body is bubble-sized in the bar and tile-sized over the grid,
+    // and unlike those it is CONSTANTLY MOVING, so the bezel is kept thin and
+    // the chromatic spread low — fringing that reads as a nice prismatic catch
+    // on a still element smears into a rainbow while it is flying.
+    property real edgeThickness:      0.30
+    property real refractionStrength: 0.78
+    property real chromaticAberration: 0.22
+    property real fresnelStrength:    0.55
+    property real specularStrength:   0.85
+    property real adaptiveBoost:      0.18
+
     // Blur-equivalent union radius. Scales with body size so the pinch looks
     // the same whether this is running in the bar or over the tiles.
     property real smoothK: Theme.mercurySmoothK * Math.max(1, Math.min(targetW, targetH) * 0.5)
@@ -200,5 +228,25 @@ Item {
         property vector2d resolution: Qt.vector2d(Math.max(width, 1), Math.max(height, 1))
         property real smoothK: Math.max(mercury.smoothK, 0.001)
         property real bodyAlpha: mercury.unionAlpha
+
+        property var source: mercury.source
+
+        // Falls back to "this item IS the whole backdrop" when the owner has
+        // not given its position, which is the common case: the grid's mercury
+        // fills the grid surface.
+        property vector4d srcRect: Qt.vector4d(
+            mercury.rootWidth  > 0 ? mercury.globalX / mercury.rootWidth  : 0.0,
+            mercury.rootHeight > 0 ? mercury.globalY / mercury.rootHeight : 0.0,
+            mercury.rootWidth  > 0 ? mercury.width   / mercury.rootWidth  : 1.0,
+            mercury.rootHeight > 0 ? mercury.height  / mercury.rootHeight : 1.0
+        )
+
+        property real edgeThickness: mercury.edgeThickness
+        property real refractionStrength: mercury.refractionStrength
+        property real chromaticAberration: mercury.chromaticAberration
+        property real fresnelStrength: mercury.fresnelStrength
+        property real specularStrength: mercury.specularStrength
+        property real adaptiveBoost: mercury.adaptiveBoost
+        property real hasSource: mercury.source ? 1.0 : 0.0
     }
 }

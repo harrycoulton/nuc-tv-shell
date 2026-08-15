@@ -10,12 +10,25 @@ workspace order, and carried long superseded investigations as if they were live
 
 **The liquid-glass dissolve is in and working**, per-element rather than as one
 fullscreen pass: tiles, selector bubbles, util cards and the terminal panes all
-materialise on the shared `GlassReveal` curve. The remaining ask from the user
-is the **selector bar**: the transition between the app bubbles and the bar
-icons when switching workspaces. Not started.
+materialise on the shared `GlassReveal` curve. The selection droplet is real
+liquid glass too, and it flows between the bar and the grid. Nothing from the
+current visual pass is outstanding.
 
-Uncommitted at the time of writing (2026-08-15 evening) — the terminal reveal,
-the util skin, the grid-surface fix and the shader rebuild described below.
+### The bar, as of 2026-08-15 evening (all the user's calls)
+
+- **Only the selected icon has a bubble**, and that bubble is the mercury
+  droplet itself. The per-icon glass spheres are gone — see `docs/GLASS.md`.
+- **No focus ring.** A hard khaki circle around the selected icon is a second
+  selection marker competing with the droplet. What is left is a soft
+  khaki/green pool with no edge, which also covers the ~250ms the droplet is in
+  flight and marks the workspace once focus has dropped into the grid.
+- Icons are brighter (they carry the bar's legibility now that the bubbles are
+  gone), the dimmed pill is taller (`barHeightDimmed` 200 → 240), and the grid's
+  app bubbles are larger (`gridBlobFraction` 0.68 → 0.86).
+
+Quickshell measures **20.5%** of a core sitting on a grid page — slightly
+*below* the old baseline, because seven per-icon ShaderEffects came out of the
+bar and one mercury went in.
 
 ### What changed, and what it fixed
 
