@@ -101,14 +101,42 @@ Singleton {
     readonly property int barSurfaceHeight: barTop + barHeightFocused + 60
 
     // Bottom edge of the pill in its SMALLEST (dimmed) state, including the
-    // little upward lift that state carries. This is what the terminal
-    // workspaces reserve: the panes stop just under the small pill, and when
-    // the pill grows to its focused size it overlaps them by the difference
-    // (barHeightFocused - barHeightDimmed - barDimLiftY) rather than shoving
-    // every terminal down and back up again. Reserving the focused height
-    // instead would leave a permanent empty band above the panes; reserving
-    // nothing hides the top line of every terminal behind the pill.
+    // little upward lift that state carries. Still used for the pill's own
+    // layout; it is NO LONGER what the terminal workspaces reserve — see
+    // contentTopPx below.
     readonly property int barDimmedBottom: barTop + barDimLiftY + barHeightDimmed
+
+    // ---- Hyprland's own numbers, in RAW OUTPUT PIXELS ----
+    //
+    // gaps_out 20 and gaps_in 12 from hyprland/config/workspaces.lua,
+    // border_size 1 and rounding 18 from decorations.lua. A window's reported
+    // `at` includes its border, so the outer inset is 20+1 and the gap between
+    // two neighbours is 2*(12+1).
+    //
+    // Do NOT put these through s()/sf(). Hyprland knows nothing about the
+    // skin's authored-at-4K scale, and scaling them is what put the terminal
+    // pane overlay 171px away from the panes.
+    readonly property int hyprGapOuter: 21
+    readonly property int hyprGapInner: 26
+    readonly property int hyprRounding: 18
+
+    // ---- The one line everything below the bar starts on ----
+    //
+    // The util page's cards and the terminal panes used to begin at different
+    // heights (280px and 226px at 1440p) because one was measured from the bar
+    // SURFACE and the other from the dimmed pill's bottom edge. The user asked
+    // for them to agree; this is the value they agree on.
+    //
+    // It sits below the focused pill rather than under it, so the pill no
+    // longer overlaps the top line of a terminal. That costs a 40px band above
+    // the panes when the bar is focused, which is the price of the alignment
+    // and was the explicit ask.
+    function contentTopPx() { return s(barSurfaceHeight) }
+
+    // What the bar reserves on the terminal workspaces. Hyprland then adds its
+    // own outer gap on top of the reserved strip, so this backs that out — the
+    // pane's top edge lands exactly on contentTopPx().
+    function terminalReservePx() { return Math.max(0, contentTopPx() - hyprGapOuter) }
 
     // ---- Where a bar bubble is, in SCREEN pixels ----
     //

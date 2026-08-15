@@ -58,18 +58,25 @@ Item {
     // workspace after a shell start, before the window list has been fetched
     // once.
     //
-    // These fallback numbers are RAW OUTPUT PIXELS on purpose — do not wrap
-    // them in Theme.sf(). They mirror Hyprland's own config: gaps_out 20 and
-    // gaps_in 12 from hyprland/config/workspaces.lua, border_size 1 from
-    // decorations.lua. A window's reported `at` includes its border, so the
-    // outer inset is 20+1 and the gap between two neighbours is 2*(12+1).
-    readonly property int hyprGapOuter: 21
-    readonly property int hyprGapInner: 26
-    readonly property int hyprRounding: 18
+    // Hyprland's gaps and rounding, in RAW OUTPUT PIXELS — see Theme. Never
+    // put these through sf(); Hyprland knows nothing about the skin's scale.
+    readonly property int hyprGapOuter: Theme.hyprGapOuter
+    readonly property int hyprGapInner: Theme.hyprGapInner
+    readonly property int hyprRounding: Theme.hyprRounding
 
-    // What the bar reserves on these workspaces. Same expression shell.qml
+    // What the bar reserves on these workspaces. The same expression shell.qml
     // derives its exclusiveZone from, so the two cannot drift.
-    readonly property real reservedTop: Theme.s(Theme.barDimmedBottom)
+    readonly property real reservedTop: Theme.terminalReservePx()
+
+    // How many panes are actually there. This comes from nav.openApps, which is
+    // a live binding over Hyprland's toplevel model — no shell-out, correct on
+    // the frame the workspace changes — so even the fallback knows the
+    // difference between ws5's three panes and ws7's one. It is only the
+    // GEOMETRY that model cannot be trusted for.
+    readonly property int paneCount: {
+        if (!nav) return 3
+        return nav.activeWorkspace === workspaceId ? Math.max(1, nav.openApps.length) : 3
+    }
 
     readonly property var fallbackRects: {
         const x0 = hyprGapOuter
@@ -77,10 +84,20 @@ Item {
         const w = width - 2 * hyprGapOuter
         const h = height - y0 - hyprGapOuter
         if (w <= 0 || h <= 0) return []
-        // The 3-pane layout terminal-layout.sh builds: one full-height pane on
-        // the left, two stacked on the right.
+
         const halfW = (w - hyprGapInner) / 2
         const halfH = (h - hyprGapInner) / 2
+
+        // One window fills the area — that is ws7, the dev scratch.
+        if (paneCount <= 1) return [{ x: x0, y: y0, w: w, h: h }]
+        if (paneCount === 2) return [
+            { x: x0,                        y: y0, w: halfW, h: h },
+            { x: x0 + halfW + hyprGapInner, y: y0, w: halfW, h: h }
+        ]
+        // The 3-pane layout terminal-layout.sh builds: one full-height pane on
+        // the left, two stacked on the right. Anything beyond three falls back
+        // to this too — dwindle would split further, but by then the live rects
+        // have almost certainly arrived.
         return [
             { x: x0,                          y: y0,                          w: halfW, h: h },
             { x: x0 + halfW + hyprGapInner,   y: y0,                          w: halfW, h: halfH },

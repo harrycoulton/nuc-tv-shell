@@ -86,6 +86,19 @@ embedded regions inside `shell.qml`'s single `PanelWindow` — **not** separate
 driven by `config.json`'s `workspaces[].tiles`; the per-workspace files under
 `quickshell/workspaces/` are dead stubs, don't add logic there.
 
+## Two rules the shell keeps re-learning
+
+- **Never unmap a layer surface to hide it.** Go transparent and click-through
+  instead. Unmapping churns the compositor (surface create, configure, layer
+  re-arrange) at exactly the wrong moment — it broke Kodi's fullscreen
+  negotiation once, and it was the PC workspace's switching lag.
+- **Nothing on the navigation path may shell out.** `hyprctl`-via-`python3` is
+  ~54ms a call here; two of them per arrow press was the "lag between spaces".
+  Window lists come from `Hyprland.toplevels` (live, free). The one exception
+  is pane GEOMETRY — `lastIpcObject.at/size` is not refreshed when the
+  compositor resizes a window — and that is fetched once per terminal-workspace
+  arrival, off the critical path.
+
 ## Working on this box
 
 - **`touch` does not reload Quickshell** — it logs "Ignoring file change with

@@ -328,8 +328,33 @@ Scope {
         // its two sizes. An exclusive zone that changes size resizes every
         // tiled window by a frame, which is the bug class behind the Kodi black
         // screen — the pill grows over the terminals instead.
+        //
+        // ---- Reserved EARLY, released LATE. Both halves matter. ----
+        //
+        // Changing this re-tiles every window on the affected workspace, so the
+        // only safe moment to do it is while those windows are not on screen.
+        // Keying it to one workspace id cannot achieve that, because the two
+        // edges need opposite timing — measured on hardware, polling
+        // `hyprctl clients` every ~20ms across a switch:
+        //
+        //   Keyed to the SELECTED workspace (the original): the strip is
+        //   released on the keypress, ~150ms before the compositor switches, so
+        //   leaving a terminal workspace re-tiled the panes up to the top edge
+        //   while they were still fully visible. That is the flash.
+        //
+        //   Keyed to the DISPLAYED workspace: the release is correctly hidden,
+        //   but arriving is now the broken edge — the panes sat at y=21 for
+        //   ~50ms AFTER the workspace became visible, before the strip came
+        //   back and dropped them to y=226.
+        //
+        // So: reserve if EITHER page is a terminal one. Turning on follows the
+        // SELECTED workspace, which is early — the incoming panes re-tile while
+        // their workspace is still hidden. Turning off follows the DISPLAYED
+        // one, which is late — the outgoing panes re-tile after theirs has
+        // gone. Terminal-to-terminal never changes it at all.
         WlrLayershell.exclusiveZone:
-            nav.isTerminalWorkspace ? Theme.s(Theme.barDimmedBottom) : 0
+            (nav.isTerminalWorkspace || nav.displayedIsTerminal)
+                ? Theme.terminalReservePx() : 0
 
         // NEVER opaque. This surface used to paint a flat near-black band the
         // full width of the screen, which is precisely the "dark strip along
@@ -658,7 +683,22 @@ Scope {
     PanelWindow {
         id: taskbarWindow
 
-        visible: nav.isPCWorkspace
+        // NEVER unmap this surface — it goes transparent and click-through
+        // instead, exactly like the bar and the grid.
+        //
+        // It used to be `visible: nav.isPCWorkspace`, which created and
+        // destroyed a Wayland layer surface every single time the user stepped
+        // onto or off the PC workspace. Each of those is a full round trip with
+        // the compositor — surface create, configure, layer re-arrange, and the
+        // same again in reverse — and it happens during the page transition, so
+        // it lands as a hitch on the way in AND on the way out. The user
+        // reported the PC workspace as "a bottleneck for lag between spaces",
+        // and it is the only workspace that maps a surface on arrival.
+        //
+        // This is the same lesson gridWindow already carries, for the same
+        // reason: a permanently-mapped transparent surface costs nothing, and
+        // surface churn is expensive and lands at the worst possible moment.
+        visible: true
 
         anchors {
             bottom: true
@@ -673,6 +713,11 @@ Scope {
 
         color: "transparent"
 
+        // Empty region == click-through, so off the PC workspace this swallows
+        // nothing across the bottom of whatever app is running.
+        Region { id: taskbarClickThrough }
+        mask: nav.isPCWorkspace ? null : taskbarClickThrough
+
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.namespace: "nuc-tv-shell-taskbar"
@@ -682,6 +727,9 @@ Scope {
             id: taskbar
             anchors.fill: parent
             nav: nav
+            // The surface stays; only its contents go. Nothing is painted and
+            // no binding inside it re-evaluates while it is hidden.
+            visible: nav.isPCWorkspace
         }
     }
 

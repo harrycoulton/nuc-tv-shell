@@ -41,6 +41,28 @@ Item {
     property real dissolveDirection: 1.0
     signal pageSwapPoint()
 
+    // ---- The page being DRAWN, as opposed to the one selected ----
+    //
+    // activeWorkspace changes on the keypress; this changes at the swap point,
+    // when everything is dematerialised and Hyprland actually switches. Owned
+    // here rather than in ContentGrid because the BAR needs it too — see
+    // shell.qml's exclusiveZone, where using the selected workspace instead
+    // made the terminal panes visibly jump to the top of the screen.
+    property int displayedWorkspace: 1
+
+    function workspaceConfigById(id) {
+        const list = nav.workspaces
+        for (let i = 0; i < list.length; i++)
+            if (list[i].id === id) return list[i]
+        return null
+    }
+    function isTerminalWorkspaceId(id) {
+        const ws = nav.workspaceConfigById(id)
+        return !!(ws && ws.type === "terminal-layout")
+    }
+
+    readonly property bool displayedIsTerminal: isTerminalWorkspaceId(displayedWorkspace)
+
     // Shared reveal timing. These MUST match Theme.reveal* — the elements read
     // Theme, this sizes the pause between the out phase and the model swap, and
     // if they drift the page swaps while things are still on screen.
@@ -73,10 +95,24 @@ Item {
 
         ScriptAction {
             script: {
+                // Order matters here.
+                //
+                // displayedWorkspace goes FIRST because the bar's exclusive
+                // zone hangs off it: the reserved strip has to change in the
+                // same beat as the compositor's workspace switch. Doing it on
+                // the keypress instead — which is what `nav.isTerminalWorkspace`
+                // did — released the strip ~150ms early, so the terminal panes
+                // re-tiled up to the top of the screen while they were still
+                // visible and then dropped back. That was the flash.
+                //
+                // Both now happen while every element is dematerialised and the
+                // backdrop cover is fully over the panes, so the re-tile is not
+                // on screen for a single frame.
+                nav.displayedWorkspace = nav.activeWorkspace
                 nav.pageSwapPoint()
                 Hyprland.dispatch("hl.dsp.focus({workspace = " + nav.activeWorkspace + "})")
                 nav.pageRevealed = true
-                Qt.callLater(nav.refreshOpenApps)
+                if (nav.displayedIsTerminal) paneGeomSettleTimer.restart()
             }
         }
 
@@ -204,6 +240,9 @@ Item {
         nav.reloadConfig()
         if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
             nav.activeWorkspace = Hyprland.focusedWorkspace.id
+            // Seed the drawn page too, or the first transition would animate
+            // away from workspace 1 no matter where the shell actually started.
+            nav.displayedWorkspace = nav.activeWorkspace
         }
         refreshOpenApps()
 
@@ -235,6 +274,7 @@ Item {
         onTriggered: {
             if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
                 nav.activeWorkspace = Hyprland.focusedWorkspace.id
+                nav.displayedWorkspace = nav.activeWorkspace
             }
             refreshOpenApps()
             // The startup promote above almost always sees an empty toplevel
@@ -411,6 +451,14 @@ Item {
                         focusApp(addr)
                     }
                 }
+            } else if (event.name === "activewindowv2") {
+                // "activewindowv2>>ADDRESS" (or nothing, when focus goes to no
+                // window at all). This is the whole reason the dock's focus dot
+                // no longer needs `hyprctl activewindow`: the compositor tells
+                // us, and openApps recomputes off focusedAppAddress.
+                const addr = (event.data || "").trim()
+                focusedAppAddress = (addr.length > 0 && addr !== ",")
+                    ? normalizeAddress(addr) : ""
             } else if (event.name === "closewindow" || event.name === "movewindow") {
                 Qt.callLater(refreshOpenApps)
             } else if (event.name === "custom" && event.data === "focusbar") {
@@ -434,40 +482,115 @@ Item {
     signal requestBarFocus()
 
     // ---- Open-app tracking for floating dock / taskbar ----
-    property var openApps: []
+    //
+    // ============================================================================
+    // NATIVE, NOT A SHELL-OUT. Do not put window-manager.sh back in this path.
+    // ============================================================================
+    // This used to be two Process chains fired on every workspace change:
+    // `window-manager.sh list <ws>` and `list minimized`. Measured 2026-08-15,
+    // each one is ~54ms wall (bash -> python3 -> two hyprctl calls; the python
+    // interpreter alone is 16ms of it) — so every arrow press spent ~110ms and
+    // eight process spawns on a two-core box, landing squarely in the middle of
+    // the page transition. That was the "lag between spaces", and it was worst
+    // on 4/5/6/7 because those are the workspaces that actually have windows.
+    //
+    // Worse than slow, it was WRONG in a visible way: the list arrived ~54ms
+    // after the page had already swapped, so stepping from the terminal
+    // workspace onto the PC workspace showed the dock listing ws5's three
+    // terminals until the answer came back. The user saw exactly that and
+    // described it as the PC workspace "registering the active apps from
+    // workspace 5".
+    //
+    // Both problems are the same problem: asking a subprocess for something the
+    // compositor has already pushed to us. Quickshell's Hyprland.toplevels is a
+    // live model — liveWindowCountOnActiveWorkspace() has always trusted it —
+    // so these are plain bindings over it now. Zero processes, and they are
+    // correct on the same frame the workspace changes.
+    //
+    // The ONE thing that model cannot give us is geometry: `lastIpcObject.at`
+    // and `.size` are not refreshed when the COMPOSITOR resizes a window, so
+    // they report the pre-bar values. Pane rects still come from hyprctl, but
+    // only for terminal workspaces and only at the start of a transition — see
+    // refreshPaneRects().
     property string focusedAppAddress: ""
     property bool pendingAppLaunch: false
+
+    // Parked windows live here. Not `special:` — see UX-004 in STATE.md.
+    readonly property int minimizedWorkspace: 99
 
     function normalizeAddress(addr) {
         if (!addr) return ""
         return addr.startsWith("0x") ? addr : "0x" + addr
     }
 
-    Process {
-        id: wmListProcess
-        command: ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", String(activeWorkspace)]
-        stdout: SplitParser {
-            onRead: (data) => {
-                try {
-                    const list = JSON.parse(data)
-                    openApps = list
-                    activeWorkspaceWindowCount = list.length
-                    // The list is for whichever workspace was asked for, which
-                    // is always activeWorkspace here.
-                    cachePaneRects(activeWorkspace, list)
-                    console.log("refreshOpenApps(wmList): ws" + activeWorkspace + " window count =", list.length)
-                    demoteIfWorkspaceEmptied()
-                } catch(e) {}
-            }
+    function toplevelList() {
+        return (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
+    }
+
+    // One toplevel, in the shape the dock and the IPC dump expect. `class` and
+    // the tile position come from lastIpcObject: a window's class never
+    // changes, and the position is only used to order the pills left to right,
+    // so its staleness does not matter here (it very much does for the pane
+    // reveal, which is why that reads hyprctl instead).
+    function describeToplevel(t) {
+        const o = t.lastIpcObject || {}
+        const addr = nav.normalizeAddress(t.address || o.address || "")
+        return {
+            address: addr,
+            title: t.title || o.title || o.class || "App",
+            appClass: o.class || "",
+            pid: o.pid || 0,
+            floating: !!o.floating,
+            minimized: !!(t.workspace && t.workspace.id === nav.minimizedWorkspace),
+            isFocused: addr.length > 0 && addr === nav.focusedAppAddress,
+            tileX: (o.at && o.at.length > 0) ? o.at[0] : 999999
         }
     }
 
-    function refreshOpenApps() {
-        wmListProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", String(activeWorkspace)]
-        wmListProcess.running = false
-        wmListProcess.running = true
-        refreshMinimizedApps()
+    readonly property var openApps: {
+        const tl = nav.toplevelList()
+        const out = []
+        for (let i = 0; i < tl.length; i++) {
+            const t = tl[i]
+            if (!t || !t.workspace) continue
+            if (t.workspace.id !== nav.activeWorkspace) continue
+            out.push(nav.describeToplevel(t))
+        }
+        out.sort((a, b) => a.tileX - b.tileX)
+        return out
     }
+
+    // Kept in a SEPARATE list from openApps on purpose: a parked window is not
+    // on any visible workspace, so counting it in activeWorkspaceWindowCount
+    // would make the state machine think an empty workspace still has an app
+    // running on it.
+    readonly property var minimizedApps: {
+        const tl = nav.toplevelList()
+        const out = []
+        for (let i = 0; i < tl.length; i++) {
+            const t = tl[i]
+            if (!t || !t.workspace) continue
+            if (t.workspace.id !== nav.minimizedWorkspace) continue
+            out.push(nav.describeToplevel(t))
+        }
+        return out
+    }
+
+    readonly property int activeWorkspaceWindowCount: openApps.length
+
+    // The demote check used to hang off the list Process's reply. With the list
+    // derived it runs whenever the list actually changes, which is strictly
+    // earlier and strictly more often.
+    onOpenAppsChanged: demoteIfWorkspaceEmptied()
+
+    // Left in place because ~10 sites call it, and because there is still one
+    // real thing to refresh: the terminal pane geometry. On a grid workspace it
+    // now costs nothing at all.
+    function refreshOpenApps() {
+        if (displayedIsTerminal) refreshPaneRects(displayedWorkspace)
+    }
+
+    function refreshMinimizedApps() { /* derived — see minimizedApps */ }
 
     // Closing the last window on the PC workspace used to leave the shell in
     // "app_running" over an empty desktop: arrow keys were routed to an app that
@@ -491,31 +614,6 @@ Item {
         requestBarFocus()
         logTransition("app_running", "selector", "(workspace 6 is empty again)")
     }
-
-    // ---- Minimized windows ----
-    // Kept in a SEPARATE list from openApps on purpose: a parked window is not on
-    // any workspace, so counting it in activeWorkspaceWindowCount would make the
-    // state machine think an empty workspace still has an app running on it.
-    property var minimizedApps: []
-
-    Process {
-        id: wmMinListProcess
-        command: ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "list", "minimized"]
-        stdout: SplitParser {
-            onRead: (data) => {
-                try {
-                    minimizedApps = JSON.parse(data)
-                } catch(e) {}
-            }
-        }
-    }
-
-    function refreshMinimizedApps() {
-        wmMinListProcess.running = false
-        wmMinListProcess.running = true
-    }
-
-    property int activeWorkspaceWindowCount: 0
 
     function countWindowsOnActiveWorkspace() {
         return openApps.length
@@ -648,7 +746,18 @@ Item {
         command: ["sh", "-c", "pkill -x rofi 2>/dev/null || true"]
     }
 
+    // True from the moment the launcher is spawned until something kills it.
+    // Rofi is a layer surface, so it is invisible to every window list and
+    // there is no event to say it has gone — this flag is the only handle on it.
+    property bool rofiMaybeUp: false
+
+    // Guarded, because this used to fire on EVERY workspace change: a
+    // `sh -c pkill` spawn per arrow press, on a two-core box, during the page
+    // transition. Rofi can only ever be up on the PC workspace, so anywhere
+    // else with the flag clear there is nothing to kill.
     function closeRofi() {
+        if (!rofiMaybeUp && !isPCWorkspace) return
+        rofiMaybeUp = false
         closeRofiProcess.running = false
         closeRofiProcess.running = true
     }
@@ -675,6 +784,7 @@ Item {
 
     function launchAppLauncher() {
         console.log("launchAppLauncher: spawning rofi on ws6")
+        rofiMaybeUp = true
         beginAppLaunch()
         appLauncherProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/app-launcher.sh"]
         appLauncherProcess.running = false
@@ -755,6 +865,44 @@ Item {
     function terminalPaneRects(wsId) {
         const c = nav.paneRectCache[wsId]
         return c ? c : []
+    }
+
+    // The one remaining shell-out on the navigation path, and it is deliberately
+    // narrow: terminal workspaces only, fired at the START of the transition so
+    // its ~54ms lands during the exit animation rather than during the reveal
+    // it feeds. Grid workspaces never run it.
+    //
+    // It has to be hyprctl and not Hyprland.toplevels — see the openApps
+    // comment above for why that model's geometry is stale.
+    Process {
+        id: paneGeomProcess
+        property int wsId: 0
+        stdout: SplitParser {
+            onRead: (data) => {
+                try { nav.cachePaneRects(paneGeomProcess.wsId, JSON.parse(data)) } catch (e) {}
+            }
+        }
+    }
+
+    // The fetch waits for the compositor to have applied the new exclusive zone
+    // — read it too early and it returns the panes at their released,
+    // full-screen size, which would then snap mid-reveal. The analytic fallback
+    // in TerminalWorkspace covers this window exactly, so nothing is missing
+    // while it runs.
+    Timer {
+        id: paneGeomSettleTimer
+        interval: 60
+        repeat: false
+        onTriggered: nav.refreshPaneRects(nav.displayedWorkspace)
+    }
+
+    function refreshPaneRects(wsId) {
+        if (!wsId || wsId < 1) return
+        paneGeomProcess.wsId = wsId
+        paneGeomProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh",
+                                   "list", String(wsId)]
+        paneGeomProcess.running = false
+        paneGeomProcess.running = true
     }
 
     // ---- Which workspace is this? Ask by KEY, never by number ----
@@ -866,8 +1014,7 @@ Item {
 
     function returnToBar() {
         if (soundMgr) soundMgr.playBack()
-        closeRofiProcess.running = false
-        closeRofiProcess.running = true
+        closeRofi()
         const from = state
         // Taking focus back implies un-releasing it, otherwise the bar would
         // become visibly focused while still ignoring every key.
@@ -887,8 +1034,7 @@ Item {
     function switchWorkspace(n) {
         if (n === activeWorkspace) return
         if (soundMgr) soundMgr.playWorkspaceSwitch()
-        closeRofiProcess.running = false
-        closeRofiProcess.running = true
+        closeRofi()
         activeWorkspace = n
         focusedTile = 0
         searchQuery = ""

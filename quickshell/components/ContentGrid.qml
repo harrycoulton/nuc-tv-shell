@@ -43,7 +43,10 @@ Item {
     // displayedWorkspace — read nav.activeWorkspace here and the old page's
     // tiles get swapped for the new ones mid-exit, which is exactly the pop that
     // the animation exists to remove.
-    property int displayedWorkspace: nav ? nav.activeWorkspace : 1
+    // Owned by nav now — the bar needs the same value for its exclusive zone,
+    // and two copies advanced by two different signals is exactly how the panes
+    // ended up re-tiling half a transition early.
+    readonly property int displayedWorkspace: nav ? nav.displayedWorkspace : 1
 
     function configForWorkspace(id) {
         const list = nav ? nav.workspaces : []
@@ -216,14 +219,6 @@ Item {
     readonly property bool transitioning: nav ? nav.transitioning : false
     readonly property bool pageRevealed: nav ? nav.pageRevealed : true
     readonly property real dissolveDirection: nav ? nav.dissolveDirection : 1.0
-
-    Connections {
-        target: contentGrid.nav
-        // Fired while every element is dematerialised, so the swap is unseen.
-        function onPageSwapPoint() {
-            contentGrid.displayedWorkspace = contentGrid.nav.activeWorkspace
-        }
-    }
 
     // ---- Workspace Content Container ----
     Item {

@@ -358,7 +358,8 @@ Item {
     readonly property real ctrlRowGap: Theme.sf(14)
     readonly property real panelPad: Theme.sf(40)
     readonly property real panelGap: Theme.sf(56)
-    readonly property real contentTop: Theme.sf(Theme.barSurfaceHeight)
+    // Shared with the terminal panes, so the two pages start on the same line.
+    readonly property real contentTop: Theme.contentTopPx()
 
     // Page transition state, shared with every other element on the page.
     readonly property bool pageRevealed: nav ? nav.pageRevealed : true

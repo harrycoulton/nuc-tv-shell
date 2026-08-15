@@ -30,6 +30,36 @@ Quickshell measures **20.5%** of a core sitting on a grid page — slightly
 *below* the old baseline, because seven per-icon ShaderEffects came out of the
 bar and one mercury went in.
 
+### Switching snappiness (2026-08-15, user reported lag on 4/5/6/7)
+
+Three separate causes, all fixed:
+
+- **Two shell-outs per arrow press.** `window-manager.sh list <ws>` and
+  `list minimized` were fired on every workspace change — measured 54ms each
+  (bash → python3 → two hyprctl calls) landing mid-transition on a two-core
+  box. `openApps` / `minimizedApps` / `activeWorkspaceWindowCount` are now
+  bindings over `Hyprland.toplevels`, and focus comes from the
+  `activewindowv2` event. **Measured after: 10 workspace switches spawn three
+  processes in total, where they used to spawn thirty.**
+  This also fixes the PC dock listing ws5's terminals on arrival — that was the
+  async list arriving 54ms after the page had already swapped.
+- **The dock's layer surface was mapped and unmapped on every entry to and exit
+  from the PC workspace.** It is permanently mapped and click-through now, like
+  the bar and the grid.
+- **`pkill -x rofi` ran on every switch.** Guarded — rofi can only be up on the
+  PC workspace.
+
+### The terminal panes
+
+- They no longer flash to the top of the screen on a switch. The bar's
+  exclusive zone re-tiles every window on the workspace when it changes, so it
+  is now reserved EARLY (keyed to the selected workspace) and released LATE
+  (keyed to the displayed one). Both edges verified by polling
+  `hyprctl clients` across a switch: there is no frame where a visible pane is
+  at the wrong height.
+- Their top edge now lands on the same line as the util page's cards
+  (`Theme.contentTopPx()`). The focused pill no longer overlaps them.
+
 ### What changed, and what it fixed
 
 - **The grid layer surface no longer respects the bar's exclusive zone**
