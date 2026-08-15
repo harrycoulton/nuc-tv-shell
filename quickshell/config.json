@@ -82,7 +82,7 @@
         {
           "id": "mixxx",
           "label": "Mixxx",
-          "icon": "audio",
+          "icon": "mixxx",
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mixxx.sh"
@@ -91,7 +91,7 @@
         {
           "id": "soulseek",
           "label": "Soulseek",
-          "icon": "audio",
+          "icon": "soulseek",
           "launch": {
             "type": "app",
             "command": "nicotine"
@@ -108,7 +108,7 @@
         {
           "id": "steam",
           "label": "Steam",
-          "icon": "gaming",
+          "icon": "steam",
           "launch": {
             "type": "app",
             "command": "steam -bigpicture"
@@ -117,7 +117,7 @@
         {
           "id": "pcsx2",
           "label": "PCSX2",
-          "icon": "gaming",
+          "icon": "pcsx2",
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-pcsx2.sh"
@@ -126,7 +126,7 @@
         {
           "id": "dolphin",
           "label": "Dolphin",
-          "icon": "gaming",
+          "icon": "dolphin",
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-dolphin.sh"

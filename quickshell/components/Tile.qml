@@ -195,10 +195,8 @@ Item {
 
         // ---- The app's own icon ----
         //
-        // The mockup shows a centred placeholder blob here and says outright
-        // that the real icon comes from the app. These are real logos, so they
-        // are drawn as-is rather than tinted — unlike the selector icons, which
-        // ARE masks and do get tinted.
+        // Mono SVGs with fill="#D4C5A9" (Theme.bone) baked in — same white
+        // used by the selector bar icons (2026-08-16).
         Image {
             id: appIcon
             anchors.centerIn: parent
