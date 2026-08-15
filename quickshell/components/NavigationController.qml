@@ -33,26 +33,26 @@ Item {
 
         ScriptAction { script: nav.transitioning = true }
 
-        // Out. Deliberately shorter than the return — leaving should feel
-        // decisive, arriving should feel like it settles.
+        // Dissolve Out: outgoing page softly blurs and fades into frosted glass
         NumberAnimation {
             target: nav
             property: "dissolvePhase"
             from: 0.0
             to: 0.5
-            duration: 190
-            easing.type: Easing.InQuad
+            duration: 240
+            easing.type: Easing.InOutCubic
         }
 
         ScriptAction { script: nav.pageSwapPoint() }
 
+        // Dissolve In: incoming page resolves from frosted glass into crystal focus
         NumberAnimation {
             target: nav
             property: "dissolvePhase"
             from: 0.5
             to: 1.0
-            duration: 330
-            easing.type: Easing.OutQuart
+            duration: 300
+            easing.type: Easing.OutCubic
         }
 
         ScriptAction {
