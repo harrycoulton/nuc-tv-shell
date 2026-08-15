@@ -18,8 +18,14 @@ import "components"
 Scope {
     id: root
 
+    SoundManager {
+        id: soundMgr
+        nav: nav
+    }
+
     NavigationController {
         id: nav
+        soundMgr: soundMgr
     }
 
     // ---- Dev IPC ----
@@ -83,6 +89,44 @@ Scope {
         function close(address: string): string {
             nav.closeApp(address)
             return "ok: close " + address
+        }
+
+        function soundStatus(): string {
+            return JSON.stringify({
+                playing: soundMgr.isPlaying,
+                position: soundMgr.position,
+                duration: soundMgr.duration,
+                volume: soundMgr.currentVolume,
+                fadingIn: soundMgr.isFadingIn,
+                fadingOut: soundMgr.isFadingOut
+            })
+        }
+
+        function playAmbient(): string {
+            soundMgr.fadeIn()
+            return "ok: ambient fadeIn"
+        }
+
+        function pauseAmbient(): string {
+            // Mirrors what an app taking the screen does, so the next return to
+            // the shell picks a fresh random offset.
+            soundMgr.wantsRandomOnResume = true
+            soundMgr.fadeOut()
+            return "ok: ambient fadeOut"
+        }
+
+        function randomSeek(): string {
+            soundMgr.seekRandom()
+            return "ok: random seek"
+        }
+
+        function sfx(name: string): string {
+            if (name === "tick") soundMgr.playNavTick()
+            else if (name === "focus") soundMgr.playTileFocus()
+            else if (name === "switch") soundMgr.playWorkspaceSwitch()
+            else if (name === "launch") soundMgr.playLaunch()
+            else if (name === "back") soundMgr.playBack()
+            return "ok: sfx " + name
         }
     }
 

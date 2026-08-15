@@ -10,6 +10,8 @@ import Quickshell.Hyprland
 Item {
     id: nav
 
+    property var soundMgr: null
+
     // ---- Config (quickshell/config.json) ----
     property var config: ({ workspaces: [] })
     readonly property var workspaces: config.workspaces || []
@@ -712,6 +714,7 @@ Item {
     }
 
     function returnToBar() {
+        if (soundMgr) soundMgr.playBack()
         closeRofiProcess.running = false
         closeRofiProcess.running = true
         const from = state
@@ -732,6 +735,7 @@ Item {
 
     function switchWorkspace(n) {
         if (n === activeWorkspace) return
+        if (soundMgr) soundMgr.playWorkspaceSwitch()
         closeRofiProcess.running = false
         closeRofiProcess.running = true
         activeWorkspace = n
@@ -759,6 +763,7 @@ Item {
         } else if (key === Qt.Key_Right) {
             switchWorkspace(Math.min(7, activeWorkspace + 1))
         } else if (key === Qt.Key_Down || key === Qt.Key_Return || key === Qt.Key_Enter) {
+            if (soundMgr) soundMgr.playNavTick()
             const ws = currentWorkspaceConfig()
             if (isMainTerminalWorkspace) {
                 state = "app_running"
@@ -855,10 +860,13 @@ Item {
         }
 
         if (key === Qt.Key_Left) {
+            if (soundMgr) soundMgr.playTileFocus()
             focusedTile = Math.max(0, focusedTile - 1)
         } else if (key === Qt.Key_Right) {
+            if (soundMgr) soundMgr.playTileFocus()
             focusedTile = Math.min(Math.max(0, count - 1), focusedTile + 1)
         } else if (key === Qt.Key_Down) {
+            if (soundMgr) soundMgr.playTileFocus()
             const next = focusedTile + cols
             if (next < count) {
                 focusedTile = next
@@ -867,18 +875,22 @@ Item {
             }
         } else if (key === Qt.Key_Up) {
             if (focusedTile < cols) {
+                if (soundMgr) soundMgr.playBack()
                 state = "selector"
                 logTransition("grid", "selector")
                 return
             }
+            if (soundMgr) soundMgr.playTileFocus()
             focusedTile -= cols
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+            if (soundMgr) soundMgr.playLaunch()
             if (isPCWorkspace) {
                 requestLaunchApp(focusedTile)
             } else {
                 launchFocusedTile()
             }
         } else if (key === Qt.Key_Escape) {
+            if (soundMgr) soundMgr.playBack()
             if (isPCWorkspace && searchQuery.length > 0) {
                 searchQuery = ""
                 focusedTile = 0
@@ -897,6 +909,7 @@ Item {
 
     // ---- Launching (T-013) ----
     function launchFocusedTile() {
+        if (soundMgr) soundMgr.playLaunch()
         const ws = currentWorkspaceConfig()
         if (!ws || !ws.tiles || !ws.tiles[focusedTile]) return
         const tile = ws.tiles[focusedTile]
