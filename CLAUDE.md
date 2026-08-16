@@ -54,6 +54,7 @@ only what is true for *every* task. Everything else is a pointer.
 | `docs/SYSTEM.md` | Hardware, packages, VPN, Hyprland/Chromium config detail |
 | `docs/TICKETS-ARCHIVE.md` | Completed tickets, kept for their verification notes |
 | `docs/BACKLOG.md` | T-031..T-042 — deferred and separate-project work |
+| `docs/REBOOT-CHECKLIST.md` | What to verify after a reboot, and how to recover hyprglass |
 | `~/Projects/kodisetup/inspo/` | Visual reference material (images, clips, Pinterest) |
 | `~/Projects/tellybox/` | The OLD Mint/X11 system. Archival reference only. |
 
