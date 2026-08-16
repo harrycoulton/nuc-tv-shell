@@ -977,9 +977,28 @@ Spawned T-050 (WiiM Plus as an audio output).
 > the name comes from the device's own mDNS advert, and rewriting `node.name`
 > for a module-created node is fragile.
 >
+> ### ⚠ Restarting Pipewire takes Quickshell down with it
+>
+> Found the hard way on 2026-08-16 while testing this ticket. Quickshell holds
+> Pipewire sockets (`Quickshell.Services.Pipewire`, for the volume widget), so
+> `systemctl --user restart pipewire pipewire-pulse wireplumber` pulls them out
+> from under it. Its log fills with
+>
+> ```
+> QSocketNotifier: Invalid socket 44 and type 'Read', disabling...
+> ```
+>
+> — the same signature as the util prefetch fd-exhaustion bug — and the process
+> dies, leaving the TV blank. `system/quickshell-watchdog.sh` is meant to catch
+> exactly this (it polls for the bar surface every 20s and restarts after two
+> consecutive misses), but do not sit and wait for it: after restarting
+> Pipewire, restart the shell yourself with `system/reload-shell.sh`, or check
+> `hyprctl layers | grep nuc-tv-shell-bar` and start it if it is missing.
+>
 > After renaming, re-run the acceptance test:
 > ```bash
 > systemctl --user restart pipewire pipewire-pulse wireplumber
+> ./system/reload-shell.sh                  # ^ the above kills the shell
 > ./system/settings.sh get audio          # the new name, no backslash
 > ./system/settings.sh do audio set <name>   # check it becomes active
 > ```
