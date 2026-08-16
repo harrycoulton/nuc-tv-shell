@@ -279,7 +279,12 @@ is closed — see "Right now" above and `docs/TICKETS-ARCHIVE.md`.
   build. Options are Mixxx's own library management, a dedicated library tool, or
   RekordBox under Wine/Bottles. Flag it, don't invent an answer.
 - **`asciiquarium` is not installed** — needs a hand-off, see `docs/SYSTEM.md`.
-- **hyprpm can't be driven by an agent**, which gates every plugin install.
+- **hyprpm can't be driven by an agent** (it shells out to sudo), which gates
+  every plugin INSTALL. It does **not** gate loading an already-built plugin:
+  `hyprctl plugin load /var/cache/hyprpm/$USER/<Plugin>/<name>.so` needs no
+  privilege and was used from an agent session on 2026-08-16 to put hyprglass
+  back. So "add a new plugin" still needs the user; "the plugin vanished after
+  a restart" does not. See `system/load-hyprglass.sh`.
 - **Caer font not purchased**; `inspo/reference/` never populated.
 
 ### Ticket-number hazard
