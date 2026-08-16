@@ -294,11 +294,43 @@ Item {
                 } catch (e) { }
             }
         }
-        onExited: root.prefetchStep()
+
+        // ⚠ CHAIN THE NEXT FETCH THROUGH A TIMER, NEVER DIRECTLY FROM HERE.
+        //
+        // The first version called prefetchStep() straight out of onExited, and
+        // prefetchStep did the usual `running = false; running = true` restart
+        // dance. Writing `running = false` to a process that has ALREADY exited
+        // re-emits `exited`, which re-enters prefetchStep, which writes
+        // `running = false` again — unbounded recursion, one spawned process
+        // per turn.
+        //
+        // On hardware that took the shell to 111% CPU and 74% of system memory
+        // with the log filling up with "QSocketNotifier: Invalid socket N and
+        // type 'Read', disabling" — file descriptors exhausted. The UI and the
+        // IPC socket both stopped responding, which from the couch looks
+        // exactly like the shell has hung. Killed and rebuilt 2026-08-16.
+        //
+        // The Timer breaks the call chain: the handler returns, the event loop
+        // turns, and the next fetch starts from a clean stack.
+        onExited: prefetchNextTimer.restart()
+    }
+
+    Timer {
+        id: prefetchNextTimer
+        interval: 40
+        repeat: false
+        onTriggered: root.prefetchStep()
     }
 
     function prefetchAll() {
-        prefetchQueue = ["audio", "network", "bluetooth", "vpn", "display", "system", "wallpaper"]
+        // Already warm, or already working on it — do not start a second pass.
+        // `onVisibleChanged` fires every time the page is shown, so without this
+        // guard every visit queues another seven fetches.
+        if (prefetchQueue.length > 0) return
+        const want = ["audio", "network", "bluetooth", "vpn", "display", "system", "wallpaper"]
+        const missing = want.filter(k => sectionCache[k] === undefined)
+        if (missing.length === 0) return
+        prefetchQueue = missing
         prefetchStep()
     }
 
@@ -306,11 +338,14 @@ Item {
         if (prefetchQueue.length === 0) return
         // Never contend with a real action or a live read.
         if (busy !== "") { prefetchQueue = []; return }
+        // Never restart a process that is still going — that is the other half
+        // of the recursion above.
+        if (prefetchProc.running) return
+
         const next = prefetchQueue[0]
         prefetchQueue = prefetchQueue.slice(1)
         prefetchProc.forSection = next
         prefetchProc.command = [backend, "get", next]
-        prefetchProc.running = false
         prefetchProc.running = true
     }
 
@@ -381,13 +416,20 @@ Item {
             return
         }
 
+        // One action at a time. Writing `running = false` over a live process
+        // re-emits `exited`, whose handler clears `busy` — so a second action
+        // fired on top of the first would unset the flag that the poll checks
+        // and let a background read restart in the middle of the work. That is
+        // the same class of bug as the prefetch recursion above; here it is
+        // cheaper to refuse than to sequence.
+        if (busy !== "" || actProc.running) return
+
         busy = action
         actProc.forSection = section
         actProc.command =
               value2 !== undefined ? [backend, "do", section, action, String(value), String(value2)]
             : value  !== undefined ? [backend, "do", section, action, String(value)]
             :                        [backend, "do", section, action]
-        actProc.running = false
         actProc.running = true
     }
 
@@ -934,6 +976,21 @@ Item {
     }
 
     function handleKey(key) {
+        // ---- The escape hatch, before anything else can swallow it ----
+        // Hyprland binds bare Home and XF86HomePage to quickshell:focusbar, so
+        // these normally never reach here. This is the belt-and-braces path for
+        // the case where they do: from ANY depth, including with the modal
+        // keyboard up, Home leaves. Being unable to get out of a settings page
+        // from a sofa is the worst failure this shell can have.
+        if (key === Qt.Key_Home || key === Qt.Key_Backspace) {
+            keyboardOpen = false
+            disarm()
+            resetPages()
+            column = 0
+            if (nav) nav.returnToBar()
+            return
+        }
+
         // The keyboard is modal — while it is up it owns every key, including
         // Escape (which cancels it rather than leaving the section).
         if (keyboardOpen) { keyboard.handleKey(key); return }
@@ -991,6 +1048,18 @@ Item {
         target: root.nav
         ignoreUnknownSignals: true
         function onUtilKey(key) { root.handleKey(key) }
+    }
+
+    // Home / the bar taking focus back must not leave this page mid-flight.
+    // returnToBar() only moves nav.state, so without this the password
+    // keyboard stayed mapped over the page and you came back three levels deep
+    // in a submenu you had already left.
+    onIsNavActiveChanged: {
+        if (!isNavActive) {
+            keyboardOpen = false
+            disarm()
+            resetPages()
+        }
     }
 
     // Publish the cursor so `nav dump` can report it — see nav.utilCursor.
