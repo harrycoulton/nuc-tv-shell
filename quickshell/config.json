@@ -2,7 +2,7 @@
   "//background": "Animated Y2K procedural shader background. Variants: Drape, Moiré, Photocopy, Hexfield, Warp, Vortex, Weave. Inks: Mono, Duotone, Sand, Riso CMY, Heatmap.",
   "background": {
     "type": "animated",
-    "variant": "Hexfield",
+    "variant": "Drape",
     "ink": "Heatmap",
     "pitch": 2,
     "speed": 1,

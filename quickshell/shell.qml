@@ -65,11 +65,27 @@ Scope {
                 tile: nav.focusedTile,
                 openApps: nav.openApps.map(a => a.title),
                 minimized: nav.minimizedApps.map(a => a.title),
+                workspaces: nav.workspaces,
+                // The page actually on screen, which LAGS `workspace` during a
+                // transition, plus whether a launch is in flight. Without these
+                // two, "what is drawn right now" cannot be read from a script —
+                // and that is exactly what a page-flash bug needs.
+                displayed: nav.displayedWorkspace,
+                launching: nav.launching,
+                // What the Util page's cursor is on. Check this BEFORE
+                // sending an activate key over IPC — the util page has its
+                // own two-column cursor that `state`/`tile` say nothing about.
+                util: nav.utilCursor,
                 // Real pane geometry for the active workspace, straight from
                 // Hyprland. This is what the terminal reveal aligns to, and it
                 // is in here so it can be checked without a screenshot.
                 panes: nav.terminalPaneRects(nav.activeWorkspace)
             })
+        }
+
+        function reload(): string {
+            nav.reloadConfig()
+            return "ok: config reloaded"
         }
 
         function home(): string {

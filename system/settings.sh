@@ -29,6 +29,16 @@ VALUE="${4:-}"
 
 json() { python3 -c 'import json,sys; print(json.dumps(json.loads(sys.stdin.read())))' 2>/dev/null; }
 
+# A one-line message for the UI, set by a `do` when the action could not be
+# carried out and echoed back in that section's `notice` field. It is the only
+# way the page can tell "done" from "silently failed" — nmcli and bluetoothctl
+# both exit 0 on plenty of things that did not happen.
+#
+# Only `network` publishes one today, because it is the only section with a
+# failure the user can do something about. Wire it into another section when
+# that section has something to say, not pre-emptively.
+NOTICE=""
+
 # ------------------------------------------------------------------- audio ---
 
 get_audio() {
@@ -70,11 +80,34 @@ do_audio() {
 
 # ----------------------------------------------------------------- network ---
 
+# "yes" / "no" / "unknown" — is this SSID password-protected?
+# Same unescaping as get_network: `nmcli -t` escapes colons inside a field as
+# '\:', so a plain split on ':' mangles any SSID containing one.
+nm_ssid_secure() {
+    nmcli -t -f SSID,SECURITY device wifi list 2>/dev/null | python3 -c '
+import sys
+want = sys.argv[1]
+for line in sys.stdin:
+    parts, cur, esc = [], "", False
+    for ch in line.rstrip("\n"):
+        if esc: cur += ch; esc = False
+        elif ch == "\\": esc = True
+        elif ch == ":": parts.append(cur); cur = ""
+        else: cur += ch
+    parts.append(cur)
+    if len(parts) >= 2 and parts[0] == want:
+        print("yes" if parts[1] not in ("", "--") else "no")
+        break
+else:
+    print("unknown")
+' "$1"
+}
+
 get_network() {
     local radio; radio="$(nmcli radio wifi 2>/dev/null)"
     nmcli -t -f ACTIVE,SSID,SIGNAL,SECURITY device wifi list 2>/dev/null | python3 -c "
 import json, sys
-radio = sys.argv[1]
+radio, notice = sys.argv[1], sys.argv[2]
 best = {}
 for line in sys.stdin:
     # nmcli -t escapes colons inside fields as '\:', so split on unescaped ones.
@@ -94,8 +127,12 @@ for line in sys.stdin:
     if active: best[ssid]['active'] = True
 nets = sorted(best.values(), key=lambda n: (not n.get('active'), -n['signal']))
 for n in nets: n.setdefault('active', False)
-print(json.dumps({'wifiEnabled': radio == 'enabled', 'networks': nets[:12]}))
-" "$radio"
+# 'saved' drives whether the UI offers the row as connectable at all: a secured
+# network with no saved profile cannot be joined from a remote control.
+saved = set(sys.argv[3].split('\n')) if len(sys.argv) > 3 else set()
+for n in nets: n['saved'] = n['ssid'] in saved
+print(json.dumps({'wifiEnabled': radio == 'enabled', 'networks': nets[:12], 'notice': notice}))
+" "$radio" "$NOTICE" "$(nmcli -t -f NAME connection show 2>/dev/null)"
 }
 
 do_network() {
@@ -113,14 +150,28 @@ do_network() {
             # password and works for hidden/enterprise networks we could not
             # re-enter credentials for anyway.
             if nmcli -t -f NAME connection show 2>/dev/null | grep -qxF "$VALUE"; then
-                nmcli connection up id "$VALUE" >/dev/null 2>&1
+                nmcli connection up id "$VALUE" >/dev/null 2>&1 \
+                    || NOTICE="Could not bring up $VALUE"
+            elif [ "$(nm_ssid_secure "$VALUE")" = "yes" ]; then
+                # No saved profile and the network wants a password. There is
+                # no way to type one from a Rii remote, and `nmcli device wifi
+                # connect` with no password EXITS 0 having done nothing — so
+                # this row used to be a button that visibly did nothing at all.
+                # Say why instead. Adding an on-screen keyboard is T-047's
+                # territory, not a silent failure's.
+                NOTICE="$VALUE needs a password — join it once from the PC workspace"
             else
-                nmcli device wifi connect "$VALUE" >/dev/null 2>&1
+                # Open network: joinable blind.
+                nmcli device wifi connect "$VALUE" >/dev/null 2>&1 \
+                    || NOTICE="Could not join $VALUE"
             fi
             ;;
         connect-with-password)
+            # $5 is the password. Unreachable from the util page (act() only
+            # ever passes four arguments) and kept for command-line use.
             [ -z "$VALUE" ] && return
-            nmcli device wifi connect "$VALUE" password "${5:-}" >/dev/null 2>&1
+            nmcli device wifi connect "$VALUE" password "${5:-}" >/dev/null 2>&1 \
+                || NOTICE="Could not join $VALUE"
             ;;
         disconnect)
             [ -z "$VALUE" ] && return
@@ -230,6 +281,7 @@ get_display() {
     # a black screen and no way back. Whitelist ∩ advertised, plus "preferred".
     hyprctl monitors -j 2>/dev/null | python3 -c "
 import json, sys
+notice = sys.argv[1] if len(sys.argv) > 1 else ''
 WHITELIST = ['3840x2160@60', '2560x1440@60', '1920x1080@60']
 def rate(mode):
     try: return float(mode.split('@')[1].rstrip('Hz'))
@@ -237,7 +289,7 @@ def rate(mode):
 try: mons = json.load(sys.stdin)
 except Exception: mons = []
 if not mons:
-    print(json.dumps({'monitor': '', 'current': '', 'modes': []})); raise SystemExit
+    print(json.dumps({'monitor': '', 'current': '', 'modes': [], 'notice': notice})); raise SystemExit
 m = mons[0]
 avail = m.get('availableModes', [])
 modes = []
@@ -255,8 +307,9 @@ print(json.dumps({
     'current': f\"{m['width']}x{m['height']} @ {round(m['refreshRate'])}Hz\",
     'scale': m.get('scale', 1),
     'modes': modes,
+    'notice': notice,
 }))
-"
+" "$NOTICE"
 }
 
 do_display() {
@@ -267,13 +320,52 @@ do_display() {
 import json,sys
 try: print(json.load(sys.stdin)[0]['name'])
 except Exception: print('')")"
-            [ -n "$mon" ] && hyprctl keyword monitor "$mon,$VALUE,auto,auto" >/dev/null 2>&1
+            [ -z "$mon" ] && { NOTICE="No monitor to configure"; get_display; return; }
+
+            # `hyprctl keyword monitor ...` was a no-op here — see hypr_eval.
+            # The Lua form is the same call monitors.lua makes at startup, and
+            # it wants the mode WITHOUT the trailing "Hz" that get_display's
+            # labels carry ("2560x1440@59.95", not "...@59.95Hz").
+            local mode; mode="${VALUE%Hz}"
+            # Only ever a whitelisted mode from get_display, or "preferred".
+            # Validated anyway because this string goes into Lua source.
+            case "$mode" in
+                preferred|[0-9]*x[0-9]*@[0-9.]*) ;;
+                *) NOTICE="Unrecognised display mode"; get_display; return ;;
+            esac
+            hypr_eval "hl.monitor({ output = '$mon', mode = '$mode', position = 'auto', scale = 'auto' })"
             ;;
     esac
     get_display
 }
 
 # ------------------------------------------------------------------ system ---
+
+# ⚠ `hyprctl keyword` DOES NOT WORK ON THIS BUILD.
+#
+# Every write in this section and in do_display used to go through it, and every
+# one of them was a no-op — Hyprland answers:
+#
+#     keyword can't work with non-legacy parsers. Use eval.
+#
+# on stdout while exiting 0, so the util page's System and Display sections had
+# never applied a single setting. Found 2026-08-16 while fixing the rounding
+# cycle; the cycle was only the visible half of it.
+#
+# The working form is a Lua config call through `hyprctl eval`, which returns
+# "ok" and takes effect immediately (each verified against `hyprctl getoption`):
+#
+#     hyprctl eval 'hl.config({ decoration = { rounding = 24 } })'
+#
+# Nested options nest as tables — `decoration:blur:enabled` is
+# `decoration = { blur = { enabled = ... } }`. Read the answer back before
+# believing any new one of these.
+hypr_eval() { hyprctl eval "$1" >/dev/null 2>&1; }
+
+# Values below are interpolated into Lua source, so anything that is supposed
+# to be a number has to actually be one. The UI only ever sends integers, but
+# this is a command-line entry point too.
+num() { case "${1:-}" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
 
 hypr_bool() {
     hyprctl getoption "$1" -j 2>/dev/null | python3 -c "
@@ -286,11 +378,16 @@ get_system() {
     python3 -c "
 import json, sys
 anim, blur, rounding, gaps = sys.argv[1:5]
+def as_int(v, default=0):
+    # rounding comes back as an int, gaps as a CSS quad ('0 0 0 0'). Both are
+    # ONE number to the user, and the page used to render the raw quad string.
+    try: return int(str(v).split()[0])
+    except Exception: return default
 print(json.dumps({
     'animations': anim == 'true',
     'blur': blur == 'true',
-    'rounding': rounding,
-    'gaps': gaps,
+    'rounding': as_int(rounding),
+    'gaps': as_int(gaps),
 }))
 " "$(hypr_bool animations:enabled)" \
   "$(hypr_bool decoration:blur:enabled)" \
@@ -310,20 +407,29 @@ except Exception: print(0)")"
 do_system() {
     case "$ACTION" in
         toggle-animations)
-            [ "$(hypr_bool animations:enabled)" = true ] \
-                && hyprctl keyword animations:enabled false >/dev/null 2>&1 \
-                || hyprctl keyword animations:enabled true >/dev/null 2>&1 ;;
+            if [ "$(hypr_bool animations:enabled)" = true ]; then
+                hypr_eval 'hl.config({ animations = { enabled = false } })'
+            else
+                hypr_eval 'hl.config({ animations = { enabled = true } })'
+            fi ;;
         toggle-blur)
-            [ "$(hypr_bool decoration:blur:enabled)" = true ] \
-                && hyprctl keyword decoration:blur:enabled false >/dev/null 2>&1 \
-                || hyprctl keyword decoration:blur:enabled true >/dev/null 2>&1 ;;
-        set-rounding) hyprctl keyword decoration:rounding "${VALUE:-0}" >/dev/null 2>&1 ;;
-        set-gaps)     hyprctl keyword general:gaps_in "${VALUE:-0}" >/dev/null 2>&1 ;;
+            if [ "$(hypr_bool decoration:blur:enabled)" = true ]; then
+                hypr_eval 'hl.config({ decoration = { blur = { enabled = false } } })'
+            else
+                hypr_eval 'hl.config({ decoration = { blur = { enabled = true } } })'
+            fi ;;
+        set-rounding) hypr_eval "hl.config({ decoration = { rounding = $(num "$VALUE") } })" ;;
+        set-gaps)     hypr_eval "hl.config({ general = { gaps_in = $(num "$VALUE") } })" ;;
         reload)       hyprctl reload >/dev/null 2>&1 ;;
         reload-shell)
-            # The shell hot-reloads from the repo, so touching the entry point is
-            # enough. pkill is the last resort, not the routine action.
-            touch "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../quickshell/shell.qml" ;;
+            # This used to be `touch .../shell.qml`, which does NOTHING —
+            # Quickshell logs "Ignoring file change with unchanged content"
+            # (CLAUDE.md says so, and the button had been dead the whole time).
+            # A real restart is also what the user actually wants here: a
+            # content hot-reload does not re-apply layer-surface CREATION
+            # properties, so it cannot fix the class of problem you reach for
+            # "reload shell" to fix.
+            "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/reload-shell.sh" ;;
     esac
     get_system
 }
@@ -438,6 +544,12 @@ do_power() {
     case "$ACTION" in
         reboot)   systemctl reboot ;;
         poweroff) systemctl poweroff ;;
+        # ⚠ MUST be the Lua expression form. `hyprctl dispatch exit` is wrapped
+        # as `hl.dispatch(exit)`, where `exit` is a nil global — probed
+        # 2026-08-16, it answers "hl.dispatch: expected a dispatcher" and the
+        # session stays up. `hl.dsp.exit` is in /usr/share/hypr/stubs.
+        # Unlike the other two this one cannot be tested from an agent session
+        # without killing the user's terminals, so it is verified by hand.
         logout)   hyprctl dispatch "hl.dsp.exit()" >/dev/null 2>&1 ;;
     esac
     get_power

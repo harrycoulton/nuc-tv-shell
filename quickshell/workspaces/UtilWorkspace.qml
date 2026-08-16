@@ -51,6 +51,25 @@ Item {
     // Per-section state, filled by the backend.
     property var sectionData: ({})
 
+    // Has this section's backend read come back yet?
+    //
+    // This is load-bearing, not cosmetic. Before it existed, arriving at a
+    // section showed only the rows that need no backend data — for Network
+    // that is the single "Wi-Fi on/off" row — while `nmcli device wifi list`
+    // took a second or so to answer. Down clamps at the end of the list, so
+    // two quick Downs both stayed on row 0, and Enter turned the Wi-Fi OFF
+    // when the user was aiming at the third network in a list that had not
+    // drawn yet. (Done exactly that from a test script on 2026-08-16, and lost
+    // the box's connection doing it.) A section that has not loaded now shows
+    // one INERT row, so there is nothing to accidentally fire.
+    property bool sectionLoaded: false
+
+    // Sections whose rows come from the backend rather than from live QML
+    // state. `volume` is native Pipewire and `wallpaper` reads nav directly,
+    // so both are correct on the first frame.
+    readonly property bool sectionNeedsBackend:
+        section !== "volume" && section !== "wallpaper"
+
     // ---- Audio: native, live ----
     PwObjectTracker {
         objects: [Pipewire.defaultAudioSink].filter(Boolean)
@@ -65,104 +84,174 @@ Item {
         sink.audio.volume = Math.max(0, Math.min(100, pct)) / 100
     }
 
+    // A one-line message from the backend when an action could not be carried
+    // out — see settings.sh's NOTICE. Cleared by the next read.
+    property string notice: ""
+
     // ---- Backend ----
+    //
+    // TWO processes, deliberately. They were one until 2026-08-16, and the poll
+    // Timer below restarts its process by writing `running = false`, which
+    // SIGKILLs whatever is in flight. A bluetooth scan blocks for 8s, so the
+    // 5s poll reliably killed it mid-scan and the row sat on "scanning…" until
+    // something unrelated answered. **A poll must never be able to cancel the
+    // user's action.**
+    //
+    // Each carries the section it was fired for, because a reply that arrives
+    // after the user has moved on would otherwise be written into whatever
+    // section is on screen now.
+
+    function applyResult(line) {
+        try {
+            const d = JSON.parse(line)
+            root.sectionData = d
+            root.sectionLoaded = true
+            // Only ever RAISE a notice here, never clear one. A `get` carries
+            // an empty notice by construction (NOTICE is per-process), so the
+            // 5s poll — or any read that follows an action — would otherwise
+            // wipe the message the action just produced before it could be
+            // read. Clearing is the job of act() and of moving the cursor.
+            if (d.notice) root.notice = d.notice
+        } catch (e) { }
+    }
+
     Process {
         id: getProc
+        property string forSection: ""
         stdout: SplitParser {
             onRead: (line) => {
-                try {
-                    root.sectionData = JSON.parse(line)
-                    root.busy = ""
-                    if (root.section === "wallpaper" && root.nav) {
-                        root.nav.setBackground(root.sectionData)
-                    }
-                } catch (e) { }
+                if (getProc.forSection === root.section) root.applyResult(line)
             }
         }
     }
 
+    Process {
+        id: actProc
+        property string forSection: ""
+        stdout: SplitParser {
+            onRead: (line) => {
+                if (actProc.forSection === root.section) root.applyResult(line)
+            }
+        }
+        // On exit, not on read: an action that produces no parseable output
+        // still has to release the busy flag, or the poll never resumes.
+        //
+        // A `do` returns the section's new state, so there is normally nothing
+        // left to fetch. The one case that needs a read is a reply that was
+        // DISCARDED because the user moved to another section while it was in
+        // flight — that section's data is now whatever was on screen before.
+        onExited: {
+            const stale = actProc.forSection !== root.section
+            root.busy = ""
+            if (stale) root.refresh()
+        }
+    }
+
     function refresh() {
-        if (section === "volume") { sectionData = ({}); return }
+        // Never poll over an action in flight — that is the bug above.
+        if (busy !== "") return
+        if (section === "volume") { sectionData = ({}); notice = ""; return }
+        getProc.forSection = section
         getProc.command = [backend, "get", section]
         getProc.running = false
         getProc.running = true
     }
 
-    function act(action, value) {
-        busy = action
-        if (section === "wallpaper" && nav) {
-            const VARIANTS = ["Drape", "Moiré", "Photocopy", "Hexfield", "Warp", "Vortex", "Weave"]
-            const INKS = ["Mono", "Duotone", "Sand", "Riso CMY", "Heatmap"]
-            const PITCHES = [0.5, 1.0, 1.5, 2.0, 2.5]
-            const SPEEDS = [0.25, 0.5, 1.0, 1.5, 2.0]
-            const GRAINS = [0.0, 0.25, 0.5, 0.75, 1.0]
-            const BRIGHTNESSES = [0.5, 0.7, 0.9, 1.1, 1.3]
+    // ---- The animated background's option ladders ----
+    // These are duplicated in settings.sh's do_wallpaper, which still serves
+    // the command line. If one changes, change both.
+    readonly property var bgVariants: ["Drape", "Moiré", "Photocopy", "Hexfield", "Warp", "Vortex", "Weave"]
+    readonly property var bgInks: ["Mono", "Duotone", "Sand", "Riso CMY", "Heatmap"]
+    readonly property var bgPitches: [0.5, 1.0, 1.5, 2.0, 2.5]
+    readonly property var bgSpeeds: [0.25, 0.5, 1.0, 1.5, 2.0]
+    readonly property var bgGrains: [0.0, 0.25, 0.5, 0.75, 1.0]
+    readonly property var bgBrightnesses: [0.5, 0.7, 0.9, 1.1, 1.3]
 
-            if (action === "toggle-type") {
-                const nextType = nav.bgType === "animated" ? "image" : "animated"
-                nav.setBackground({ type: nextType })
-            } else if (action === "cycle-variant") {
-                const idx = Math.max(0, VARIANTS.indexOf(nav.bgVariant))
-                const next = VARIANTS[(idx + 1) % VARIANTS.length]
-                nav.setBackground({ variant: next })
-            } else if (action === "cycle-ink") {
-                const idx = Math.max(0, INKS.indexOf(nav.bgInk))
-                const next = INKS[(idx + 1) % INKS.length]
-                nav.setBackground({ ink: next })
-            } else if (action === "cycle-pitch") {
-                const cur = nav.bgPitch
-                let idx = 0, minD = 999
-                for (let i = 0; i < PITCHES.length; i++) {
-                    const d = Math.abs(PITCHES[i] - cur)
-                    if (d < minD) { minD = d; idx = i }
-                }
-                const next = PITCHES[(idx + 1) % PITCHES.length]
-                nav.setBackground({ pitch: next })
-            } else if (action === "cycle-speed") {
-                const cur = nav.bgSpeed
-                let idx = 0, minD = 999
-                for (let i = 0; i < SPEEDS.length; i++) {
-                    const d = Math.abs(SPEEDS[i] - cur)
-                    if (d < minD) { minD = d; idx = i }
-                }
-                const next = SPEEDS[(idx + 1) % SPEEDS.length]
-                nav.setBackground({ speed: next })
-            } else if (action === "cycle-grain") {
-                const cur = nav.bgGrain
-                let idx = 0, minD = 999
-                for (let i = 0; i < GRAINS.length; i++) {
-                    const d = Math.abs(GRAINS[i] - cur)
-                    if (d < minD) { minD = d; idx = i }
-                }
-                const next = GRAINS[(idx + 1) % GRAINS.length]
-                nav.setBackground({ grain: next })
-            } else if (action === "cycle-brightness") {
-                const cur = nav.bgBrightness
-                let idx = 0, minD = 999
-                for (let i = 0; i < BRIGHTNESSES.length; i++) {
-                    const d = Math.abs(BRIGHTNESSES[i] - cur)
-                    if (d < minD) { minD = d; idx = i }
-                }
-                const next = BRIGHTNESSES[(idx + 1) % BRIGHTNESSES.length]
-                nav.setBackground({ brightness: next })
-            }
-            nav.saveConfig()
+    // Step to the next entry of a NUMERIC ladder, snapping to the nearest
+    // current entry first. The snap is load-bearing wherever the live value
+    // came from somewhere other than this ladder: Hyprland's rounding is 18
+    // and the rounding steps are [0, 8, 16, 24], so an indexOf-based cycle
+    // answered -1 and the first press jumped to 0 instead of stepping up.
+    function nextInLadder(ladder, current) {
+        let idx = 0, best = Infinity
+        for (let i = 0; i < ladder.length; i++) {
+            const d = Math.abs(Number(ladder[i]) - Number(current))
+            if (d < best) { best = d; idx = i }
         }
-        getProc.command = value !== undefined
-            ? [backend, "do", section, action, String(value)]
-            : [backend, "do", section, action]
-        getProc.running = false
-        getProc.running = true
+        return ladder[(idx + 1) % ladder.length]
     }
 
-    onSectionChanged: { rowIndex = 0; refresh() }
-    onVisibleChanged: if (visible) refresh()
-    Component.onCompleted: refresh()
+    // Same, for a ladder of strings — an unknown current value starts at the top.
+    function nextInList(list, current) {
+        const idx = list.indexOf(current)
+        return list[(idx < 0 ? 0 : idx + 1) % list.length]
+    }
 
-    // Keep slow-changing sections refreshed while open (excluding wallpaper so user edits are not clobbered).
+    function applyWallpaperAction(action) {
+        switch (action) {
+        case "toggle-type":
+            nav.setBackground({ type: nav.bgType === "animated" ? "image" : "animated" }); break
+        case "cycle-variant":
+            nav.setBackground({ variant: nextInList(bgVariants, nav.bgVariant) }); break
+        case "cycle-ink":
+            nav.setBackground({ ink: nextInList(bgInks, nav.bgInk) }); break
+        case "cycle-pitch":
+            nav.setBackground({ pitch: nextInLadder(bgPitches, nav.bgPitch) }); break
+        case "cycle-speed":
+            nav.setBackground({ speed: nextInLadder(bgSpeeds, nav.bgSpeed) }); break
+        case "cycle-grain":
+            nav.setBackground({ grain: nextInLadder(bgGrains, nav.bgGrain) }); break
+        case "cycle-brightness":
+            nav.setBackground({ brightness: nextInLadder(bgBrightnesses, nav.bgBrightness) }); break
+        }
+    }
+
+    function act(action, value) {
+        notice = ""
+
+        // ---- The wallpaper section is QML-owned, and only QML-owned ----
+        // It used to do BOTH: cycle the value here AND run
+        // `settings.sh do wallpaper <action>`, whose python cycles the same
+        // value again and rewrites config.json. So one press of "Plate /
+        // Pattern" advanced two steps, and `saveConfig()` and the script both
+        // wrote a file that FileView is watching for changes.
+        // The QML path is the live one — it drives the shader uniforms the
+        // instant the key lands, where the backend round trip is a reload —
+        // so it is the single writer now. `do_wallpaper` stays in settings.sh
+        // for command-line use and is no longer reachable from this page.
+        if (section === "wallpaper") {
+            if (nav) { applyWallpaperAction(action); nav.saveConfig() }
+            return
+        }
+
+        busy = action
+        actProc.forSection = section
+        actProc.command = value !== undefined
+            ? [backend, "do", section, action, String(value)]
+            : [backend, "do", section, action]
+        actProc.running = false
+        actProc.running = true
+    }
+
+    // Moving the cursor drops both transient states: a half-armed confirm, and
+    // a notice about a row you are no longer on.
+    onSectionChanged: {
+        rowIndex = 0; disarm(); notice = ""; sectionLoaded = false
+        refresh(); publishCursor()
+    }
+    onColumnChanged: { disarm(); notice = ""; publishCursor() }
+    onRowIndexChanged: { disarm(); notice = ""; publishCursor() }
+    onVisibleChanged: if (visible) refresh()
+    Component.onCompleted: { refresh(); publishCursor() }
+
+    // Keep slow-changing sections refreshed while open. Wallpaper is excluded
+    // because QML owns that state and a read would clobber an edit in progress;
+    // `busy` is in the guard so a poll can never restart over a live action.
     Timer {
         interval: 5000
-        running: root.visible && root.section !== "volume" && root.section !== "power" && root.section !== "wallpaper"
+        running: root.visible && root.busy === ""
+                 && root.section !== "volume" && root.section !== "power"
+                 && root.section !== "wallpaper"
         repeat: true
         onTriggered: root.refresh()
     }
@@ -175,6 +264,14 @@ Item {
         const m = muted
         const b = busy
         const n = nav
+
+        // One inert row until the backend answers — see sectionLoaded. Never
+        // show a PARTIAL list: the rows that need no data would be navigable
+        // and activatable while the rest are still on their way.
+        if (sectionNeedsBackend && !sectionLoaded) {
+            return [{ label: "Loading…", value: "", action: "" }]
+        }
+
         switch (s) {
         case "volume":
             return [
@@ -205,13 +302,32 @@ Item {
             return out
         }
         case "network": {
-            const out = [{ label: "Wi-Fi", value: d.wifiEnabled ? "on" : "off", action: "toggle", toggle: true }]
-            for (const n of (d.networks || [])) {
+            // Turning Wi-Fi OFF takes a confirm. This box is administered over
+            // the network as well as used from the couch, so one stray press
+            // on the top row of this section cuts the machine off entirely —
+            // and it is the row a mis-aimed keypress lands on. Turning it back
+            // ON is harmless and stays a single press.
+            const out = [{
+                label: "Wi-Fi",
+                value: d.wifiEnabled ? "on" : "off",
+                action: "toggle",
+                toggle: true,
+                confirm: d.wifiEnabled === true
+            }]
+            // `net`, not `n` — `n` is nav, captured at the top of this binding.
+            for (const net of (d.networks || [])) {
+                // A secured network with no saved profile cannot be joined from
+                // a remote: there is nowhere to type the password, and
+                // `nmcli device wifi connect` exits 0 having done nothing. Mark
+                // it on the row; pressing it explains itself via the notice.
+                const needsPassword = net.secure && !net.saved && !net.active
                 out.push({
-                    label: n.ssid,
-                    value: n.active ? "connected" : (n.signal + "%"),
-                    action: n.active ? "disconnect" : "connect",
-                    arg: n.ssid
+                    label: net.ssid,
+                    value: net.active ? "connected"
+                         : needsPassword ? ("locked · " + net.signal + "%")
+                                         : (net.signal + "%"),
+                    action: net.active ? "disconnect" : "connect",
+                    arg: net.ssid
                 })
             }
             return out
@@ -267,7 +383,21 @@ Item {
         return []
     }
 
+    // ---- The confirm gate ----
+    // Destructive rows (the whole Power section) arm on the first activate and
+    // fire on the second. `armed` holds the action that is hot.
     property string armed: ""
+
+    // The arm goes cold on its own. Walking away from a half-armed Reboot
+    // should not leave it one keypress from firing for the rest of the session.
+    Timer {
+        id: armTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root.armed = ""
+    }
+
+    function disarm() { armed = ""; armTimer.stop() }
 
     function activateRow() {
         const r = rows[rowIndex]
@@ -277,26 +407,48 @@ Item {
             if (r.action === "mute" && sink && sink.audio) sink.audio.muted = !sink.audio.muted
             return
         }
-        if (r.confirm && armed !== r.action) { armed = r.action; return }
-        armed = ""
+        if (r.confirm && armed !== r.action) {
+            armed = r.action
+            armTimer.restart()
+            return
+        }
+        disarm()
 
+        // Both of these snap to the nearest step before advancing — see
+        // nextInLadder. Corner rounding is live at 18, which is in neither
+        // ladder, and the old indexOf cycle sent the first press to 0.
         if (r.action === "cycle-rounding") {
-            const steps = [0, 8, 16, 24]
-            const cur = parseInt(sectionData.rounding) || 0
-            act("set-rounding", steps[(steps.indexOf(cur) + 1) % steps.length])
+            act("set-rounding", nextInLadder([0, 8, 16, 24], parseInt(sectionData.rounding) || 0))
             return
         }
         if (r.action === "cycle-gaps") {
-            const steps = [0, 6, 12, 20]
-            const cur = parseInt(String(sectionData.gaps).split(" ")[0]) || 0
-            act("set-gaps", steps[(steps.indexOf(cur) + 1) % steps.length])
+            // settings.sh now emits gaps as a plain int rather than Hyprland's
+            // CSS quad ("0 0 0 0"), so there is nothing left to split here.
+            act("set-gaps", nextInLadder([0, 6, 12, 20], parseInt(sectionData.gaps) || 0))
             return
         }
         act(r.action, r.arg)
     }
 
+    // Which keys mean "do the thing". This exists so the confirm gate is not
+    // cleared by the very key that is confirming it — see handleKey.
+    function isActivateKey(key) {
+        if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) return true
+        // Right activates in the controls column, except on the volume slider
+        // where it nudges the volume instead.
+        return column === 1 && key === Qt.Key_Right
+               && !(section === "volume" && rowIndex === 0)
+    }
+
     function handleKey(key) {
-        armed = ""
+        // Any NAVIGATION key disarms: moving off a confirm row should forget
+        // it. This used to clear UNCONDITIONALLY, at the top of this function,
+        // including on the activate key — so the second Enter wiped the arm it
+        // was meant to satisfy and simply re-armed. Reboot, Shut down and Log
+        // out could be pressed forever and never fired; the entire Power
+        // section was dead from the couch.
+        if (!isActivateKey(key)) disarm()
+
         if (column === 0) {
             if (key === Qt.Key_Down)        catIndex = Math.min(categories.length - 1, catIndex + 1)
             else if (key === Qt.Key_Up)     { if (catIndex === 0) { if (nav) nav.state = "selector" } else catIndex-- }
@@ -326,6 +478,36 @@ Item {
         ignoreUnknownSignals: true
         function onUtilKey(key) { root.handleKey(key) }
     }
+
+    // Publish the cursor so `nav dump` can report it — see nav.utilCursor.
+    // `focusedRow` is the label an activate key would fire right now, which is
+    // the one thing a headless check actually needs to know.
+    function publishCursor() {
+        if (!nav) return
+        // `rows` is a binding over sectionData and can still be undefined on
+        // the first Component.onCompleted pass, before it has evaluated once.
+        const rs = rows || []
+        const r = rs[rowIndex]
+        nav.utilCursor = {
+            section: section,
+            column: column,
+            rowIndex: rowIndex,
+            rowCount: rs.length,
+            loaded: !sectionNeedsBackend || sectionLoaded,
+            focusedRow: (column === 1 && r) ? r.label : "",
+            focusedAction: (column === 1 && r && r.action) ? r.action : "",
+            needsConfirm: !!(column === 1 && r && r.confirm),
+            armed: armed,
+            busy: busy,
+            notice: notice
+        }
+    }
+
+    onRowsChanged: publishCursor()
+    onCatIndexChanged: publishCursor()
+    onArmedChanged: publishCursor()
+    onBusyChanged: publishCursor()
+    onNoticeChanged: publishCursor()
 
     // ---------------------------------------------------------------- UI ----
     //
@@ -669,6 +851,27 @@ Item {
                 targetH: root.ctrlRowH * 0.92
                 targetAlpha: (root.isNavActive && root.column === 1) ? 1.0 : 0.0
                 tint: Qt.rgba(0.741, 0.718, 0.420, 0.32)
+            }
+
+            // Why an action did not happen. Most of what settings.sh drives
+            // (nmcli, bluetoothctl) exits 0 whether or not it did anything, so
+            // without this the only difference between "connected" and
+            // "silently refused" is that nothing on screen changes — which
+            // reads as the button being broken. Sits under the panel rather
+            // than in it, so it cannot change the panel's height mid-reveal.
+            Text {
+                anchors.top: parent.bottom
+                anchors.topMargin: Theme.sf(30)
+                anchors.left: parent.left
+                anchors.right: parent.right
+                wrapMode: Text.WordWrap
+                visible: root.notice.length > 0
+                text: root.notice
+                color: Theme.khakiLight
+                font.family: Theme.fontMono
+                font.pixelSize: Theme.sf(34)
+                opacity: root.pageRevealed ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
             }
 
             Repeater {
