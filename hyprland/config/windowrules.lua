@@ -83,6 +83,14 @@ hl.window_rule({
 -- Workspace 2: Audio (formerly "DJ")
 ------------------------------------------
 -- Mixxx (DJ mixing software)
+-- RE-CONFIRMED live 2026-08-16: class == initialClass == "org.mixxx.Mixxx",
+-- native Wayland. Worth having checked, because the DESKTOP FILE disagrees:
+-- /usr/share/applications/org.mixxx.Mixxx.desktop declares
+-- `StartupWMClass=org.mixxx.mixxx`, all lowercase, which would NOT match the
+-- regex below (class matching here is a real regex and case-sensitive). The
+-- desktop hint is simply wrong/differently-cased; the live window is what the
+-- compositor matches on, and it is capital-M. Do not "fix" this rule to
+-- lowercase on the strength of the .desktop file.
 -- CONFIRMED live on-hardware 2026-08-14 — and it uses TWO distinct classes:
 --   main window        class = "org.mixxx.Mixxx"  title "Mixxx"
 --   first-run/dialogs  class = "mixxx"            e.g. "Choose music library
@@ -97,6 +105,9 @@ hl.window_rule({
 })
 
 -- Nicotine+ (Soulseek client)
+-- CONFIRMED live 2026-08-16: class == initialClass == "org.nicotine_plus.Nicotine",
+-- native Wayland (xwayland: false). The lowercase "nicotine" alternative has
+-- never been observed and is kept only as a cheap safety net.
 hl.window_rule({
     match = { class = "^(org\\.nicotine_plus\\.Nicotine|nicotine)$" },
     workspace = "2",
@@ -135,9 +146,22 @@ hl.window_rule({
 
 -- No fullscreen rules here — see the header, they don't work on this build.
 -- Steam Big Picture fullscreens itself via `steam -bigpicture`, and games
--- generally set their own fullscreen. Steam's classes are still UNVERIFIED
--- against live windows. PCSX2/Dolphin fullscreen comes from their own launch
--- flags in apps/launch-pcsx2.sh and apps/launch-dolphin.sh.
+-- generally set their own fullscreen. PCSX2/Dolphin fullscreen comes from
+-- their own launch flags in apps/launch-pcsx2.sh and apps/launch-dolphin.sh.
+--
+-- Steam CONFIRMED live 2026-08-16 (T-007), which is what this comment used to
+-- say was still outstanding: class == initialClass == "steam", and
+-- **xwayland: true** — unlike Kodi, Mixxx and Nicotine+, which are all native
+-- Wayland. The `^(steam|...)$` regex above matches it.
+--
+-- `steamwebhelper` was NOT observed, because Steam was not signed in — the only
+-- window it mapped was the "Sign in to Steam" dialog, also class "steam". The
+-- helper windows appear once logged in, so that alternative in the regex stays
+-- as a safety net rather than something verified. Re-check after a login if a
+-- Steam window ever escapes to the wrong workspace.
+--
+-- `steam_app.*` and `gamescope` remain unverified — they need an actual game
+-- running, which needs the login first.
 
 -- Float Steam auxiliary popups / friends / settings
 hl.window_rule({

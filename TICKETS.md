@@ -11,6 +11,7 @@ Each ticket has a status marker. Update this file as you work:
 - `[~]` — in progress
 - `[x]` — complete
 - `[-]` — not doing (superseded or dropped — say what replaced it)
+- `[U]` — built, awaiting UAT (the user's own acceptance test on the TV)
 - `[!]` — blocked (note the reason)
 
 **Git workflow**: Branch per ticket (`git checkout -b t-001-repo-skeleton`), commit when acceptance criteria and tests pass, merge to main. Tag after each phase.
@@ -43,7 +44,14 @@ claude
 
 ## Phase 0: Project & System Foundation
 
-### [~] T-002: CachyOS base install script
+### [-] T-002: CachyOS base install script
+
+> **DROPPED 2026-08-16, user's call.** The script is written but has never been
+> run end to end, and the only way to test it is to rebuild the box — which is
+> not going to happen for a machine that is now in daily use. Keeping it open as
+> "verify by reinstalling" was a task that would never be picked up. The script
+> stays in the repo as a record of how the box was built; it is just not a
+> tracked deliverable any more.
 
 **Description**: Write `system/setup.sh` — an idempotent install script that takes a fresh CachyOS install to a fully-packaged system ready for configuration. Must be safe to run multiple times (re-running doesn't break anything).
 
@@ -109,74 +117,27 @@ echo "Exit code: $?"
 
 ## Phase 1: VPN & Network
 
-### [~] T-003: NordVPN setup & configuration
+### [U] T-004: VPN quality monitoring & auto-rotate daemon
 
-**Description**: Install and configure NordVPN so the NUC always connects to a UK VPN node on boot with a kill switch that blocks all traffic if the tunnel drops. NordVPN handles connection management, kill switch, and DNS natively via its CLI.
-
-**Status 2026-08-13**: written as `vpn/setup-nordvpn.sh` (the separate-script option). Handles install/enable/group-add/config unattended; stops and prints instructions at `nordvpn login` since that's an interactive browser OAuth flow that can't be scripted. Not yet run — needs you present for the login step.
-
-**What to do**:
-- Add NordVPN setup commands to `system/setup.sh` (or a separate `vpn/setup-nordvpn.sh`)
-- Install `nordvpn-bin` from AUR
-- Enable `nordvpnd.service`
-- Add current user to `nordvpn` group (`sudo usermod -aG nordvpn $USER`)
-- Configure NordVPN:
-  ```bash
-  nordvpn set technology nordlynx
-  nordvpn set autoconnect on uk
-  nordvpn set killswitch on
-  nordvpn set dns 103.86.96.100
-  ```
-- Note: `nordvpn login` requires interactive browser auth — document this as a manual step
-- Document the manual login step clearly in script output
-
-**Acceptance criteria**:
-- [ ] `nordvpn` CLI is installed and `nordvpnd` service is running
-- [ ] `nordvpn settings` shows: Technology=NordLynx, Auto-connect=enabled (United Kingdom), Kill Switch=enabled
-- [ ] After reboot, `nordvpn status` shows "Connected" to a UK server within 30s of boot
-- [ ] `curl -s ifconfig.me` returns a UK IP (verify with `curl -s ipinfo.io | jq .country` = "GB")
-- [ ] Kill switch works: `nordvpn disconnect` then `curl -s --max-time 5 ifconfig.me` times out
-- [ ] `nordvpn connect uk` restores connectivity
-
-**Tests**:
-```bash
-# Verify installation
-which nordvpn
-systemctl is-active nordvpnd
-
-# Verify settings
-nordvpn settings | grep -E "Technology|Auto-connect|Kill Switch|DNS"
-# Expected:
-# Technology: NordLynx
-# Auto-connect: enabled (United Kingdom)
-# Kill Switch: enabled
-# DNS: 103.86.96.100
-
-# Verify connection
-nordvpn status | grep "Status: Connected"
-nordvpn status | grep "Country: United Kingdom"
-
-# Verify UK IP
-curl -s ipinfo.io | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['country']=='GB', f'Not UK: {d[\"country\"]}'; print('OK: UK IP')"
-
-# Test kill switch
-nordvpn disconnect
-timeout 5 curl -s ifconfig.me && echo "FAIL: traffic leaked" || echo "OK: kill switch active"
-nordvpn connect uk
-sleep 5
-curl -s ifconfig.me && echo "OK: reconnected" || echo "FAIL: no connection"
-
-# Reboot test (manual)
-sudo reboot
-# After boot:
-nordvpn status | grep "Status: Connected"
-```
-
-**Dependencies**: T-002
-
----
-
-### [~] T-004: VPN quality monitoring & auto-rotate daemon
+> **Marked for UAT 2026-08-16 — and specifically because its measurement was
+> rewritten today, so it needs a real-world look rather than my word for it.**
+>
+> Working: the daemon runs, the tunnel is up, the kill switch holds, BBC-blocked
+> exits rotate automatically (with the Kodi-playing and back-off rails), and the
+> latency reading is now correct — it had been reporting ~10x reality, which
+> pinned the meter at one bar. It now reports 31-36ms against a measured
+> 30.7-40.9ms.
+>
+> Two sub-items from the original ticket are still genuinely absent, and both
+> are judgement calls rather than bugs:
+> - **No systemd unit.** It is started from Hyprland's autostart, so it lives
+>   and dies with the graphical session. On an appliance that is only useful
+>   while the shell is up, that is arguably correct — but it does mean no VPN
+>   monitoring at a TTY.
+> - **No latency-based rotation.** Rotation is BBC-driven only. Nothing has
+>   asked for latency-driven rotation in practice.
+>
+> If both of those are fine as they are, this is DONE rather than UAT.
 
 **Description**: NordVPN doesn't auto-rotate when connection quality degrades. Build a lightweight monitoring daemon that checks latency/packet loss every 30s and triggers a server rotation if quality drops. Writes connection status to a JSON file that Quickshell reads for the UI.
 
@@ -262,281 +223,13 @@ systemctl is-active nord-monitor
 
 ## Phase 2: Hyprland Base Config
 
-### [~] T-007: Hyprland window rules
+### [U] T-021: Glass material via hyprglass + ambient background via hyprglaze
 
-**Description**: Add window rules that force specific apps to their designated workspaces and make them fullscreen. This ensures that when Quickshell launches an app, it appears in the right place.
-
-**What to do**:
-- Add window rules to Hyprland config (verify syntax against current Hyprland version):
-  - Kodi (`class:kodi`) -> workspace 1, fullscreen
-  - Mixxx (`class:mixxx`) -> workspace 2, fullscreen
-  - Nicotine+ (`class:nicotine`) -> workspace 2, fullscreen
-  - Steam (`class:steam`) -> workspace 4, fullscreen
-  - Chromium kiosk windows -> workspace 1, fullscreen (match by title or `--app` class)
-- Find the correct window class/title for each app:
-  - Launch each app manually
-  - Use `hyprctl clients` to get class and title
-  - Write rules that match accurately
-- Document the actual class/title values found in a comment in the config
-
-**⚠ MAJOR FINDING — the "and make them fullscreen" half of this ticket cannot be
-done with window rules at all on this build** (Hyprland 0.56.2, Lua config).
-Tested on-hardware 2026-08-14 against throwaway kitty windows with distinct
-titles. Eight spellings — `fullscreen_state` as `2` / `"2 2"` / `{2,2}` /
-`{internal=2,client=2}`, plus `fullscreenstate`, `fullscreen = true`,
-`maximize = true`, `state = "fullscreen"` — were **all silently ignored**, with
-`hyprctl configerrors` clean every time. The autogenerated stub
-`/usr/share/hypr/stubs/hl.meta.lua` documents only `enabled`/`match`/`name` on
-`HL.WindowRuleSpec` and doesn't enumerate rule properties, so unknown keys are
-accepted and dropped. `workspace`, `float` and `center` **do** work, so the rule
-mechanism is fine — fullscreen specifically isn't wired up.
-
-**This invalidates an earlier claim in this ticket.** Kodi's fullscreen was
-credited to a `fullscreen_state = 2` rule; it was actually entirely due to
-`kodi -fs`. The rule never did anything. All dead fullscreen properties have
-been stripped from `windowrules.lua` and replaced with a header explaining why,
-so they don't get re-added.
-
-**App launch flags are NOT sufficient either — `--kiosk` does not fullscreen.**
-Verified 2026-08-14: a `--kiosk` YouTube TV window came up **tiled at 3838x1858**
-under the bar with `fullscreen: 0`, losing 300px of a 4K panel. The assumption
-that `--kiosk` was enough was wrong.
-
-**What actually works: the dispatcher.** Confirmed live on that same window —
-`hl.dsp.window.fullscreen()` took it straight to `fullscreen: 2`, `3840x2160`.
-So fullscreen is now applied imperatively in new `hyprland/config/fullscreen.lua`,
-on the `window.open` event, matching `win.class` against a pattern list.
-
-Two guards in that handler, both load-bearing:
-- **Skip floating windows.** Nicotine+'s "Setup Assistant" and Mixxx's "Choose
-  music library directory" share their parent's class; fullscreening a first-run
-  dialog would strand the user with no way to complete it from the couch.
-  Verified: Setup Assistant stayed floating at 720x450.
-- **Skip already-fullscreen windows**, so `kodi -fs` winning the race isn't
-  toggled back off.
-
-| App | Mechanism | Status |
-|---|---|---|
-| Kodi | `kodi -fs` + handler as backstop | ✅ verified 3840x2160 on ws1 |
-| Chromium kiosks | `fullscreen.lua` handler (`--kiosk` alone is NOT enough) | ✅ verified 3840x2160 on ws1 |
-| Mixxx | `mixxx --full-screen` + handler | ⛔ blocked on first-run, see below |
-| Steam | `steam -bigpicture` | unverified |
-
-**Class discovery status** (2026-08-14):
-- **Kodi — CONFIRMED live**: `class == initialClass == "Kodi"`, native Wayland
-  (`xwayland: false`). Existing `^([Kk]odi.*)$` matches correctly.
-- **Mixxx — CONFIRMED live, and it uses TWO classes.** Main window is
-  `org.mixxx.Mixxx` (title `Mixxx`); its dialogs are lowercase **`mixxx`**
-  (e.g. `Choose music library directory`). The existing alternation
-  `^(org\.mixxx\.Mixxx|mixxx)$` happens to cover both — verified, not assumed.
-  Workspace rule confirmed working (landed on ws2); the modal float rule also
-  confirmed working (dialog came up `floating: true`).
-- **Nicotine+ / Steam — still INFERRED**, from `org.nicotine_plus.Nicotine.desktop`
-  and `steam.desktop`. Each needs one live launch + `hyprctl clients`.
-- **Chromium kiosk — INFERRED.** `--app=URL` produces `chrome-<host>-Default`;
-  patterns match that shape but are unverified on this build.
-
-**⛔ BLOCKED ON THE USER — Mixxx has never completed first-run setup.** Every
-launch comes up on the *"Choose music library directory"* wizard, and Mixxx will
-not apply `--full-screen` until that's dismissed. `~/.mixxx/` exists but holds no
-config. Someone needs to point Mixxx at a music directory once, interactively;
-until then the Mixxx fullscreen criterion cannot be verified either way.
-
-**Acceptance criteria**:
-- [x] Kodi launched from any workspace appears on workspace 1 fullscreen —
-      **VERIFIED on-hardware 2026-08-14.** Launched deliberately from workspace
-      7; `hyprctl clients` reported `class=Kodi, workspace=1, fullscreen=2,
-      size=[3840,2160], floating=False`. Checked via the external effect, not
-      application logs. NB: the fullscreen comes from `kodi -fs`, not from a
-      window rule — the earlier attribution to `fullscreen_state = 2` was wrong.
-- [x] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1
-      fullscreen — **VERIFIED on-hardware 2026-08-14.** Class confirmed live as
-      `chrome-www.youtube.com__tv-Default`, which the existing pattern matches.
-      Launched fresh after wiring up `fullscreen.lua`: `ws=1, fullscreen=2,
-      size=[3840,2160]`. Before the handler existed the same launch produced
-      `fullscreen=0, size=[3838,1858]`, so this criterion was genuinely failing
-      and is now genuinely passing.
-- [x] Nicotine+ class confirmed live — `org.nicotine_plus.Nicotine`, matching the
-      existing rule; lands on ws2. Its "Setup Assistant" dialog shares that class
-      and correctly stays floating (720x450). NB: Nicotine+ has **also** never
-      completed first-run setup. Deliberately NOT added to `fullscreen.lua`'s
-      pattern list — it's a utility app, not a 10-foot one.
-- [~] Mixxx appears on workspace 2 fullscreen — **workspace placement VERIFIED**
-      (landed on ws2, both classes confirmed live). **Fullscreen BLOCKED**: Mixxx
-      is stuck on its first-run library wizard and won't fullscreen until that's
-      completed interactively. `apps/launch-mixxx.sh` with `--full-screen` is in
-      place and ready to verify once first-run is done.
-- [ ] Steam appears on workspace 4 fullscreen — workspace rule written, classes
-      still unverified. Relies on `steam -bigpicture` self-fullscreening; the
-      dead fullscreen rules have been removed.
-- [ ] Apps stay fullscreen (no title bars, no gaps)
-- [ ] Rules don't interfere with each other or catch wrong windows
-
-**Tests**:
-```bash
-# For each app, launch and verify placement:
-
-# Kodi
-# NOTE: this build's Lua config needs the `hl.dsp.*` expression form.
-# Plain `hyprctl dispatch workspace 3` returns "ok" and does NOTHING.
-hyprctl dispatch "hl.dsp.focus({workspace = 3})"  # start on wrong workspace
-kodi &
-sleep 3
-hyprctl clients | grep -A5 "kodi"
-# Should show workspace: 1, fullscreen: 1
-
-# YouTube kiosk
-chromium --kiosk --app=https://www.youtube.com/tv &
-sleep 5
-hyprctl clients | grep -A5 -i "youtube"
-# Should show workspace: 1, fullscreen: 1
-
-# Mixxx
-mixxx &
-sleep 3
-hyprctl clients | grep -A5 "mixxx"
-# Should show workspace: 2, fullscreen: 1
-
-# Steam
-steam &
-sleep 10
-hyprctl clients | grep -A5 "steam"
-# Should show workspace: 4, fullscreen: 1
-
-# Clean up
-killall kodi chromium mixxx steam 2>/dev/null
-```
-
-**Dependencies**: T-006
-
----
-
-
-
-## Phase 4: Workspace-Specific Implementations
-
-### [~] T-014: Media workspace
-
-**Description**: Finalise the Media workspace — correct tiles, launch commands, and icons. Verify all 4 media apps work end-to-end through the TV shell.
-
-**What to do**:
-- Update `config.json` with verified launch commands:
-  - Kodi: `kodi` (verify the correct binary name on CachyOS)
-  - YouTube: `chromium --kiosk --app=https://www.youtube.com/tv --start-fullscreen --noerrdialogs --disable-infobars`
-  - Channel 4: `chromium --kiosk --app=https://www.channel4.com --start-fullscreen --noerrdialogs --disable-infobars`
-  - Mubi: `chromium --kiosk --app=https://mubi.com --start-fullscreen --noerrdialogs --disable-infobars`
-- Source icons for each app (SVG or PNG):
-  - Check system icon theme first (`/usr/share/icons/`)
-  - If not available, find or create simple icons and bundle in `quickshell/icons/`
-- Update Tile.qml to load icons from file path specified in config
-- Test each app's user experience through the full flow
-
-**Acceptance criteria**:
-- [ ] All 4 tiles show correct icons and labels
-- [ ] Kodi launches, is usable with arrow keys/remote, and returns cleanly
-- [ ] YouTube TV interface loads, is navigable with arrows, and returns cleanly
-- [ ] Channel 4 loads (may need touchpad for navigation — that's OK)
-- [ ] Mubi loads (may need touchpad — that's OK)
-- [ ] No Chromium address bar, toolbar, or UI visible in kiosk mode
-- [ ] VPN is active during streaming (verify: `nordvpn status` while streaming)
-
-**Tests**:
-```bash
-# Verify icons exist
-for icon in $(python3 -c "
-import json
-ws = json.load(open('quickshell/config.json'))['workspaces'][0]
-for t in ws['tiles']: print(t.get('icon_path', 'MISSING'))
-"); do
-  [ -f "$icon" ] && echo "OK: $icon" || echo "MISSING: $icon"
-done
-
-# Test each app through the UI (manual):
-# Media > Kodi > Enter > use Kodi > Escape > verify grid returns
-# Media > YouTube > Enter > navigate YouTube TV > Escape > verify
-# Media > Channel 4 > Enter > verify loads > Escape > verify
-# Media > Mubi > Enter > verify loads > Escape > verify
-
-# Verify VPN during streaming
-nordvpn status | grep "Status: Connected"
-curl -s ipinfo.io | python3 -c "import sys,json; print(json.load(sys.stdin)['country'])"
-# Should be "GB"
-```
-
-**Dependencies**: T-013
-
----
-
-### [~] T-017: Gaming workspace
-
-**Description**: Set up the Gaming workspace with Steam Big Picture mode as the primary tile.
-
-**What to do**:
-- Update `config.json` with Gaming workspace tile:
-  - Steam: `steam -bigpicture -tenfoot` (Big Picture mode, tenfoot UI)
-- Source Steam icon
-- Steam Big Picture is already designed for TV/gamepad/arrow-key navigation — verify it works with Rii i8
-- Consider: Steam may take a while to launch — handle gracefully (don't time out too early)
-
-**Acceptance criteria**:
-- [ ] Steam tile shows correct icon and label
-- [ ] Enter launches Steam in Big Picture mode
-- [ ] Steam Big Picture is navigable with arrow keys
-- [ ] Games can be launched from within Steam
-- [ ] Escape from Big Picture returns to grid (may need to handle Steam's own escape behavior)
-- [ ] Steam startup delay (10-15s) doesn't cause the shell to think it failed
-
-**Update 2026-08-15 — PCSX2 and Dolphin tiles added.** `config.json` gaming
-tiles are now Steam / PCSX2 / Dolphin, reusing the `gaming` icon (no distinct
-per-emulator SVGs yet). Both route to workspace 3 via
-`hyprland/config/windowrules.lua`'s `emulatorApps` rule, **CONFIRMED live**
-on-hardware (`hyprctl clients`, launched from ws7 with the rule already
-loaded — landed on ws3 both times, verified after fixing a real bug, see
-below):
-- **PCSX2** — Flatpak `net.pcsx2.PCSX2`, installed `--user` (no sudo).
-  `apps/launch-pcsx2.sh` runs `-bigpicture -fullscreen`. Live class:
-  `pcsx2-qt`, `xwayland: false`. **BIOS not configured** — first real launch
-  will hit PCSX2's setup wizard; that's on the user, not scriptable headlessly.
-- **Dolphin** — native package `dolphin-emu`, already installed. **Do not
-  confuse with `/usr/bin/dolphin`**, KDE's file manager, same box. Live class:
-  `dolphin-emu`, `xwayland: true`. `apps/launch-dolphin.sh` passes
-  `-C Dolphin.Display.Fullscreen=True`; UNVERIFIED end-to-end since Dolphin's
-  render-window fullscreen only applies once a game is actually booted, and
-  there's no ROM on this box yet to test with.
-- **Real bug caught while writing the window rule**: `match.class` in
-  `hl.window_rule` is a genuine regex, not a Lua pattern — see the comment
-  by `emulatorApps` in `windowrules.lua`. A first attempt escaped the hyphen
-  Lua-pattern-style (`%-`) and silently matched nothing, exact same silent-
-  failure shape as the fullscreen properties documented at the top of that
-  file. Worth remembering for any future rule with a `-` in the class name.
-
-**Tests**:
-```bash
-# Test Steam launch
-# Gaming > Steam > Enter
-# Wait for Big Picture to load (may take 10-15s)
-
-# Verify Steam is running
-hyprctl clients | grep -i steam
-# Should show steam on workspace 4, fullscreen
-
-# Test navigation within Steam (manual):
-# Arrow keys should navigate Big Picture UI
-# Enter should select items
-
-# Test return
-# Press Escape or use Big Picture's exit
-# Grid should reappear
-
-# Verify no zombie steam processes after exit
-ps aux | grep steam | grep -v grep
-```
-
-**Dependencies**: T-013
-
----
-
-### [~] T-021: Glass material via hyprglass + ambient background via hyprglaze
+> **UAT: does hyprglass survive a reboot?** Everything else on this ticket is
+> settled — the plugin is loaded and tuned right now, `system/load-hyprglass.sh`
+> runs from `hyprland.start` to put it back, and the hyprglaze half is dropped.
+> The one unproven claim is persistence. After the next boot:
+> `hyprctl plugin list` must name hyprglass.
 
 > ## ⚠ It was live, and then it was not — read this first (2026-08-16)
 >
@@ -727,7 +420,12 @@ one closed is in the archive:
 
 ## Phase 6: System Hardening
 
-### [ ] T-028: Boot-to-shell pipeline
+### [U] T-028: Boot-to-shell pipeline
+
+> **UAT: a real cold boot.** The greetd autologin change (below) is written out
+> exactly and needs root, so it is the user's to apply. The shell half — landing
+> on Media — is built and verified by restarting Quickshell (T-049), but the
+> boot path itself differs and is unverified.
 
 > ## ⚠ The autologin step below is written against the wrong mechanism
 >
@@ -993,7 +691,14 @@ the writes and in the QML.**
 
 ---
 
-### [~] T-045: Util menu — make every action actually work
+### [U] T-045: Util menu — make every action actually work
+
+> **UAT.** The known-broken things were fixed: every `settings.sh get` returns
+> live JSON, `hyprctl keyword` was replaced with `hyprctl eval` (the former
+> answers "keyword can't work with non-legacy parsers" and exits 0, so every
+> System and Display write had silently never applied), and the two-press
+> arm/confirm gate works — exercised directly on 2026-08-16. What is left is
+> the couch test: sit down and try each section.
 
 **Description**: Several util actions are dead or double-fire. Fix them, and
 prove each one from a terminal before believing the UI.
@@ -1158,7 +863,15 @@ down a category list (and Power is dead — T-045).
 
 ---
 
-### [~] T-048: Network and Bluetooth as usable lists
+### [U] T-048: Network and Bluetooth as usable lists
+
+> **UAT.** Drill-down lists with per-item submenus are built and shipped
+> (`6f6c0e9`), along with a separate scanning page and the Loading flash fix.
+> Whether the result is actually usable from the sofa is the test.
+>
+> ⚠ When testing Network, read `nav dump`'s `util.focusedRow` before pressing
+> Enter. The Wi-Fi on/off toggle is row 0 of that section and this box has
+> already dropped the user's own connection twice that way.
 
 **Description**: The user's call, 2026-08-16, asked which part of Wi-Fi and
 Bluetooth was the problem: **"the list is unusable"** — networks and devices
@@ -1213,7 +926,79 @@ Spawned T-050 (WiiM Plus as an audio output).
 
 ---
 
-### [ ] T-050: Play to a WiiM Plus from the Audio Output list
+### [U] T-050: Play to a WiiM Plus from the Audio Output list
+> ## The blocker cleared, and a NEW one was found — 2026-08-16
+>
+> `pipewire-zeroconf` is installed (1:1.6.8-1), both raop modules are present,
+> and **the WiiM is discovered**: it appears in `settings.sh get audio` as
+> **"Camel & Pigeon HiFi"** with a clean label, so the util menu lists it with
+> no QML change, exactly as this ticket predicted. **Audio genuinely plays to
+> it** — `pw-play --target <id>` took the stream and the sink moved
+> SUSPENDED -> IDLE.
+>
+> **But selecting it from the menu does not work.** It makes the *DualShock 4*
+> the active output instead. Reproduced every time, through the shell's own
+> `settings.sh do audio set`, through `pactl set-default-sink`, and through
+> `wpctl set-default`. All three return success and none of them apply.
+>
+> ### Root cause: a backslash in the sink's name
+>
+> The device is called **"Camel & Pigeon HiFi"**, and PipeWire escapes the `&`
+> when it builds the node name:
+>
+> ```
+> raop_sink.Camel-\038-Pigeon-HiFi.local.192.168.178.183.7000
+> ```
+>
+> WirePlumber persists the chosen default **by name**, into an INI-style state
+> file at `~/.local/state/wireplumber/default-nodes`. That name never
+> round-trips, so no entry is ever written and WirePlumber falls back to the
+> next-priority device.
+>
+> Proven rather than inferred, by comparing against the OTHER AirPlay receiver
+> on the network:
+>
+> | sink | name contains `\` | `wpctl set-default` |
+> |---|---|---|
+> | `raop_sink.Parisas-MacBook-Air...` | no | **works** |
+> | `raop_sink.Camel-\038-Pigeon-HiFi...` | yes | **fails** |
+> | `alsa_output...hdmi-stereo` | no | works |
+>
+> and by reading the state file after selecting each: HDMI and the MacBook both
+> persisted an entry, the WiiM never wrote one at all despite being selected
+> three times. So it is **not** "RAOP sinks cannot be default" — it is this
+> name.
+>
+> ### The fix is a rename, and it is the user's
+>
+> **Rename the WiiM in the WiiM Home app to drop the `&`** — e.g.
+> **"Camel and Pigeon HiFi"**. That removes the escape from the node name and
+> the ordinary selection path should work. Nothing in this repo can fix it:
+> the name comes from the device's own mDNS advert, and rewriting `node.name`
+> for a module-created node is fragile.
+>
+> After renaming, re-run the acceptance test:
+> ```bash
+> systemctl --user restart pipewire pipewire-pulse wireplumber
+> ./system/settings.sh get audio          # the new name, no backslash
+> ./system/settings.sh do audio set <name>   # check it becomes active
+> ```
+>
+> ### Two other things found while testing
+>
+> - **The sink is transient.** It vanished from PipeWire entirely at one point
+>   while avahi still advertised it fine, and a
+>   `systemctl --user restart pipewire pipewire-pulse wireplumber` brought it
+>   back. Its node ID also changes when it suspends, so anything addressing it
+>   by ID will go stale — always resolve by name.
+> - **`nordvpn set lan-discovery on` is currently ON** and must stay on, or the
+>   kill switch drops local-subnet traffic and discovery returns nothing at all.
+>
+> ### Still open after the rename
+>
+> Latency. AirPlay buffers ~1-2s — fine for Mixxx practice or background
+> listening, useless for Kodi video. Decide whether to hide this sink on the
+> Media workspace.
 
 **Description**: The user wants the NUC to be able to send audio to a **WiiM
 Plus** network streamer (raised 2026-08-16, as a subtask of the Audio Output
@@ -1292,7 +1077,12 @@ pactl list short sinks | grep -i raop     # a sink appeared
 
 ---
 
-### [ ] T-047: Util menu — activation model and feedback
+### [U] T-047: Util menu — activation model and feedback
+
+> **UAT, and unblocked.** Its visual pass was deliberately held until hyprglass
+> was live; it is now. Worth re-reading before starting — this was scoped when
+> the complaint was "the activate isn't that good", and a good part of that was
+> fixed under T-045. Try it first and see what is actually still wrong.
 
 **Description**: The remaining half of the user's complaint — "the activate
 isn't that good". Nothing here is broken, it is that the page never tells you

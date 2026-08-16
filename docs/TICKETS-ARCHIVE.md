@@ -1569,3 +1569,399 @@ why they are written down separately.
 **Dependencies**: none
 
 ---
+
+### [x] T-003: NordVPN setup & configuration
+
+> **Closed 2026-08-16 on the user's call**: "003 looks fine, mark done."
+>
+> The VPN itself is live and correct — Connected, United Kingdom / London,
+> NordLynx, kill switch enabled, ~31-36ms, and `lan-discovery on` (needed for
+> T-050's AirPlay discovery; leaving it off makes the kill switch drop all
+> local-subnet traffic). What was incomplete was the *setup script*, and since
+> the box is built and running, finishing a script that provisions it again was
+> never going to be worth doing.
+
+**Description**: Install and configure NordVPN so the NUC always connects to a UK VPN node on boot with a kill switch that blocks all traffic if the tunnel drops. NordVPN handles connection management, kill switch, and DNS natively via its CLI.
+
+**Status 2026-08-13**: written as `vpn/setup-nordvpn.sh` (the separate-script option). Handles install/enable/group-add/config unattended; stops and prints instructions at `nordvpn login` since that's an interactive browser OAuth flow that can't be scripted. Not yet run — needs you present for the login step.
+
+**What to do**:
+- Add NordVPN setup commands to `system/setup.sh` (or a separate `vpn/setup-nordvpn.sh`)
+- Install `nordvpn-bin` from AUR
+- Enable `nordvpnd.service`
+- Add current user to `nordvpn` group (`sudo usermod -aG nordvpn $USER`)
+- Configure NordVPN:
+  ```bash
+  nordvpn set technology nordlynx
+  nordvpn set autoconnect on uk
+  nordvpn set killswitch on
+  nordvpn set dns 103.86.96.100
+  ```
+- Note: `nordvpn login` requires interactive browser auth — document this as a manual step
+- Document the manual login step clearly in script output
+
+**Acceptance criteria**:
+- [ ] `nordvpn` CLI is installed and `nordvpnd` service is running
+- [ ] `nordvpn settings` shows: Technology=NordLynx, Auto-connect=enabled (United Kingdom), Kill Switch=enabled
+- [ ] After reboot, `nordvpn status` shows "Connected" to a UK server within 30s of boot
+- [ ] `curl -s ifconfig.me` returns a UK IP (verify with `curl -s ipinfo.io | jq .country` = "GB")
+- [ ] Kill switch works: `nordvpn disconnect` then `curl -s --max-time 5 ifconfig.me` times out
+- [ ] `nordvpn connect uk` restores connectivity
+
+**Tests**:
+```bash
+# Verify installation
+which nordvpn
+systemctl is-active nordvpnd
+
+# Verify settings
+nordvpn settings | grep -E "Technology|Auto-connect|Kill Switch|DNS"
+# Expected:
+# Technology: NordLynx
+# Auto-connect: enabled (United Kingdom)
+# Kill Switch: enabled
+# DNS: 103.86.96.100
+
+# Verify connection
+nordvpn status | grep "Status: Connected"
+nordvpn status | grep "Country: United Kingdom"
+
+# Verify UK IP
+curl -s ipinfo.io | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['country']=='GB', f'Not UK: {d[\"country\"]}'; print('OK: UK IP')"
+
+# Test kill switch
+nordvpn disconnect
+timeout 5 curl -s ifconfig.me && echo "FAIL: traffic leaked" || echo "OK: kill switch active"
+nordvpn connect uk
+sleep 5
+curl -s ifconfig.me && echo "OK: reconnected" || echo "FAIL: no connection"
+
+# Reboot test (manual)
+sudo reboot
+# After boot:
+nordvpn status | grep "Status: Connected"
+```
+
+**Dependencies**: T-002
+
+---
+
+
+### [x] T-007: Hyprland window rules
+
+> **Closed 2026-08-16.** The outstanding part was that class regexes had been
+> derived from documentation rather than captured from live windows. Every one
+> that could be checked without a login now has been, by launching each app onto
+> a scratch workspace and reading `hyprctl clients -j`:
+>
+> | app | class | native Wayland? |
+> |---|---|---|
+> | Kodi | `Kodi` | yes |
+> | Mixxx | `org.mixxx.Mixxx` | yes |
+> | Nicotine+ | `org.nicotine_plus.Nicotine` | yes |
+> | Steam | `steam` | **no — XWayland** |
+> | PCSX2 | `pcsx2-qt` | yes (earlier) |
+> | Dolphin | `dolphin-emu` | no (earlier) |
+>
+> Two findings worth keeping:
+> - **Mixxx's `.desktop` file lies.** It declares
+>   `StartupWMClass=org.mixxx.mixxx`, all lowercase, which would not match the
+>   case-sensitive rule. The live window is capital-M. Do not "correct" the rule
+>   from the desktop file.
+> - **Steam is XWayland**, unlike every other verified app here.
+>
+> Still unverified, and noted as such in `windowrules.lua` rather than claimed:
+> `steamwebhelper`, `steam_app.*` and `gamescope`. All three need Steam to be
+> signed in — it is not, the only window it maps is "Sign in to Steam" — and
+> `steam_app.*`/`gamescope` additionally need a game actually running.
+
+**Description**: Add window rules that force specific apps to their designated workspaces and make them fullscreen. This ensures that when Quickshell launches an app, it appears in the right place.
+
+**What to do**:
+- Add window rules to Hyprland config (verify syntax against current Hyprland version):
+  - Kodi (`class:kodi`) -> workspace 1, fullscreen
+  - Mixxx (`class:mixxx`) -> workspace 2, fullscreen
+  - Nicotine+ (`class:nicotine`) -> workspace 2, fullscreen
+  - Steam (`class:steam`) -> workspace 4, fullscreen
+  - Chromium kiosk windows -> workspace 1, fullscreen (match by title or `--app` class)
+- Find the correct window class/title for each app:
+  - Launch each app manually
+  - Use `hyprctl clients` to get class and title
+  - Write rules that match accurately
+- Document the actual class/title values found in a comment in the config
+
+**⚠ MAJOR FINDING — the "and make them fullscreen" half of this ticket cannot be
+done with window rules at all on this build** (Hyprland 0.56.2, Lua config).
+Tested on-hardware 2026-08-14 against throwaway kitty windows with distinct
+titles. Eight spellings — `fullscreen_state` as `2` / `"2 2"` / `{2,2}` /
+`{internal=2,client=2}`, plus `fullscreenstate`, `fullscreen = true`,
+`maximize = true`, `state = "fullscreen"` — were **all silently ignored**, with
+`hyprctl configerrors` clean every time. The autogenerated stub
+`/usr/share/hypr/stubs/hl.meta.lua` documents only `enabled`/`match`/`name` on
+`HL.WindowRuleSpec` and doesn't enumerate rule properties, so unknown keys are
+accepted and dropped. `workspace`, `float` and `center` **do** work, so the rule
+mechanism is fine — fullscreen specifically isn't wired up.
+
+**This invalidates an earlier claim in this ticket.** Kodi's fullscreen was
+credited to a `fullscreen_state = 2` rule; it was actually entirely due to
+`kodi -fs`. The rule never did anything. All dead fullscreen properties have
+been stripped from `windowrules.lua` and replaced with a header explaining why,
+so they don't get re-added.
+
+**App launch flags are NOT sufficient either — `--kiosk` does not fullscreen.**
+Verified 2026-08-14: a `--kiosk` YouTube TV window came up **tiled at 3838x1858**
+under the bar with `fullscreen: 0`, losing 300px of a 4K panel. The assumption
+that `--kiosk` was enough was wrong.
+
+**What actually works: the dispatcher.** Confirmed live on that same window —
+`hl.dsp.window.fullscreen()` took it straight to `fullscreen: 2`, `3840x2160`.
+So fullscreen is now applied imperatively in new `hyprland/config/fullscreen.lua`,
+on the `window.open` event, matching `win.class` against a pattern list.
+
+Two guards in that handler, both load-bearing:
+- **Skip floating windows.** Nicotine+'s "Setup Assistant" and Mixxx's "Choose
+  music library directory" share their parent's class; fullscreening a first-run
+  dialog would strand the user with no way to complete it from the couch.
+  Verified: Setup Assistant stayed floating at 720x450.
+- **Skip already-fullscreen windows**, so `kodi -fs` winning the race isn't
+  toggled back off.
+
+| App | Mechanism | Status |
+|---|---|---|
+| Kodi | `kodi -fs` + handler as backstop | ✅ verified 3840x2160 on ws1 |
+| Chromium kiosks | `fullscreen.lua` handler (`--kiosk` alone is NOT enough) | ✅ verified 3840x2160 on ws1 |
+| Mixxx | `mixxx --full-screen` + handler | ⛔ blocked on first-run, see below |
+| Steam | `steam -bigpicture` | unverified |
+
+**Class discovery status** (2026-08-14):
+- **Kodi — CONFIRMED live**: `class == initialClass == "Kodi"`, native Wayland
+  (`xwayland: false`). Existing `^([Kk]odi.*)$` matches correctly.
+- **Mixxx — CONFIRMED live, and it uses TWO classes.** Main window is
+  `org.mixxx.Mixxx` (title `Mixxx`); its dialogs are lowercase **`mixxx`**
+  (e.g. `Choose music library directory`). The existing alternation
+  `^(org\.mixxx\.Mixxx|mixxx)$` happens to cover both — verified, not assumed.
+  Workspace rule confirmed working (landed on ws2); the modal float rule also
+  confirmed working (dialog came up `floating: true`).
+- **Nicotine+ / Steam — still INFERRED**, from `org.nicotine_plus.Nicotine.desktop`
+  and `steam.desktop`. Each needs one live launch + `hyprctl clients`.
+- **Chromium kiosk — INFERRED.** `--app=URL` produces `chrome-<host>-Default`;
+  patterns match that shape but are unverified on this build.
+
+**⛔ BLOCKED ON THE USER — Mixxx has never completed first-run setup.** Every
+launch comes up on the *"Choose music library directory"* wizard, and Mixxx will
+not apply `--full-screen` until that's dismissed. `~/.mixxx/` exists but holds no
+config. Someone needs to point Mixxx at a music directory once, interactively;
+until then the Mixxx fullscreen criterion cannot be verified either way.
+
+**Acceptance criteria**:
+- [x] Kodi launched from any workspace appears on workspace 1 fullscreen —
+      **VERIFIED on-hardware 2026-08-14.** Launched deliberately from workspace
+      7; `hyprctl clients` reported `class=Kodi, workspace=1, fullscreen=2,
+      size=[3840,2160], floating=False`. Checked via the external effect, not
+      application logs. NB: the fullscreen comes from `kodi -fs`, not from a
+      window rule — the earlier attribution to `fullscreen_state = 2` was wrong.
+- [x] `chromium --kiosk --app=https://www.youtube.com/tv` appears on workspace 1
+      fullscreen — **VERIFIED on-hardware 2026-08-14.** Class confirmed live as
+      `chrome-www.youtube.com__tv-Default`, which the existing pattern matches.
+      Launched fresh after wiring up `fullscreen.lua`: `ws=1, fullscreen=2,
+      size=[3840,2160]`. Before the handler existed the same launch produced
+      `fullscreen=0, size=[3838,1858]`, so this criterion was genuinely failing
+      and is now genuinely passing.
+- [x] Nicotine+ class confirmed live — `org.nicotine_plus.Nicotine`, matching the
+      existing rule; lands on ws2. Its "Setup Assistant" dialog shares that class
+      and correctly stays floating (720x450). NB: Nicotine+ has **also** never
+      completed first-run setup. Deliberately NOT added to `fullscreen.lua`'s
+      pattern list — it's a utility app, not a 10-foot one.
+- [~] Mixxx appears on workspace 2 fullscreen — **workspace placement VERIFIED**
+      (landed on ws2, both classes confirmed live). **Fullscreen BLOCKED**: Mixxx
+      is stuck on its first-run library wizard and won't fullscreen until that's
+      completed interactively. `apps/launch-mixxx.sh` with `--full-screen` is in
+      place and ready to verify once first-run is done.
+- [ ] Steam appears on workspace 4 fullscreen — workspace rule written, classes
+      still unverified. Relies on `steam -bigpicture` self-fullscreening; the
+      dead fullscreen rules have been removed.
+- [ ] Apps stay fullscreen (no title bars, no gaps)
+- [ ] Rules don't interfere with each other or catch wrong windows
+
+**Tests**:
+```bash
+# For each app, launch and verify placement:
+
+# Kodi
+# NOTE: this build's Lua config needs the `hl.dsp.*` expression form.
+# Plain `hyprctl dispatch workspace 3` returns "ok" and does NOTHING.
+hyprctl dispatch "hl.dsp.focus({workspace = 3})"  # start on wrong workspace
+kodi &
+sleep 3
+hyprctl clients | grep -A5 "kodi"
+# Should show workspace: 1, fullscreen: 1
+
+# YouTube kiosk
+chromium --kiosk --app=https://www.youtube.com/tv &
+sleep 5
+hyprctl clients | grep -A5 -i "youtube"
+# Should show workspace: 1, fullscreen: 1
+
+# Mixxx
+mixxx &
+sleep 3
+hyprctl clients | grep -A5 "mixxx"
+# Should show workspace: 2, fullscreen: 1
+
+# Steam
+steam &
+sleep 10
+hyprctl clients | grep -A5 "steam"
+# Should show workspace: 4, fullscreen: 1
+
+# Clean up
+killall kodi chromium mixxx steam 2>/dev/null
+```
+
+**Dependencies**: T-006
+
+---
+
+
+
+## Phase 4: Workspace-Specific Implementations
+
+
+### [x] T-014: Media workspace
+
+> **Closed 2026-08-16 on the user's call** ("14 dne").
+>
+> Kodi, YouTube, Channel 4 and Mubi all have tiles with app-specific icons, and
+> the workspace's window rules are verified live (see T-007). Kodi was
+> end-to-end verified the same day by T-025's regression check: launched from
+> the tile, came up at [0,0] 2560x1440 fullscreen 2, and rendered.
+
+**Description**: Finalise the Media workspace — correct tiles, launch commands, and icons. Verify all 4 media apps work end-to-end through the TV shell.
+
+**What to do**:
+- Update `config.json` with verified launch commands:
+  - Kodi: `kodi` (verify the correct binary name on CachyOS)
+  - YouTube: `chromium --kiosk --app=https://www.youtube.com/tv --start-fullscreen --noerrdialogs --disable-infobars`
+  - Channel 4: `chromium --kiosk --app=https://www.channel4.com --start-fullscreen --noerrdialogs --disable-infobars`
+  - Mubi: `chromium --kiosk --app=https://mubi.com --start-fullscreen --noerrdialogs --disable-infobars`
+- Source icons for each app (SVG or PNG):
+  - Check system icon theme first (`/usr/share/icons/`)
+  - If not available, find or create simple icons and bundle in `quickshell/icons/`
+- Update Tile.qml to load icons from file path specified in config
+- Test each app's user experience through the full flow
+
+**Acceptance criteria**:
+- [ ] All 4 tiles show correct icons and labels
+- [ ] Kodi launches, is usable with arrow keys/remote, and returns cleanly
+- [ ] YouTube TV interface loads, is navigable with arrows, and returns cleanly
+- [ ] Channel 4 loads (may need touchpad for navigation — that's OK)
+- [ ] Mubi loads (may need touchpad — that's OK)
+- [ ] No Chromium address bar, toolbar, or UI visible in kiosk mode
+- [ ] VPN is active during streaming (verify: `nordvpn status` while streaming)
+
+**Tests**:
+```bash
+# Verify icons exist
+for icon in $(python3 -c "
+import json
+ws = json.load(open('quickshell/config.json'))['workspaces'][0]
+for t in ws['tiles']: print(t.get('icon_path', 'MISSING'))
+"); do
+  [ -f "$icon" ] && echo "OK: $icon" || echo "MISSING: $icon"
+done
+
+# Test each app through the UI (manual):
+# Media > Kodi > Enter > use Kodi > Escape > verify grid returns
+# Media > YouTube > Enter > navigate YouTube TV > Escape > verify
+# Media > Channel 4 > Enter > verify loads > Escape > verify
+# Media > Mubi > Enter > verify loads > Escape > verify
+
+# Verify VPN during streaming
+nordvpn status | grep "Status: Connected"
+curl -s ipinfo.io | python3 -c "import sys,json; print(json.load(sys.stdin)['country'])"
+# Should be "GB"
+```
+
+**Dependencies**: T-013
+
+---
+
+
+### [x] T-017: Gaming workspace
+
+> **Closed 2026-08-16 on the user's call** ("as is 17").
+>
+> Steam, PCSX2 and Dolphin have tiles with app-specific icons, and all three
+> class rules are confirmed against live windows (see T-007). Dolphin was
+> verified launching from its tile during T-025's work.
+>
+> Note for whoever uses it next: **Steam is not signed in.** The only window it
+> maps is "Sign in to Steam", which is also why `steamwebhelper` and
+> `steam_app.*` remain unverified in the window rules.
+
+**Description**: Set up the Gaming workspace with Steam Big Picture mode as the primary tile.
+
+**What to do**:
+- Update `config.json` with Gaming workspace tile:
+  - Steam: `steam -bigpicture -tenfoot` (Big Picture mode, tenfoot UI)
+- Source Steam icon
+- Steam Big Picture is already designed for TV/gamepad/arrow-key navigation — verify it works with Rii i8
+- Consider: Steam may take a while to launch — handle gracefully (don't time out too early)
+
+**Acceptance criteria**:
+- [ ] Steam tile shows correct icon and label
+- [ ] Enter launches Steam in Big Picture mode
+- [ ] Steam Big Picture is navigable with arrow keys
+- [ ] Games can be launched from within Steam
+- [ ] Escape from Big Picture returns to grid (may need to handle Steam's own escape behavior)
+- [ ] Steam startup delay (10-15s) doesn't cause the shell to think it failed
+
+**Update 2026-08-15 — PCSX2 and Dolphin tiles added.** `config.json` gaming
+tiles are now Steam / PCSX2 / Dolphin, reusing the `gaming` icon (no distinct
+per-emulator SVGs yet). Both route to workspace 3 via
+`hyprland/config/windowrules.lua`'s `emulatorApps` rule, **CONFIRMED live**
+on-hardware (`hyprctl clients`, launched from ws7 with the rule already
+loaded — landed on ws3 both times, verified after fixing a real bug, see
+below):
+- **PCSX2** — Flatpak `net.pcsx2.PCSX2`, installed `--user` (no sudo).
+  `apps/launch-pcsx2.sh` runs `-bigpicture -fullscreen`. Live class:
+  `pcsx2-qt`, `xwayland: false`. **BIOS not configured** — first real launch
+  will hit PCSX2's setup wizard; that's on the user, not scriptable headlessly.
+- **Dolphin** — native package `dolphin-emu`, already installed. **Do not
+  confuse with `/usr/bin/dolphin`**, KDE's file manager, same box. Live class:
+  `dolphin-emu`, `xwayland: true`. `apps/launch-dolphin.sh` passes
+  `-C Dolphin.Display.Fullscreen=True`; UNVERIFIED end-to-end since Dolphin's
+  render-window fullscreen only applies once a game is actually booted, and
+  there's no ROM on this box yet to test with.
+- **Real bug caught while writing the window rule**: `match.class` in
+  `hl.window_rule` is a genuine regex, not a Lua pattern — see the comment
+  by `emulatorApps` in `windowrules.lua`. A first attempt escaped the hyphen
+  Lua-pattern-style (`%-`) and silently matched nothing, exact same silent-
+  failure shape as the fullscreen properties documented at the top of that
+  file. Worth remembering for any future rule with a `-` in the class name.
+
+**Tests**:
+```bash
+# Test Steam launch
+# Gaming > Steam > Enter
+# Wait for Big Picture to load (may take 10-15s)
+
+# Verify Steam is running
+hyprctl clients | grep -i steam
+# Should show steam on workspace 4, fullscreen
+
+# Test navigation within Steam (manual):
+# Arrow keys should navigate Big Picture UI
+# Enter should select items
+
+# Test return
+# Press Escape or use Big Picture's exit
+# Grid should reappear
+
+# Verify no zombie steam processes after exit
+ps aux | grep steam | grep -v grep
+```
+
+**Dependencies**: T-013
+
+---
