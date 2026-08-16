@@ -72,6 +72,23 @@ chromium --kiosk --app=URL --start-fullscreen --noerrdialogs --disable-infobars
 YouTube uses `youtube.com/tv` — built for arrow-key/remote navigation. Channel 4
 and Mubi are standard web UIs and need the Rii touchpad inside the app.
 
+### LAN Discovery is ON, deliberately (2026-08-16)
+
+`nordvpn set lan-discovery on`. It was `disabled`, and with the kill switch
+enabled that made NordVPN's firewall drop **all** local-subnet traffic —
+`avahi-browse -atp` returned nothing whatsoever, so no mDNS service on the
+network was reachable: no AirPlay, no Chromecast, no printers, nothing.
+
+Turned on so the shell can reach the **WiiM Pro** ("Camel & Pigeon HiFi",
+192.168.178.183) as an audio output — see T-050.
+
+**The trade**: hosts on the local subnet can now reach this box while the VPN
+is up, and its traffic to them does not go through the tunnel. That is the
+point — a speaker on your own LAN cannot be reached down a VPN tunnel — but it
+is a real widening of what the kill switch covers. The kill switch itself is
+untouched and still enabled. Revert with `nordvpn set lan-discovery off`.
+
+
 ## VPN
 
 Always-on, UK-only, with a kill switch — the box streams debrid content.

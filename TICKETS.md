@@ -1326,10 +1326,22 @@ the writes and in the QML.**
 
 ---
 
-### [ ] T-045: Util menu — make every action actually work
+### [~] T-045: Util menu — make every action actually work
 
 **Description**: Several util actions are dead or double-fire. Fix them, and
 prove each one from a terminal before believing the UI.
+
+**Built and hardware-verified 2026-08-16** (commit `3d10322`). All eight bugs
+below are fixed, plus a ninth found on the way that was bigger than any of
+them: **`hyprctl keyword` does not work on this build** — it answers "keyword
+can't work with non-legacy parsers. Use eval." and exits 0, so the entire
+System section and all of Display had never applied anything. Now
+`hyprctl eval 'hl.config({...})'`, each verified against `hyprctl getoption`.
+
+**Still open, and only the user can close it**: `reboot`, `poweroff` and
+`logout` are deliberately untested — the user is verifying those by hand.
+`logout` was corrected to `hl.dsp.exit()`; the `hyprctl dispatch exit` form
+provably does nothing (it evaluates as `hl.dispatch(nil)`).
 
 **The bugs, in severity order**:
 
@@ -1530,18 +1542,41 @@ output" action (which also moves already-playing streams) does the right thing.
 
 Getting the discovery right is the whole ticket; the UI is already built.
 
-**What to do**:
-- Confirm the WiiM's AirPlay receiver is enabled and visible on the LAN:
-  `avahi-browse -rt _raop._tcp` should list it. If nothing appears, check that
-  the NUC and the WiiM are on the same subnet — note the NUC runs a **NordVPN
-  killswitch**, and LAN discovery over mDNS is exactly the kind of traffic that
-  gets dropped. `nordvpn set lan-discovery on` may be required; verify against
-  `docs/SYSTEM.md`'s VPN section before changing anything there.
-- Load the module — as a PipeWire *config drop-in*, not `pactl load-module`,
-  which does not survive a restart:
-  `~/.config/pipewire/pipewire.conf.d/50-raop-discover.conf` adding
-  `libpipewire-module-raop-discover` to `context.modules`. Keep it in the repo
-  under `system/` and symlink, the way `hyprland/` is done.
+**Progress 2026-08-16 — blocked on one package install, everything else done.**
+
+- **The device is a WiiM *Pro*, not a Plus**, and it is on the network as
+  **"Camel & Pigeon HiFi"** at `192.168.178.183`. It advertises `_raop._tcp`
+  (AirTunes) on port 7000, `model=WiiM Pro Receiver`, Linkplay. It also offers
+  Chromecast, Spotify Connect, Tidal Connect and Qobuz Connect, so there are
+  fallbacks if AirPlay disappoints.
+- **The NordVPN killswitch WAS the blocker, as predicted.** `LAN Discovery` was
+  `disabled`, and with the killswitch on that drops local-subnet traffic
+  entirely — `avahi-browse -atp` returned **nothing at all**, not merely no
+  WiiM. Set with `nordvpn set lan-discovery on`; every LAN service appeared
+  immediately. **Revert with `nordvpn set lan-discovery off`.**
+- **The config drop-in is written and symlinked**:
+  `system/pipewire/50-raop-discover.conf` ->
+  `~/.config/pipewire/pipewire.conf.d/`. It will take effect the moment the
+  module exists.
+
+**BLOCKED — needs the user, hyprpm-style** (pacman needs sudo):
+
+```bash
+sudo pacman -S pipewire-zeroconf
+systemctl --user restart pipewire pipewire-pulse wireplumber
+```
+
+`libpipewire-module-raop-discover` lives in `pipewire-zeroconf`, which is not
+installed. Arch splits it out of the main package and — confirmed against the
+package's own file list — it ships **only the `.so` files, no config**, which
+is exactly why the drop-in above had to be written by hand.
+
+**Then verify, in this order**:
+```bash
+ls /usr/lib/pipewire-0.3/ | grep raop     # module is there
+pactl list short sinks | grep -i raop     # a sink appeared
+./system/settings.sh get audio            # the shell can see it
+```
 - Verify the sink appears: `./system/settings.sh get audio` must list it. That
   is the real acceptance test and it needs no screen.
 - Then check the util page shows it under **Available** and that selecting it
