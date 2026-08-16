@@ -8,11 +8,108 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
+**Phase 5 (visual polish) is closed.** T-022 through T-027 are done or dropped
+and have moved to `docs/TICKETS-ARCHIVE.md`; only **T-021 stays open at `[~]`**,
+and only for one reason — see "hyprglass keeps disappearing" below. Three of the
+six turned out to be already satisfied by earlier work and had simply never been
+marked, so the pass was mostly an audit; the real build was T-025.
+
 **The liquid-glass dissolve is in and working**, per-element rather than as one
-fullscreen pass: tiles, selector bubbles, util cards and the terminal panes all
-materialise on the shared `GlassReveal` curve. The selection droplet is real
-liquid glass too, and it flows between the bar and the grid. Nothing from the
-current visual pass is outstanding.
+fullscreen pass: tiles, selector bubbles, util cards, the terminal panes and now
+**app windows** all materialise on the shared `GlassReveal` curve. The selection
+droplet is real liquid glass too, and it flows between the bar and the grid.
+
+### App windows materialise now (T-025, 2026-08-16)
+
+Opening an app used to be a hard CUT, and the cut was ours rather than the
+compositor's: on `openwindow` the state went to `app_running` in the same tick
+and `contentHidden` dropped `ContentGrid.visible` instantly, so the backdrop
+vanished in one frame and nothing Hyprland was doing underneath was ever visible.
+
+The fix reuses the terminal panes' mechanism instead of inventing one. That
+mechanism is now `components/WindowReveal.qml` — a list of rects, a growing
+rounded-rect hole punched in the grid's backdrop per rect, a khaki meniscus
+riding each hole's edge. `TerminalWorkspace` is a caller of it rather than a
+fork, and dropped from 238 lines to 135 in the process.
+
+What is new for app windows is the phase and the seed:
+
+- **`nav.revealingWindow`** sits between `launching` and `app_running` and holds
+  the hard cut open. `shell.qml`'s `contentHidden` is false throughout it.
+- **The droplet is seeded at the launched TILE's centre**, so the app grows out
+  of the thing that was pressed. A window arriving from outside the shell has no
+  seed tile and grows from its own centre.
+- **The rect comes from `hyprctl clients`** via `window-manager.sh list`, once,
+  off the critical path — never from `Hyprland.toplevels[].lastIpcObject`, which
+  is not refreshed when the compositor resizes a window.
+- **Fullscreen windows get rounding 0.** Hyprland does not round a fullscreen
+  window, and a hole rounded when the window is not leaves backdrop slivers in
+  the corners at rest.
+- **Close contracts, concurrently with the close, never gating it.**
+  `returnToBar` is the user's escape hatch; making it wait on an animation is how
+  you build a shell that traps someone in an app.
+
+⚠ **`syncWorkspace` now ignores compositor events while `revealingWindow` is set,
+not just while `launching` is.** This was a real defect caught on hardware, not
+caution: the handover clears `launching` and sets `revealingWindow` in the SAME
+tick, so the existing ignore-window closed exactly when the reveal opened, and a
+workspace event landing mid-reveal moved `displayedWorkspace` — the droplet then
+cut its hole in the wrong page's backdrop.
+
+### hyprglass keeps disappearing, and that is why T-021 is still open
+
+`hyprctl plugin list` said **"no plugins loaded"** on 2026-08-16, hours after
+this file and T-021 both recorded hyprglass as live. It is not an install
+problem: hyprpm's state.toml still said `enabled = true`. **Nothing loads hyprpm
+plugins at compositor start** — the plugin was only ever in the running
+compositor because someone ran `hyprpm reload` by hand in that session.
+
+`system/load-hyprglass.sh` now runs from `hyprland.start`. It uses
+`hyprctl plugin load` on the .so hyprpm already built — **not `hyprpm`**, which
+shells out to sudo and must never run from an agent session — then `hyprctl
+reload`, because `hyprglass.lua` returns at its nil-guard when the plugin is
+absent and would otherwise leave hyprglass on its stock `clear` preset.
+
+The load path is verified (loaded live from an agent session, no sudo, preset
+applied, `configerrors` clean). **What is NOT verified is that it comes back
+after a real restart** — that needs a Hyprland restart, which can kill a live
+Claude session on the terminal workspace, so it is the user's to run.
+
+### The VPN meter was stuck at one bar (2026-08-16)
+
+`vpn/nord-monitor.sh` was reporting **300-330ms** latency while 30 consecutive
+manual pings over the same tunnel in the same minute measured **30.7-40.9ms**.
+The meter's bottom band is ">=150ms = 1 bar", so it sat pinned at one bar
+permanently.
+
+**The old pipeline could not be reproduced.** The identical code — same script,
+same daemon environment, same PATH, same locale — returned a correct 31 every
+time it was run outside the daemon. Locale, cold packets, `nordvpn status`
+interference, a second writer and a stale script were each checked and ruled
+out. Rather than keep guessing at a number that could not be reproduced, every
+fragile part of the measurement was removed: `LC_ALL=C` (this box runs
+`LC_NUMERIC=de_DE.UTF-8`, where the decimal separator is a comma), three packets
+instead of one, the average read from ping's own `rtt min/avg/max` summary
+instead of a scraped `time=` field, and integer truncation by cutting the string
+at the dot so no locale-sensitive float conversion is left anywhere. Out-of-range
+readings are published as 0 ("unknown") rather than as a number.
+
+**After the fix the daemon reports 31-33ms and the meter shows four bars.**
+
+Two UI bugs went with it, both visible in a capture:
+
+- The bars were bottom-aligned with `anchors.bottom` **inside a `Row`**, which
+  positioners do not support. They are positioned arithmetically now, so the
+  meter reads as a rising staircase.
+- **A single lit bar was rendered GREEN** — the colour rule lit "the topmost lit
+  bar", which on a bad link is the only bar. Colour follows QUALITY now: green
+  only at full strength, amber at one bar. Unknown latency reads as two bone
+  bars rather than four, because four was the meter asserting a perfect
+  connection out of no data at all.
+
+**The user rejected a VPN dot on the selector bar** ("remove the dot from the bar
+I don't like it"). Do not rebuild it — the bottom-right block is the only VPN
+readout.
 
 ### The bar, as of 2026-08-15 evening (all the user's calls)
 
@@ -101,9 +198,8 @@ The user's call: the util menu "doesn't really work that well, isn't really
 hooked up that well, and the activate isn't that good", plus a request for
 **Power / Reboot / Reload Quickshell** buttons along the top of it. Scoped into
 **T-045** (things that are actually broken), **T-046** (the top action row) and
-**T-047** (activation model and feedback), in that order. After that, **T-025**
-— application windows currently appear as a hard cut and should materialise on
-the shell's droplet curve.
+**T-047** (activation model and feedback), in that order. (T-025, which used to
+be queued after these, is done — see "Right now".)
 
 **hyprglass went live on 2026-08-16** — the user ran `hyprpm add`/`enable`
 themselves and `hyprctl plugin list` now reports it (v1.0.0). `hyprglass.lua`
@@ -159,8 +255,8 @@ latency-based rotation, no systemd unit), window rules (class regexes derived
 from docs, not captured from live `hyprctl clients`), and the Media/DJ/Gaming
 workspace content.
 
-**Not started**: essentially all of Phase 5 visual polish (T-021 through T-030),
-which is what the current glass work falls under.
+**Not started**: T-028 onward (Phase 6 system hardening). Phase 5 visual polish
+is closed — see "Right now" above and `docs/TICKETS-ARCHIVE.md`.
 
 ### Architecture deviations — intentional, don't "fix" them
 

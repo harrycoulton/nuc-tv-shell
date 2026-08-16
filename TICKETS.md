@@ -10,6 +10,7 @@ Each ticket has a status marker. Update this file as you work:
 - `[ ]` — not started
 - `[~]` — in progress
 - `[x]` — complete
+- `[-]` — not doing (superseded or dropped — say what replaced it)
 - `[!]` — blocked (note the reason)
 
 **Git workflow**: Branch per ticket (`git checkout -b t-001-repo-skeleton`), commit when acceptance criteria and tests pass, merge to main. Tag after each phase.
@@ -628,6 +629,41 @@ AFTER=$(hyprctl activeworkspace -j | jq '.id')
 
 ### [~] T-021: Glass material via hyprglass + ambient background via hyprglaze
 
+> ## ⚠ It was live, and then it was not — read this first (2026-08-16)
+>
+> **hyprglass does not survive a Hyprland restart, and for several hours this
+> ticket said it was live while `hyprctl plugin list` reported "no plugins
+> loaded".** The install is real and `hyprpm`'s own state.toml still says
+> `enabled = true` — but nothing ACTS on that record at compositor start. The
+> plugin was only ever in the compositor because someone ran `hyprpm reload` in
+> that session, and a restart quietly took it away again.
+>
+> This is the same manager-says-yes / compositor-says-no failure this ticket was
+> already written about, in a new form. `hyprpm list` is not evidence.
+> **`hyprctl plugin list` is.**
+>
+> **Fixed** by `system/load-hyprglass.sh`, called from `hyprland.start` in
+> `config/autostart.lua`. It uses `hyprctl plugin load` on the .so hyprpm
+> already built — NOT `hyprpm`, which needs sudo and must never be run from an
+> agent session (CLAUDE.md hard rule 1). Then `hyprctl reload`, because
+> `hyprglass.lua` returns at its own nil-guard when the plugin is absent, so
+> without re-evaluating the config the plugin runs on its stock `clear` preset
+> and looks loaded while doing almost nothing.
+>
+> **Still to verify: that it actually comes back after a real restart.** Proving
+> that needs a Hyprland restart, which can kill a live Claude session on the
+> terminal workspace, so it was deliberately left to the user. The load path
+> itself IS verified — the plugin was loaded from an agent session this way, with
+> no sudo, and the tuned preset applied (`hyprctl configerrors` clean).
+>
+> **hyprglaze: dropped.** The other half of this ticket is not being done. The
+> ambient background it would provide has been a Quickshell shader
+> (`animated_background.frag`) the whole time and is already the shell's biggest
+> GPU cost — installing a second plugin to do a job that is already done, on an
+> Iris Plus 640, is a straight loss. See T-027.
+>
+> ---
+>
 > **hyprglass is LIVE as of 2026-08-16.** The user installed it by hand; the
 > compositor confirms it:
 >
@@ -764,357 +800,20 @@ kill %1
 
 ---
 
-### [ ] T-022: Liquid bleed focus indicator
+### T-022 .. T-027 — done, see `docs/TICKETS-ARCHIVE.md`
 
-**Description**: The signature visual — when focus moves between tiles, the highlight bleeds like liquid mercury rather than jumping. Uses a metaball SDF shader.
+Closed 2026-08-16. Three of them were already satisfied by work done under
+other tickets and had simply never been marked; the summary and the reason each
+one closed is in the archive:
 
-**What to do**:
-- Create `quickshell/shaders/metaball.frag`:
-  - Two SDF rounded rectangles (source tile position, destination tile position)
-  - Smooth blend between them (`smoothUnion` / polynomial smooth min)
-  - Glow on the surface edge: khaki (`#BDB76B`) core, green (`#22C55E`) outer glow
-  - Alpha falloff outside the metaball shape
-  - Uniforms: `sourceRect`, `destRect`, `progress` (0-1), `glowRadius`, `glowColor`
-- Create `quickshell/components/FocusIndicator.qml`:
-  - Covers the entire grid area (large ShaderEffect)
-  - Tracks current focused tile position/size and previous focused tile position/size
-  - On focus change:
-    - Set source = previous tile rect, dest = new tile rect
-    - Animate `progress` from 0 to 1 over ~350ms
-    - Easing: custom spring or `Easing.OutBack` (slight overshoot for liquid feel)
-  - At rest (progress = 1): indicator is a glowing border around the focused tile
-  - The metaball "bridge" between source and dest thins and breaks as progress approaches 1
-- Direction: the blob should stretch in the direction of movement (right-press = rightward stretch)
-
-**Acceptance criteria**:
-- [ ] Moving focus right: glow stretches rightward to next tile, pools into it
-- [ ] Moving focus left: glow stretches leftward
-- [ ] Moving focus up/down: glow stretches vertically
-- [ ] The bridge between old and new tile visually thins and breaks
-- [ ] At rest: focused tile has a clean glowing border
-- [ ] Glow colors match palette (khaki core, green outer)
-- [ ] Animation is smooth, no stutters, 60fps
-- [ ] Looks good at 1080p TV viewing distance
-
-**Tests**:
-```bash
-# Visual test (manual):
-# Navigate tiles slowly — observe the bleed animation
-# Navigate quickly — no visual glitches or artifacts
-# Navigate in all 4 directions — verify directional stretch
-
-# Performance test:
-# Rapidly press Right repeatedly (30+ times)
-# No frame drops, no visual artifacts, no lag
-
-# Record screen (wf-recorder) and review frame-by-frame:
-wf-recorder -f focus-test.mp4
-# Review: verify the metaball bridge forms, thins, breaks over ~350ms
-```
-
-**Dependencies**: T-021
-
----
-
-### [ ] T-023: Smoke dissolve workspace transition
-
-**Description**: When switching workspaces via the selector bar, the current content dissolves into directional smoke particles and the new content assembles from smoke. We have TWO working shader codebases to start from — study both before writing anything.
-
-**What to do**:
-- **FIRST**: Clone and study these repos:
-  - `https://github.com/liixini/shaders` — the niri smoke dissolution GLSL (the exact effect from smokeEffect.mp4). WARNING: unoptimized, needs profiling on Iris 640.
-  - `https://github.com/xhos/hyprfx` — Hyprland shader effects plugin. Check if this can apply smoke dissolve at the compositor level (simpler than Quickshell overlay).
-- **DECIDE**: Should the smoke transition be:
-  - Option A: A Hyprland compositor shader via hyprfx (triggered by Quickshell via IPC on workspace switch). Simpler, potentially more performant — Hyprland handles the rendering.
-  - Option B: A Quickshell ShaderEffect overlay (capture content, apply shader, swap workspace underneath). More control but more complex.
-  - Try Option A first. Fall back to Option B if hyprfx doesn't support what we need.
-- If Option A (hyprfx):
-  - Install/configure hyprfx
-  - Adapt the niri shaders to hyprfx's format
-  - Trigger via Quickshell: on workspace switch, tell Hyprland to apply the dissolve shader, then switch workspace, then apply reverse dissolve
-- If Option B (Quickshell overlay):
-  - Port the niri GLSL into a Qt ShaderEffect
-  - Pre-compute noise texture (512x512 PNG)
-  - Build SmokeTransition.qml overlay
-- Install **hyprshade** (`https://github.com/loqusion/hyprshade`) for shader switching automation if needed
-- Either way:
-  - Directional drift (left = particles drift left, right = drift right)
-  - Edge glow in khaki/green
-  - Total transition: ~500-600ms
-  - Profile on Iris 640 and optimize if needed (reduce noise resolution, fewer passes)
-- Reference: `smokeEffect.mp4` in kodisetup folder, nirimation repo for alternative dissolve effects
-
-**Acceptance criteria**:
-- [ ] Workspace switch shows smoke dissolve (not a hard cut)
-- [ ] Particles drift in the correct direction (right->left when moving to next workspace)
-- [ ] Edge glow is visible in khaki/green tones
-- [ ] New workspace content assembles from smoke
-- [ ] Transition completes in ~500-600ms (not too slow, not too fast)
-- [ ] No flicker at the workspace switch point (mid-transition)
-- [ ] Transition looks similar in character to smokeEffect.mp4 reference
-- [ ] 60fps throughout the transition
-- [ ] Rapid workspace switching (Left Left Left) queues or handles gracefully (no crashes)
-
-**Tests**:
-```bash
-# Visual test (manual):
-# Switch from Media to DJ — observe smoke dissolve
-# Switch back — observe reverse direction
-# Switch rapidly across multiple workspaces
-
-# Performance test:
-# Switch workspaces 20 times rapidly
-# No crashes, no artifacts, no frame drops
-
-# Screen recording for review:
-wf-recorder -f smoke-test.mp4
-# Switch workspaces several times, review recording
-```
-
-**Dependencies**: T-021
-
----
-
-### [ ] T-024: Selector bar polish
-
-**Description**: Add visual polish to the selector bar — glass material, fluid sliding pip indicator, VPN status dot, and glow effects.
-
-**What to do**:
-- Apply GlassSurface as the bar's background
-- Replace the simple underline with a sliding pip/indicator:
-  - Small horizontal line or rounded rectangle below the active tab
-  - Animates position smoothly when switching tabs (fluid slide, ~250ms, ease-out)
-  - Use a mini liquid bleed effect if feasible (pip stretches slightly during transition)
-- Active tab text: slightly brighter (`#F5F5F0`), subtle glow effect
-- Inactive tabs: dimmer (`#A0A090`)
-- VPN status indicator:
-  - Small dot (8-10px) on the right side of the bar
-  - Green (`#4ADE80`) when VPN connected
-  - Red when disconnected
-  - Reads from `/tmp/vpn-status.json` on a timer (every 5s)
-- Subtle border or shadow at the bottom edge of the bar
-
-**Acceptance criteria**:
-- [ ] Selector bar has glass material background
-- [ ] Pip indicator slides smoothly between tabs
-- [ ] Active/inactive tab text has correct color contrast
-- [ ] VPN dot is visible and reflects actual VPN status
-- [ ] VPN dot updates within 10s of a status change
-- [ ] Bar looks cohesive with the glass tile aesthetic below it
-- [ ] 60fps during pip animation
-
-**Tests**:
-```bash
-# Visual test: switch workspaces, observe pip sliding
-# VPN test:
-nordvpn disconnect
-# Wait 10s, check if dot turned red
-nordvpn connect uk
-# Wait 10s, check if dot turned green
-
-# Compare vpn-status.json to UI display
-cat /tmp/vpn-status.json
-# UI should match
-```
-
-**Dependencies**: T-021, T-022, T-004
-
----
-
-### [ ] T-025: App windows liquid-glass in on open
-
-**Rewritten 2026-08-16.** The original text described a QML overlay that grows
-from the tile rect to fullscreen and a smoke trail on close, and listed
-`xhos/hyprfx` as a reference. Both premises are now wrong: the smoke workstream
-was superseded by the liquid-glass language (see `docs/GLASS.md`), and the
-mechanism the terminal workspace already uses is strictly better than a growing
-overlay. The old text is preserved in `docs/TICKETS-ARCHIVE.md` if it is ever
-needed.
-
-**Description**: An application window — Dolphin, Kodi, a Chromium kiosk —
-currently appears as a **hard cut**. It should materialise on the same liquid
-droplet curve as everything else in the shell.
-
-**Why nothing animates today** (diagnosed 2026-08-16, not assumed):
-- Hyprland's `windowsIn` **is** enabled and live — `hyprctl animations -j`
-  reports `windowsIn enabled:true speed:5 bezier:nucOutBack style:'popin 88%'`.
-  A 12% pop is nearly invisible on a 1440p TV from the couch, and it is the
-  wrong material anyway.
-- The visible cut is **Quickshell's**, not the compositor's. On `openwindow`,
-  `NavigationController` sets `state = "app_running"` in the same tick, and
-  `shell.qml`'s `contentHidden` binding drops `ContentGrid.visible` to false
-  **instantly**. The grid's opaque backdrop vanishes in one frame and whatever
-  the compositor was doing underneath is invisible until that moment. Any amount
-  of Hyprland-side tuning is fighting that hard cut, so **the animation has to
-  be Quickshell-side.**
-- **`hyprglass` is NOT loaded** — `hyprctl plugin list` says "no plugins loaded"
-  and `~/.local/share/hyprpm` does not exist, so `hyprland/config/hyprglass.lua`
-  has been returning at its own nil-guard the whole time. Do **not** make this
-  ticket depend on it (and it cannot be installed from an agent session — hyprpm
-  shells out to sudo). See T-021.
-
-**The mechanism — reuse `TerminalWorkspace`, don't invent one**:
-`workspaces/TerminalWorkspace.qml` already solves exactly this problem for the
-kitty panes: the panes are real Hyprland windows on a lower layer, so the grid's
-backdrop **stays covering the screen** and an expanding droplet-shaped hole is
-punched in it per window, with a liquid rim riding the hole's edge. Symmetric on
-the way out. That is a *reveal*, not an overdraw, so it can never be misaligned
-with the thing it is revealing the way a separate growing overlay was.
-
-**What to do**:
-- Generalise the terminal reveal into a component (working name
-  `WindowReveal.qml`) taking a list of rects, a progress source and a direction.
-  `TerminalWorkspace` becomes a caller of it, not a fork of it.
-- Hold the hard cut open: `contentHidden` must not flip until the reveal has
-  run. Add a `revealingWindow` phase between `launching` and `app_running` and
-  key the grid's visibility off it.
-  ⚠ **`steppedAside` ordering is load-bearing** — see the comment in
-  `NavigationController`'s `openwindow` handler. There must never be a frame
-  where both `launching` and `state === "app_running"` are false, or the bar
-  reclaims its exclusive zone and Kodi's surface is resized and never recovers.
-  Whatever the new phase is, it must be in that disjunction from the first frame.
-- Get the window's rect from `hyprctl clients` (`system/window-manager.sh list`
-  already emits `x/y/w/h`), the way `nav.paneRectCache` does. **Not** from
-  `Hyprland.toplevels[].lastIpcObject` — it is not refreshed when the compositor
-  resizes a window. Fetch once, off the critical path.
-- Seed the droplet at the **launching tile's** centre so the app appears to grow
-  out of the thing that was pressed, and fall back to screen centre for windows
-  that arrive from outside the shell (autostart, a script).
-- Reuse `GlassReveal`'s curve and `Theme.reveal*` timings so this cannot drift
-  from the tiles and the util cards.
-- Close is the same run in reverse, gated on `closewindow` — but only where the
-  grid is coming back. Do **not** animate on the terminal workspaces.
-- Leave `windows` (resize) **off**. That leaf is the Kodi black-screen bug class;
-  `windowsIn`/`windowsOut` are renderer-side and are not. See `animations.lua`.
-
-**Acceptance criteria**:
-- [ ] Opening Dolphin from the Gaming tile shows the window materialise through
-      an expanding liquid droplet, seeded at the tile that was pressed
-- [ ] The droplet's rim reads as glass, on the same curve as the tile reveal
-- [ ] No frame of bare Hyprland background at any point in the handover
-- [ ] Kodi still launches fullscreen at the full screen size and does **not**
-      black-screen — check `hyprctl clients -j` reports the full monitor size,
-      not 2550x1397
-- [ ] Chromium kiosk (15-20s to map) still shows "Opening…" for the whole wait,
-      then reveals — the reveal is on the map, not on the keypress
-- [ ] Terminal workspace panes are unchanged — same reveal as before the refactor
-- [ ] Escape from an app contracts back rather than cutting
-- [ ] No regression in switching snappiness; nothing new shells out per keypress
-
-**Tests**:
-```bash
-# The reveal is ~500ms and grim takes ~250ms, so burst rather than single-shot
-# (CLAUDE.md), or stretch Theme.revealIn while testing.
-for i in $(seq 1 6); do grim /tmp/open-$i.png; done
-
-# Kodi geometry — the regression that matters
-hyprctl clients -j | python3 -c "import json,sys; [print(c['class'], c['size']) for c in json.load(sys.stdin)]"
-
-# Rapid launch/close x10, then confirm no orphaned windows and the state
-# machine is back where it started
-quickshell ipc -i "$ID" call nav dump
-```
-
-**Dependencies**: none blocking. Explicitly **not** dependent on T-021/hyprglass.
-
----
-
-### [ ] T-026: Tile styling & icons
-
-**Description**: Final visual polish for tiles — glass material applied, proper icons, correct sizing, focus/unfocus states.
-
-**What to do**:
-- Ensure all tiles use GlassSurface as background
-- Source or create SVG icons for all apps:
-  - Kodi, YouTube, Channel 4, Mubi, Mixxx, Nicotine+, Steam, Volume, Brightness, Audio
-  - Store in `quickshell/icons/`
-  - Size: 128x128px source, rendered at ~96-128px
-- Update Tile.qml:
-  - Icon: centered, large
-  - Label: below icon, warm white (`#F5F5F0`), readable font size (~18-22px at 1080p)
-  - Unfocused state: dim (`opacity: 0.6`), no border glow
-  - Focused state: full opacity, 1.05x scale transform, khaki border glow (works with FocusIndicator)
-  - Scale animation: ~150ms, ease-out
-- Tile sizing: approximately 250x200px, verify readability on TV
-- Grid spacing: ~30-40px gaps between tiles
-
-**Acceptance criteria**:
-- [ ] All tiles have recognizable icons
-- [ ] Icons are sharp at 1080p (no pixelation — use SVG or high-res PNG)
-- [ ] Labels readable from 2-3m couch distance
-- [ ] Unfocused tiles are visually dimmer
-- [ ] Focused tile scales up and has glow border
-- [ ] Glass material visible on all tiles
-- [ ] Grid layout is centered and evenly spaced
-- [ ] Overall aesthetic matches the design direction in CLAUDE.md
-
-**Tests**:
-```bash
-# Verify all icons exist
-ls -la quickshell/icons/
-# Should have an icon for each app
-
-# Visual test from couch distance (manual):
-# Sit 2-3m from TV
-# Can you read all tile labels? Can you distinguish all icons?
-# Is the focused tile clearly distinguishable from unfocused?
-
-# Screenshot and compare to reference material
-grim screenshot.png
-```
-
-**Dependencies**: T-021, T-022
-
----
-
-### [ ] T-027: Background & ambient visuals
-
-**Description**: Set the background treatment — either solid dark or a subtle animated texture. Must not distract from the UI or impact performance.
-
-**What to do**:
-- Option A: Solid `#0A0A0A` background (simple, safe, performant)
-- Option B: Very slow animated noise texture:
-  - Dark base with barely perceptible movement
-  - Deep khaki and dark green undertones emerging from the darkness
-  - Use a simple shader: sample noise texture, slowly drift UV coordinates over time
-  - Must be VERY subtle — almost imperceptible unless staring at bare background
-  - FPS cost must be < 2ms per frame
-- Implement chosen option
-- If animated: add a way to disable it (config flag) in case of performance issues
-
-**Acceptance criteria**:
-- [ ] Background is visible behind glass tiles (glass transparency shows it)
-- [ ] Background doesn't distract from UI elements
-- [ ] If animated: movement is barely perceptible, creates ambient life
-- [ ] If animated: GPU usage increase is < 5% vs. solid background
-- [ ] Background covers full screen behind all workspaces (1-4)
-- [ ] Workspaces 5 and 6 can have a different/simpler background
-
-**Tests**:
-```bash
-# Performance comparison
-# Measure GPU usage with solid background:
-intel_gpu_top -o solid.log &
-sleep 30
-kill %1
-
-# Switch to animated background
-# Measure again:
-intel_gpu_top -o animated.log &
-sleep 30
-kill %1
-
-# Compare — animated should be < 5% more than solid
-
-# Visual test: take screenshot, zoom in on background areas
-# Should see subtle texture/color, not pure flat black
-grim bg-test.png
-```
-
-**Dependencies**: T-021
-
----
-
+| Ticket | Outcome |
+|---|---|
+| T-022 liquid bleed focus | **Shipped as `Mercury.qml` + `mercury.frag`**, not as the `FocusIndicator.qml`/`metaball.frag` the ticket named. |
+| T-023 smoke dissolve | **Not doing.** Superseded by the liquid-glass language. |
+| T-024 selector bar polish | Done, minus the VPN dot — **the user rejected the dot on sight**. |
+| T-025 app windows liquid-glass in | Built and hardware-verified. |
+| T-026 tile styling & icons | Done. Tile labels stay off — a design decision, not a gap. |
+| T-027 background & ambient | Done — Option B, `animated_background.frag`. |
 
 
 ## Phase 6: System Hardening
