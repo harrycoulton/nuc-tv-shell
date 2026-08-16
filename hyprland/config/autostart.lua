@@ -4,6 +4,14 @@
 -- `quickshell` resolves shell.qml via its default config path.
 
 hl.on("hyprland.start", function()
+    -- hyprglass does NOT survive a compositor restart on its own — hyprpm
+    -- records "enabled" but nothing acts on that record at boot, so without
+    -- this the plugin is gone after every restart and the shell silently drops
+    -- back to Quickshell-side fake glass. Caught on 2026-08-16, hours after
+    -- the repo had recorded hyprglass as live. Uses `hyprctl plugin load`, NOT
+    -- hyprpm — hyprpm needs sudo and this must never. See the script.
+    hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/load-hyprglass.sh")
+
     hl.exec_cmd("quickshell")
 
     -- Quickshell can survive a monitor hotplug as a live process with no
