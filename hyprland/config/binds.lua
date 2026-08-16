@@ -5,17 +5,27 @@
 -- them. Do not add Super+arrow window-focus binds here, unlike the CachyOS
 -- default config this was modelled on.
 --
--- Workspace switching is meant to be driven by Quickshell via
--- `hyprctl dispatch workspace X`, not user keybinds — but Quickshell doesn't
--- exist yet (T-009+). These Super+1..6 binds are a TEMPORARY dev harness so
--- workspaces are reachable/testable before then. Remove in T-020.
+-- Workspace switching is driven by Quickshell, not by user keybinds. The
+-- Super+1..6 dev harness that used to live here was removed in T-020
+-- (2026-08-16) now that the selector bar is the real way around.
+--
+-- ---- If the shell is broken, you are not locked out ----
+--
+-- Removing those binds means the ONLY way to a given workspace is through
+-- Quickshell, so it is worth writing down the way back when Quickshell is the
+-- thing that is wrong:
+--
+--   Super+Shift+Escape   hands the exclusive keyboard grab back to Hyprland
+--                        without killing the shell (see the bottom of this file)
+--   Super+7              the dev scratch workspace, which always has a terminal
+--   Super+Return         a fresh terminal wherever you are
+--
+-- and from any terminal, `hyprctl dispatch "hl.dsp.focus({workspace = N})"`
+-- reaches anything. Super+7 is deliberately kept for exactly this reason as
+-- well as its own — it is the one workspace Quickshell's Left/Right cannot
+-- reach, so it cannot be made unreachable by a shell bug.
 
 local mainMod = "SUPER"
-
--- Dev-only workspace switching (temporary — remove in T-020)
-for i = 1, NUM_WPM do
-    hl.bind(mainMod .. " + " .. i, hl.dsp.focus({ workspace = i }))
-end
 
 -- Workspace 7 ("dev") — separate from the T-020-removal loop above; this
 -- one stays until the ws7 scratch workspace itself is removed (see
