@@ -311,6 +311,13 @@ Item {
                 console.log("LAUNCH TIMEOUT: no window mapped for", nav.launchingLabel, "- returning to grid")
                 nav.launching = false
                 nav.launchingLabel = ""
+                // syncWorkspace ignores everything while `launching` is set, so
+                // if the app never arrived the shell may now be pointing at a
+                // workspace the compositor left during the grab handover. Take
+                // one reading to get back in step.
+                if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
+                    nav.syncWorkspace(Hyprland.focusedWorkspace.id)
+                }
             }
         }
     }
@@ -333,6 +340,47 @@ Item {
 
     // ---- Hyprland Workspace Sync ----
     function syncWorkspace(wsId) {
+        // ---- Never follow the compositor while a launch is in flight ----
+        //
+        // Symptom (user, 2026-08-16): pressing Enter on a tile flashes the
+        // TERMINAL page before the app appears.
+        //
+        // It is a real compositor workspace switch, not a modelling error —
+        // measured by polling `hyprctl activeworkspace` alongside `nav dump`
+        // across a launch from the Audio grid:
+        //
+        //   nav_ws=2 displayed=2  HYPRLAND_ws=2   grid, about to launch
+        //   nav_ws=5 displayed=2  HYPRLAND_ws=5   <- Hyprland jumps to 5
+        //   nav_ws=5 displayed=5  HYPRLAND_ws=5   <- the terminal page draws
+        //   nav_ws=2 displayed=5  HYPRLAND_ws=5   app maps, state recovers
+        //   nav_ws=2 displayed=2  HYPRLAND_ws=2   settles
+        //
+        // The cause is the keyboard grab, and it is WORKING AS INTENDED:
+        // `launching` deliberately drops the bar's exclusive grab BEFORE the
+        // app starts, because a held grab stops Hyprland activating the new
+        // window and that is what left Kodi rendering black (see shell.qml's
+        // `steppedAside` comment — do not "fix" this by holding the grab).
+        // The instant the grab drops, Hyprland must give keyboard focus to
+        // some real window; the only ones alive are the terminals, so it
+        // focuses one and the view follows it to workspace 5. When the app
+        // finally maps it takes focus and everything comes back.
+        //
+        // So this reproduces ONLY when a window exists on another workspace —
+        // which on this box is always, the terminals never close. It does not
+        // reproduce with nothing open anywhere, which is why it looks
+        // intermittent.
+        //
+        // Ignoring the event here is the whole fix: `launchFocusedTile` keeps
+        // the grid up on purpose so its backdrop covers the desktop for the
+        // whole launch, and this was the one thing overriding that decision by
+        // repainting the page underneath it. The compositor still blips to 5;
+        // nobody sees it, because the shell is covering the screen.
+        if (nav.launching) {
+            console.log("syncWorkspace: ignoring switch to", wsId,
+                        "- launch in flight (grab handover, see comment)")
+            return
+        }
+
         if (wsId >= 1 && wsId <= 7 && nav.activeWorkspace !== wsId) {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
@@ -478,6 +526,15 @@ Item {
     property int appsCount: 0
     property int appCols: 5
     signal utilKey(int key)
+
+    // Where the cursor is on the Util page, published back here by
+    // UtilWorkspace so `nav dump` can report it. The util page owns two
+    // columns of its own and none of it is visible in `state`/`focusedTile`,
+    // so before this the only way to see what a key would activate was a
+    // screenshot — and a script that assumes where the cursor is can activate
+    // the wrong row (this is how a test run switched the box's Wi-Fi off on
+    // 2026-08-16). Check this before sending an activate key.
+    property var utilCursor: ({})
     signal requestLaunchApp(int index)
     signal requestBarFocus()
 
