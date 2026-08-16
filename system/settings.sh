@@ -110,7 +110,11 @@ else:
 
 get_network() {
     local radio; radio="$(nmcli radio wifi 2>/dev/null)"
-    nmcli -t -f ACTIVE,SSID,SIGNAL,SECURITY device wifi list 2>/dev/null | python3 -c "
+    # --rescan no: use NetworkManager's cache. A routine read must not kick off
+    # a fresh scan — it is slower, and worse, the results reshuffle under the
+    # cursor every few seconds while you are trying to pick something. An
+    # explicit rescan is the `scan` action below.
+    nmcli -t -f ACTIVE,SSID,SIGNAL,SECURITY device wifi list --rescan no 2>/dev/null | python3 -c "
 import json, sys
 radio, notice = sys.argv[1], sys.argv[2]
 best = {}
@@ -187,6 +191,11 @@ do_network() {
                 fi
             fi
             ;;
+        scan)
+            # The explicit one. Blocking, so the page can show it running.
+            nmcli device wifi rescan >/dev/null 2>&1
+            sleep 2
+            ;;
         forget)
             [ -z "$VALUE" ] && return
             if nmcli -t -f NAME connection show 2>/dev/null | grep -qxF "$VALUE"; then
@@ -207,27 +216,48 @@ do_network() {
 # --------------------------------------------------------------- bluetooth ---
 
 get_bluetooth() {
+    # THREE bluetoothctl calls, flat — not one per device.
+    #
+    # This used to run `bluetoothctl devices` and then `bluetoothctl info <mac>`
+    # for EVERY device to find out which were connected. Each invocation opens a
+    # D-Bus connection and waits, so the cost grew with the number of paired
+    # devices and the util page sat on "Loading…" for longer the more you owned.
+    # `devices Paired|Connected` does the same job in a fixed two calls
+    # (confirmed working on this bluez, 2026-08-16).
     local powered; powered="$(bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2; exit}')"
-    {
-        bluetoothctl devices 2>/dev/null | while read -r _ mac name; do
-            if bluetoothctl info "$mac" 2>/dev/null | grep -q "Connected: yes"; then
-                printf '%s\t%s\tyes\n' "$mac" "$name"
-            else
-                printf '%s\t%s\tno\n' "$mac" "$name"
-            fi
-        done
-    } | python3 -c "
+    python3 -c "
 import json, sys
 powered = sys.argv[1] == 'yes'
-devs = []
-for line in sys.stdin:
-    parts = line.rstrip('\n').split('\t')
-    if len(parts) < 3: continue
-    devs.append({'mac': parts[0], 'name': parts[1] or parts[0], 'connected': parts[2] == 'yes'})
+
+def parse(block):
+    # 'Device AA:BB:CC:DD:EE:FF Some Name'
+    out = {}
+    for line in block.splitlines():
+        parts = line.split(' ', 2)
+        if len(parts) >= 2 and parts[0] == 'Device':
+            out[parts[1]] = parts[2] if len(parts) > 2 else parts[1]
+    return out
+
+paired    = parse(sys.argv[2])
+connected = parse(sys.argv[3])
+known     = parse(sys.argv[4])
+
+devs = [{'mac': m, 'name': n, 'connected': m in connected} for m, n in paired.items()]
 devs.sort(key=lambda d: (not d['connected'], d['name'].lower()))
+
+# Seen during a scan but not paired — the candidates for 'add a new device'.
+# A device with no name of its own reports its MAC, which is not useful to
+# read but is at least selectable.
+found = [{'mac': m, 'name': n} for m, n in known.items() if m not in paired]
+found.sort(key=lambda d: d['name'].lower())
+
 print(json.dumps({'powered': powered, 'devices': devs,
-                  'notice': sys.argv[2] if len(sys.argv) > 2 else ''}))
-" "${powered:-no}" "$NOTICE"
+                  'discovered': found, 'notice': sys.argv[5]}))
+" "${powered:-no}" \
+  "$(bluetoothctl devices Paired 2>/dev/null)" \
+  "$(bluetoothctl devices Connected 2>/dev/null)" \
+  "$(bluetoothctl devices 2>/dev/null)" \
+  "$NOTICE"
 }
 
 do_bluetooth() {
@@ -409,33 +439,44 @@ except Exception: print('false')"
 }
 
 get_system() {
+    # ONE python process. This was five — a `hypr_bool` pipeline per boolean,
+    # another for rounding, another for gaps, and a final one to assemble the
+    # JSON. Python startup is ~30ms on this box, so the section cost ~156ms
+    # against ~40ms for every other section, and it was the slowest thing in
+    # the util menu by a factor of three. hyprctl itself is a fast C binary;
+    # the interpreter startups were the whole bill.
     python3 -c "
-import json, sys
-anim, blur, rounding, gaps = sys.argv[1:5]
+import json, subprocess
+
+def getopt(name):
+    try:
+        out = subprocess.run(['hyprctl', 'getoption', name, '-j'],
+                             capture_output=True, text=True, timeout=3).stdout
+        return json.loads(out)
+    except Exception:
+        return {}
+
 def as_int(v, default=0):
     # rounding comes back as an int, gaps as a CSS quad ('0 0 0 0'). Both are
     # ONE number to the user, and the page used to render the raw quad string.
     try: return int(str(v).split()[0])
     except Exception: return default
+
+anim = getopt('animations:enabled').get('bool', False)
+blur = getopt('decoration:blur:enabled').get('bool', False)
+rounding = getopt('decoration:rounding').get('int', 0)
+
+g = getopt('general:gaps_in')
+# gaps_in is a CSS-gap type: it comes back as 'css', never 'int'.
+gaps = g.get('css') if g.get('css') is not None else g.get('int', 0)
+
 print(json.dumps({
-    'animations': anim == 'true',
-    'blur': blur == 'true',
+    'animations': bool(anim),
+    'blur': bool(blur),
     'rounding': as_int(rounding),
     'gaps': as_int(gaps),
 }))
-" "$(hypr_bool animations:enabled)" \
-  "$(hypr_bool decoration:blur:enabled)" \
-  "$(hyprctl getoption decoration:rounding -j 2>/dev/null | python3 -c "
-import json,sys
-try: print(json.load(sys.stdin).get('int', 0))
-except Exception: print(0)")" \
-  "$(hyprctl getoption general:gaps_in -j 2>/dev/null | python3 -c "
-import json,sys
-# gaps_in is a CSS-gap type: it comes back as 'css' (\"0 0 0 0\"), never 'int'.
-try:
-    d = json.load(sys.stdin)
-    print(d.get('css') if d.get('css') is not None else d.get('int', 0))
-except Exception: print(0)")"
+"
 }
 
 do_system() {

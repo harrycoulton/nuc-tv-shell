@@ -50,6 +50,9 @@ Item {
     // Where the cursor was in the list, so popping back does not dump you at
     // the top of it.
     property int listReturnIndex: 0
+    // An item submenu can be reached from the paired list or from the scan
+    // results, and Left has to go back where you came from.
+    property string itemReturnPage: "list"
 
     // Wi-Fi password entry. Modal over everything: while it is up it takes
     // every key, because a D-pad cannot be in two places at once.
@@ -141,6 +144,21 @@ Item {
     // one INERT row, so there is nothing to accidentally fire.
     property bool sectionLoaded: false
 
+    // Last good payload per section.
+    //
+    // The backend is fast (35-70ms a section) but a fetch still costs a round
+    // trip through Process, and the page was showing "Loading…" on EVERY
+    // category change — measured at 150-250ms, on top of a 280ms reveal, so
+    // the panel visibly materialised holding the word "Loading…" and then
+    // popped its real contents in without animating. That is the lag the user
+    // reported; it was not the shell scripts.
+    //
+    // With a cache, a section you have already visited renders its last known
+    // rows instantly and the refresh happens underneath. Only a genuine first
+    // visit can show "Loading…", and prefetchAll() below removes most of those
+    // too.
+    property var sectionCache: ({})
+
     // Sections whose rows come from the backend rather than from live QML
     // state. `volume` is native Pipewire and `wallpaper` reads nav directly,
     // so both are correct on the first frame.
@@ -183,6 +201,12 @@ Item {
             const d = JSON.parse(line)
             root.sectionData = d
             root.sectionLoaded = true
+            // Object.assign, not a mutation: QML only re-evaluates bindings on
+            // ASSIGNMENT to the property, so writing into the existing object
+            // would cache the value and tell nobody.
+            const merged = Object.assign({}, root.sectionCache)
+            merged[root.section] = d
+            root.sectionCache = merged
             // Only ever RAISE a notice here, never clear one. A `get` carries
             // an empty notice by construction (NOTICE is per-process), so the
             // 5s poll — or any read that follows an action — would otherwise
@@ -228,10 +252,66 @@ Item {
         // Never poll over an action in flight — that is the bug above.
         if (busy !== "") return
         if (section === "volume") { sectionData = ({}); notice = ""; return }
+
+        // Serve what we already know while the real read is in flight.
+        const cached = sectionCache[section]
+        if (cached !== undefined) {
+            sectionData = cached
+            sectionLoaded = true
+        }
+
         getProc.forSection = section
         getProc.command = [backend, "get", section]
         getProc.running = false
         getProc.running = true
+    }
+
+    // ---- Prefetch ----
+    //
+    // Warm every section once when the page is first shown, so the FIRST visit
+    // to a category is instant too, not just the second. Sections are fetched
+    // one at a time rather than in parallel: this is a two-core box and seven
+    // concurrent python/nmcli/bluetoothctl pipelines during a page transition
+    // is exactly the kind of thing that makes the shell drop frames.
+    property var prefetchQueue: []
+
+    Process {
+        id: prefetchProc
+        property string forSection: ""
+        stdout: SplitParser {
+            onRead: (line) => {
+                try {
+                    const d = JSON.parse(line)
+                    const merged = Object.assign({}, root.sectionCache)
+                    merged[prefetchProc.forSection] = d
+                    root.sectionCache = merged
+                    // If the user has already walked onto this section while it
+                    // was in flight, this IS its data.
+                    if (prefetchProc.forSection === root.section && root.busy === "") {
+                        root.sectionData = d
+                        root.sectionLoaded = true
+                    }
+                } catch (e) { }
+            }
+        }
+        onExited: root.prefetchStep()
+    }
+
+    function prefetchAll() {
+        prefetchQueue = ["audio", "network", "bluetooth", "vpn", "display", "system", "wallpaper"]
+        prefetchStep()
+    }
+
+    function prefetchStep() {
+        if (prefetchQueue.length === 0) return
+        // Never contend with a real action or a live read.
+        if (busy !== "") { prefetchQueue = []; return }
+        const next = prefetchQueue[0]
+        prefetchQueue = prefetchQueue.slice(1)
+        prefetchProc.forSection = next
+        prefetchProc.command = [backend, "get", next]
+        prefetchProc.running = false
+        prefetchProc.running = true
     }
 
     // ---- The animated background's option ladders ----
@@ -319,14 +399,18 @@ Item {
     // Moving the cursor drops both transient states: a half-armed confirm, and
     // a notice about a row you are no longer on.
     onSectionChanged: {
-        rowIndex = 0; disarm(); notice = ""; sectionLoaded = false
+        rowIndex = 0; disarm(); notice = ""
+        // Only blank the page if there is genuinely nothing cached for the
+        // section being entered — otherwise show the last known state and let
+        // refresh() update it underneath.
+        sectionLoaded = (sectionCache[section] !== undefined)
         resetPages()
         refresh(); publishCursor()
         submenuArrived()
     }
     onColumnChanged: { disarm(); notice = ""; publishCursor() }
     onRowIndexChanged: { disarm(); notice = ""; publishCursor() }
-    onVisibleChanged: if (visible) refresh()
+    onVisibleChanged: if (visible) { refresh(); prefetchAll() }
     Component.onCompleted: { refresh(); publishCursor() }
 
     // Keep slow-changing sections refreshed while open. Wallpaper is excluded
@@ -368,6 +452,41 @@ Item {
                 out.push({ kind: "action", label: a.label, value: "",
                            action: a.action, arg: a.arg, confirm: a.confirm === true })
             }
+            return out
+        }
+
+        // Adding a NEW bluetooth device. Its own page rather than a row on the
+        // root, because discovery is a different activity from managing the
+        // things you already own: it takes 30 seconds, the results change while
+        // you watch, and none of it should push the paired list around.
+        if (panelPage === "scan") {
+            const found = d.discovered || []
+            const out = []
+
+            if (b === "scan") {
+                out.push({ label: "Scanning…  up to 30s", kind: "header", value: "", action: "" })
+                out.push({ label: "Put the device in pairing mode now",
+                           kind: "header", value: "", action: "" })
+            } else {
+                out.push({ label: found.length ? "Found" : "Nothing new found",
+                           kind: "header", value: "", action: "" })
+            }
+
+            for (const it of found) out.push({
+                kind: "newdevice", label: it.name, value: "", action: "__item", arg: it.mac
+            })
+
+            if (!found.length && b !== "scan") {
+                out.push({ label: "Nothing nearby is advertising. Put the device in",
+                           kind: "header", value: "", action: "" })
+                out.push({ label: "pairing mode and scan again.",
+                           kind: "header", value: "", action: "" })
+            }
+
+            out.push({ label: "Controls", kind: "header", value: "", action: "" })
+            out.push({ kind: "action",
+                       label: b === "scan" ? "Scanning…" : "Scan again",
+                       value: "", action: b === "scan" ? "" : "__scan" })
             return out
         }
 
@@ -443,6 +562,9 @@ Item {
                       connected: !!active,
                       signal: active ? active.signal : undefined },
                     { label: "Controls", kind: "header", value: "", action: "" },
+                    { kind: "action",
+                      label: b === "scan" ? "Scanning…" : "Scan for networks",
+                      value: "", action: b === "scan" ? "" : "scan" },
                     { label: "Turn Wi-Fi off", kind: "toggle",
                       value: "", action: "toggle", confirm: true }
                 ]
@@ -507,8 +629,8 @@ Item {
                       connected: live.length > 0 },
                     { label: "Controls", kind: "header", value: "", action: "" },
                     { kind: "action",
-                      label: b === "scan" ? "Scanning…  (up to 30s)" : "Scan for devices",
-                      value: "", action: b === "scan" ? "" : "scan" },
+                      label: b === "scan" ? "Scanning…" : "Add a new device",
+                      value: "", action: b === "scan" ? "" : "__scan" },
                     { label: "Turn Bluetooth off", kind: "toggle",
                       value: "", action: "toggle", confirm: true }
                 ]
@@ -662,6 +784,13 @@ Item {
             return out
         }
 
+        if (it.kind === "newdevice") {
+            // `connect` in the backend already does pair -> trust -> connect;
+            // trust is what makes it come back on its own next time.
+            out.push({ label: "Pair and connect", action: "connect", arg: it.arg })
+            return out
+        }
+
         if (it.kind === "sink") {
             // `set` also moves already-playing streams, or the change only
             // applies to the next thing to start and looks like it did nothing
@@ -692,13 +821,13 @@ Item {
     function popPage() {
         disarm()
         if (panelPage === "item") {
-            panelPage = "list"
+            panelPage = itemReturnPage
             selectedItem = null
             // Back to the device you were looking at, not the top of the list.
             Qt.callLater(() => { rowIndex = Math.min(listReturnIndex, Math.max(0, rows.length - 1)) })
             return true
         }
-        if (panelPage === "list") {
+        if (panelPage === "list" || panelPage === "scan") {
             panelPage = ""
             Qt.callLater(() => { rowIndex = firstSelectableRow() })
             return true
@@ -707,7 +836,9 @@ Item {
     }
 
     // Changing category always returns to that section's root.
-    function resetPages() { panelPage = ""; selectedItem = null; listReturnIndex = 0 }
+    function resetPages() {
+        panelPage = ""; selectedItem = null; listReturnIndex = 0; itemReturnPage = "list"
+    }
 
     // ---- The confirm gate ----    // ---- The confirm gate ----
     // Destructive rows (the whole Power section) arm on the first activate and
@@ -736,12 +867,22 @@ Item {
         // Drill into the section's list.
         if (r.action === "__drill") { disarm(); pushPage("list"); return }
 
+        // Discovery gets its own page, and arriving starts a scan so the user
+        // does not have to ask twice for the thing they just asked for.
+        if (r.action === "__scan") {
+            disarm()
+            if (panelPage !== "scan") pushPage("scan")
+            act("scan")
+            return
+        }
+
         // Selecting a network or device opens ITS actions. It must never act:
         // Enter landing on a connected device and disconnecting it is the
         // behaviour the user rejected outright.
         if (r.action === "__item") {
             disarm()
             listReturnIndex = rowIndex
+            itemReturnPage = (panelPage === "scan") ? "scan" : "list"
             selectedItem = r
             pushPage("item")
             return
@@ -1320,7 +1461,12 @@ Item {
                 radius: height / 2
 
                 visible: root.rows.length > 0
-                opacity: (root.isNavActive && root.column === 1 && root.pageRevealed) ? 1.0 : 0.0
+                // Hidden when the cursor is not on something you can act on.
+                // A page can be all headers — the scan page while it is still
+                // scanning is exactly that — and the fill would otherwise sit
+                // on a heading as if it were selectable.
+                opacity: (root.isNavActive && root.column === 1 && root.pageRevealed
+                          && root.isSelectable(root.rowIndex)) ? 1.0 : 0.0
 
                 // Warmer and brighter while a row is ARMED, so a confirm is
                 // not carried by the label text alone — from the couch the
