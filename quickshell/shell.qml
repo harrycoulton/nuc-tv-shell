@@ -72,6 +72,18 @@ Scope {
                 // and that is exactly what a page-flash bug needs.
                 displayed: nav.displayedWorkspace,
                 launching: nav.launching,
+                // The T-025 window-reveal phase. `reveal.on` is what holds the
+                // grid's backdrop up over a mapping app, so a launch that ends
+                // with it stuck true is the shell covering a running app — the
+                // one failure mode of that ticket, and it is readable from a
+                // script rather than needing a screenshot to catch.
+                reveal: {
+                    on: nav.revealingWindow,
+                    open: nav.windowRevealed,
+                    seedTile: nav.revealSeedTile,
+                    fullscreen: nav.windowRevealFullscreen,
+                    rects: nav.appWindowRects
+                },
                 // What the Util page's cursor is on. Check this BEFORE
                 // sending an activate key over IPC — the util page has its
                 // own two-column cursor that `state`/`tile` say nothing about.
@@ -590,14 +602,33 @@ Scope {
         // a layer surface with a translucent panel, so with the backdrop hidden
         // it floated on bare compositor near-black. It is a menu over the
         // desktop, not an app that owns the screen.
+        // ---- ...and one more exception: the window reveal (T-025) ----
+        //
+        // `nav.revealingWindow` is the phase between the app's window mapping
+        // and the droplet having finished opening over it. Through it, this
+        // surface must keep drawing: the reveal works by leaving the backdrop
+        // painted across the whole screen and punching a growing hole in it,
+        // so the instant this goes false there is nothing left to cut a hole
+        // in and the app appears as the hard cut this ticket removed.
+        //
+        // The phase is bounded by an unconditional timer in
+        // NavigationController — nothing may leave the grid covering a running
+        // app because a rect fetch failed.
         readonly property bool contentHidden:
-            (nav.launcherRunning && nav.activeWorkspaceWindowCount === 0)
+            nav.revealingWindow
                 ? false
-                : (nav.state === "app_running"
-                   || (nav.activeWorkspaceWindowCount > 0 && nav.state === "app_running"))
+                : ((nav.launcherRunning && nav.activeWorkspaceWindowCount === 0)
+                    ? false
+                    : (nav.state === "app_running"
+                       || (nav.activeWorkspaceWindowCount > 0 && nav.state === "app_running")))
 
         Region { id: gridClickThrough }
-        mask: (nav.isTerminalWorkspace || contentHidden) ? gridClickThrough : null
+        // Click-through during the reveal too. `contentHidden` is false there
+        // on purpose (above), but the surface is only painting a transition
+        // over an app that already owns the screen — it must not start
+        // swallowing pointer events for those few hundred milliseconds.
+        mask: (nav.isTerminalWorkspace || contentHidden || nav.revealingWindow)
+              ? gridClickThrough : null
 
         anchors {
             top: true

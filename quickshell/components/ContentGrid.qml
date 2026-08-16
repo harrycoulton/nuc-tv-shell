@@ -131,19 +131,35 @@ Item {
     // for a 179px-shorter screen, and switching into a terminal workspace
     // flashed a misaligned, differently-scaled duplicate of the background
     // across the top of the real one. That flash was the "top bar distortion".
+    //
+    // ---- ...and the same trick for APP windows (T-025) ----
+    //
+    // An app window is a Hyprland window on a lower layer exactly like a
+    // terminal pane, so it gets exactly the same treatment: the backdrop stays
+    // painted over it and a droplet-shaped hole opens where the window is. The
+    // only difference is where the droplet is BORN — a pane materialises in
+    // place, an app grows out of the tile that was pressed.
+    //
+    // The two masks are mutually exclusive by construction: nav refuses to
+    // start a window reveal on a terminal workspace, and a page transition
+    // cannot be in flight while an app is mapping.
     Item {
         id: backdropHost
         anchors.fill: parent
-        visible: !contentGrid.displayedIsTerminal || contentGrid.transitioning
+        visible: !contentGrid.displayedIsTerminal
+                 || contentGrid.transitioning
+                 || contentGrid.revealingWindow
 
-        // Only masked while a terminal page is actually transitioning. The
-        // layer is a full-screen offscreen buffer, so it is not something to
-        // leave switched on at rest.
-        layer.enabled: contentGrid.displayedIsTerminal && contentGrid.transitioning
+        // Only masked while a terminal page is actually transitioning, or an
+        // app window is revealing. The layer is a full-screen offscreen buffer,
+        // so it is not something to leave switched on at rest.
+        layer.enabled: (contentGrid.displayedIsTerminal && contentGrid.transitioning)
+                       || contentGrid.revealingWindow
         layer.effect: MultiEffect {
             maskEnabled: true
             maskInverted: true
-            maskSource: terminalWorkspace.holeMask
+            maskSource: contentGrid.revealingWindow ? appReveal.holeMask
+                                                    : terminalWorkspace.holeMask
         }
 
         Backdrop {
@@ -188,10 +204,13 @@ Item {
 
     readonly property alias backdropSource: glassBackdrop.output
 
-    // Halftone over the whole frame.
+    // Halftone over the whole frame — but not over the hole. It is drawn on top
+    // of the backdrop rather than inside it, so during a window reveal it would
+    // lay the shell's dot pattern across the app showing through.
     Halftone {
         anchors.fill: parent
         variant: "frame"
+        visible: !contentGrid.revealingWindow
     }
 
     // ---- Workspace page transition ----
@@ -220,10 +239,54 @@ Item {
     readonly property bool pageRevealed: nav ? nav.pageRevealed : true
     readonly property real dissolveDirection: nav ? nav.dissolveDirection : 1.0
 
+    // ---- The app-window reveal (T-025) ----
+    readonly property bool revealingWindow: nav ? nav.revealingWindow : false
+
+    // Rects to uncover. nav hands over what `hyprctl clients` reported, or asks
+    // for the whole screen when the geometry never arrived — it holds no screen
+    // dimensions of its own, so the fullscreen case is resolved here.
+    readonly property var windowRevealRects: {
+        if (!nav) return []
+        if (nav.windowRevealFullscreen) return [{ x: 0, y: 0, w: width, h: height }]
+        return nav.appWindowRects || []
+    }
+
+    // Hyprland does not round a fullscreen window, so neither may the hole. Any
+    // mismatch between the hole's end state and the window's real geometry
+    // leaves a sliver of backdrop over the corners at rest, and fullscreen is
+    // the common case here — Kodi and every Chromium kiosk.
+    readonly property int windowRevealRounding: {
+        const r = windowRevealRects
+        if (r.length === 1 && r[0].w >= width - 1 && r[0].h >= height - 1) return 0
+        return Theme.hyprRounding
+    }
+
+    // The droplet is born at the tile that was pressed — the same point the
+    // mercury selection was sitting on, lift included, so the app grows out of
+    // exactly the thing the user was looking at when they hit Enter. A window
+    // that arrives from outside the shell has no seed tile and grows from its
+    // own centre instead.
+    readonly property real windowRevealSeedX: {
+        const t = nav ? nav.revealSeedTile : -1
+        if (t < 0 || t >= tileCount) return -1
+        return tileX(t) + tileW / 2
+    }
+    readonly property real windowRevealSeedY: {
+        const t = nav ? nav.revealSeedTile : -1
+        if (t < 0 || t >= tileCount) return -1
+        return tileY(t) + tileH / 2 + Theme.sf(Theme.gridSelectedLift)
+    }
+
     // ---- Workspace Content Container ----
     Item {
         id: contentContainer
         anchors.fill: parent
+
+        // Gone while an app window is revealing. What is on screen then is the
+        // backdrop with a hole in it and the app behind — tiles drawn over that
+        // would be a page the user has already left, sitting on top of the app
+        // they just opened.
+        visible: !contentGrid.revealingWindow
 
         // ---- Tiles ----
         Item {
@@ -360,6 +423,33 @@ Item {
         }
     }
 
+    // ---- The app-window droplet ----
+    //
+    // Outside contentContainer on purpose: that container is hidden for the
+    // whole of this animation (see its `visible`), and the rim has to be drawn
+    // over the masked backdrop rather than with the page content.
+    //
+    // Same component the terminal panes use. The seed is the only difference.
+    // No `visible` gate, deliberately. The mask layer is invisible by its own
+    // construction and the rim's alpha is sin(pi*progress) — zero at both ends
+    // of the run — so this draws nothing at rest without being switched off.
+    // Hiding the parent would also put the mask's layer render in question,
+    // which is not something to leave to chance for a mask.
+    WindowReveal {
+        id: appReveal
+        anchors.fill: parent
+        rects: contentGrid.windowRevealRects
+        revealed: contentGrid.nav ? contentGrid.nav.windowRevealed : false
+        rounding: contentGrid.windowRevealRounding
+        seedX: contentGrid.windowRevealSeedX
+        seedY: contentGrid.windowRevealSeedY
+        // Timings come from Theme via WindowReveal's defaults. To watch this
+        // frame by frame, set `inDuration` here rather than editing Theme —
+        // grim takes ~250ms and the real reveal is 280ms, so it cannot be
+        // sampled at its shipping speed. Keep the matching allowance in
+        // NavigationController.startWindowReveal in step if you do.
+    }
+
     // The fullscreen dissolve pass that used to live here is GONE. It rendered
     // contentContainer into a ShaderEffectSource and ran glass_dissolve.frag
     // over the lot. Do not bring it back to "add a transition" — a single pass
@@ -374,7 +464,11 @@ Item {
         // Displayed page, not the selected one — off nav.isTerminalWorkspace
         // the clock vanished on the first frame of the transition INTO a
         // terminal workspace, while the page it belongs to was still leaving.
-        visible: !contentGrid.displayedIsTerminal
+        //
+        // Also gone through a window reveal: it sits outside contentContainer,
+        // so without this the clock would be left floating over the app coming
+        // through the hole.
+        visible: !contentGrid.displayedIsTerminal && !contentGrid.revealingWindow
         anchors.right: parent.right
         anchors.rightMargin: Theme.sf(140)
         anchors.bottom: parent.bottom

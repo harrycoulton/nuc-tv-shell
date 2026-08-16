@@ -322,6 +322,185 @@ Item {
         }
     }
 
+    // ---- The window reveal: a phase between `launching` and app_running ----
+    //
+    // T-025. An app window used to appear as a HARD CUT, and the cut was ours,
+    // not the compositor's. Hyprland's `windowsIn` is enabled and live
+    // (`popin 88%`), but on `openwindow` we set state = "app_running" in the
+    // same tick and shell.qml's `contentHidden` dropped ContentGrid.visible to
+    // false instantly — the grid's opaque backdrop vanished in one frame and
+    // whatever Hyprland was doing underneath was never visible. No amount of
+    // compositor-side tuning can win against that, so the animation is ours.
+    //
+    // What this phase does is hold that cut open. While `revealingWindow` is
+    // set, the grid keeps its backdrop across the whole screen and ContentGrid
+    // punches an expanding droplet-shaped hole where the window is — the same
+    // reveal-by-uncovering the terminal panes have always used, and now
+    // literally the same component (WindowReveal.qml).
+    //
+    // ⚠ ORDER IS LOAD-BEARING, for the same reason the openwindow handler
+    // spells out below: shell.qml's `steppedAside` is
+    //     (state === "app_running" || launching) && !terminal
+    // and there must never be a frame where both are false, or the bar reclaims
+    // its exclusive zone and Kodi's surface is resized and never recovers. This
+    // phase is deliberately NOT in that disjunction — it does not need to be,
+    // because it only ever begins AFTER state is already "app_running".
+    property bool revealingWindow: false
+
+    // 0 = the droplet is closed (window fully covered), 1 = fully open. Driven
+    // as a bool because WindowReveal/GlassReveal own the curve; flipping it
+    // false runs the same animation backwards, which is the close.
+    property bool windowRevealed: false
+
+    // Where the droplet is born, as a TILE INDEX rather than a coordinate:
+    // ContentGrid owns tile geometry and this controller must not start
+    // duplicating it. -1 means "no seed" — grow from the window's own centre,
+    // which is right for anything that arrives from outside the shell
+    // (autostart, a script, a window the user opened from a terminal).
+    property int revealSeedTile: -1
+
+    // Window rects to uncover, in output pixels: [{x, y, w, h}, ...].
+    //
+    // From `hyprctl clients` via window-manager.sh, exactly like paneRectCache
+    // and for exactly the same reason: Hyprland.toplevels[].lastIpcObject is
+    // NOT refreshed when the compositor resizes a window, so it reports the
+    // geometry from the instant before the bar mapped. Fetched once, off the
+    // critical path — the backdrop is already covering the screen while it runs.
+    property var appWindowRects: []
+
+    // Set when the geometry never arrived and the reveal is opening on the
+    // whole screen instead. Resolved to an actual rect by ContentGrid, which
+    // knows its own size — this controller deliberately holds no screen
+    // dimensions, and adding some so the fallback could build a rect here would
+    // be a second source of truth for the output size.
+    property bool windowRevealFullscreen: false
+
+    Process {
+        id: appRectProcess
+        stdout: SplitParser {
+            onRead: (data) => {
+                if (!nav.revealingWindow) return
+                let list = []
+                try { list = JSON.parse(data) } catch (e) { return }
+                const out = []
+                for (let i = 0; i < list.length; i++) {
+                    const w = list[i]
+                    if (!w || w.w <= 0 || w.h <= 0) continue
+                    if (w.minimized) continue
+                    out.push({ x: w.x, y: w.y, w: w.w, h: w.h })
+                }
+                if (out.length === 0) return
+                nav.startWindowReveal(out)
+            }
+        }
+    }
+
+    // If the geometry never arrives, open on the full screen rather than
+    // leaving the app covered. Kodi and the Chromium kiosks are fullscreen
+    // anyway, so this is the right shape for the common case as well as a
+    // safe one.
+    Timer {
+        id: appRectFallbackTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!nav.revealingWindow || nav.windowRevealed) return
+            nav.windowRevealFullscreen = true
+            nav.startWindowReveal([])
+        }
+    }
+
+    // The hard end of the phase. Nothing may leave the grid's backdrop painted
+    // over a running app because a timer did not fire or a rect never came, so
+    // this is unconditional and generous — it is a floor, not the timing.
+    Timer {
+        id: windowRevealEndTimer
+        repeat: false
+        onTriggered: {
+            nav.revealingWindow = false
+            nav.revealSeedTile = -1
+            // The rects survive an OPENING reveal on purpose — the contraction
+            // when the app closes needs to know where the window was, and by
+            // then it may already be gone from `hyprctl clients`. They are only
+            // dropped at the end of a closing one.
+            if (!nav.windowRevealed) {
+                nav.appWindowRects = []
+                nav.windowRevealFullscreen = false
+            }
+            // Take one reading to get back in step, exactly as launchTimeout
+            // does. syncWorkspace ignored every event for the length of the
+            // reveal (see its guard), so if the grab handover left the
+            // compositor somewhere else this is where the shell notices. When
+            // nothing drifted — the normal case, the app took focus on its own
+            // workspace — this is a no-op.
+            if (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id > 0) {
+                nav.syncWorkspace(Hyprland.focusedWorkspace.id)
+            }
+        }
+    }
+
+    function startWindowReveal(rects) {
+        appRectFallbackTimer.stop()
+        nav.appWindowRects = rects
+        nav.windowRevealed = true
+        // One droplet is the normal case; the stagger term only matters for an
+        // app that maps several windows at once.
+        const n = Math.max(1, rects.length)
+        windowRevealEndTimer.interval = Theme.revealIn + Theme.revealStagger * n + 120
+        windowRevealEndTimer.restart()
+    }
+
+    // Called from the openwindow handler once state is already "app_running".
+    function beginWindowReveal() {
+        // The terminal workspaces run their own reveal off the page transition
+        // and their panes are never "launched" — covering them here would fight
+        // TerminalWorkspace for the same mask.
+        if (isTerminalWorkspace) return
+
+        nav.windowRevealed = false
+        nav.appWindowRects = []
+        nav.windowRevealFullscreen = false
+        nav.revealingWindow = true
+
+        appRectProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh",
+                                  "list", String(nav.activeWorkspace)]
+        appRectProcess.running = false
+        appRectProcess.running = true
+
+        appRectFallbackTimer.restart()
+        // Backstop the backstop: even if the process hangs and the fallback is
+        // somehow missed, the phase ends.
+        windowRevealEndTimer.interval = 1400
+        windowRevealEndTimer.restart()
+    }
+
+    // The same run in reverse, played over a CLOSING app.
+    //
+    // Deliberately concurrent with the close rather than gating it. returnToBar
+    // is the user's escape hatch — Super+Space, Escape, H, BackSpace and the
+    // Rii's media keys all land here — and making it wait on an animation is
+    // how you build a shell that can trap someone in an app. So the close
+    // proceeds at full speed and this just plays the droplet shutting over the
+    // last known window rect, which happens to cover exactly the ~100-300ms the
+    // windows take to actually die after SIGTERM.
+    function contractWindowReveal() {
+        // The same two exemptions closeAppsOnActiveWorkspace has, for the same
+        // reasons: on the terminal workspaces nothing is being closed, and on
+        // the PC workspace Home leaves the apps running and steps back to the
+        // taskbar — closing a droplet over a window that is staying put would
+        // be animating a lie.
+        if (isTerminalWorkspace || isPCWorkspace) return
+        const n = nav.windowRevealFullscreen
+            ? 1
+            : ((nav.appWindowRects && nav.appWindowRects.length) || 0)
+        if (n === 0) return
+
+        nav.revealingWindow = true
+        nav.windowRevealed = false
+        windowRevealEndTimer.interval = Theme.revealOut + Theme.revealOutStagger * n + 80
+        windowRevealEndTimer.restart()
+    }
+
     // Promote into app_running when a real window is already mapped on the
     // active workspace. Deliberately NOT called from refreshOpenApps(): sitting
     // in "grid" with an app running behind is a legitimate state, and promoting
@@ -375,9 +554,21 @@ Item {
         // whole launch, and this was the one thing overriding that decision by
         // repainting the page underneath it. The compositor still blips to 5;
         // nobody sees it, because the shell is covering the screen.
-        if (nav.launching) {
+        // `revealingWindow` is in here for the SAME reason, and it is not
+        // belt-and-braces (T-025, caught on hardware 2026-08-16). The handover
+        // clears `launching` and sets `revealingWindow` in the same tick, so
+        // without this the ignore window closes the instant the reveal opens —
+        // and the grab handover's blip is not necessarily over by then. A
+        // compositor event landing mid-reveal moves `displayedWorkspace`, and
+        // the droplet is then cutting a hole in the wrong page's backdrop while
+        // the tiles of a workspace the user never chose swap in behind it.
+        //
+        // Reproduced by spawning a window onto a grid workspace from outside
+        // the shell: the view followed the grab to ws7 and the reveal finished
+        // over the dev terminal's page.
+        if (nav.launching || nav.revealingWindow) {
             console.log("syncWorkspace: ignoring switch to", wsId,
-                        "- launch in flight (grab handover, see comment)")
+                        "- launch/reveal in flight (grab handover, see comment)")
             return
         }
 
@@ -484,6 +675,13 @@ Item {
                         // That cost hours of misdiagnosis — it looked like a
                         // Flatpak/GPU problem and was neither.
                         state = "app_running"
+                        // T-025: hold the hard cut open. This must come while
+                        // `state` is already "app_running" and BEFORE
+                        // `launching` is cleared, so `steppedAside` is true
+                        // across the whole handover — see the note above and
+                        // the `revealingWindow` block for why a single frame
+                        // with both false is a Kodi black screen.
+                        beginWindowReveal()
                         launching = false
                         launchingLabel = ""
                         launchTimeout.stop()
@@ -1155,6 +1353,12 @@ Item {
         // exactly where you are, with the bar up and that workspace's bubble
         // selected.
         closeAppsOnActiveWorkspace()
+        // T-025's close half. Deliberately AFTER the close and not gating it —
+        // this plays alongside the SIGTERM rather than delaying it, so the
+        // droplet shutting over the window covers exactly the time the window
+        // takes to die, and Home never waits on an animation. See
+        // contractWindowReveal.
+        contractWindowReveal()
         requestBarFocus()
         logTransition(from, "selector", "(home / focusbar — apps on this workspace closed)")
     }
@@ -1351,6 +1555,13 @@ Item {
         // then happens with something on screen at every instant.
         launching = true
         launchingLabel = tile.label
+
+        // Seed the reveal at the tile that was pressed, so the app appears to
+        // grow out of the thing the user chose rather than out of the middle of
+        // the screen. Recorded here because this is the only place that knows a
+        // launch came from a tile at all — a window arriving from autostart or a
+        // script leaves this at -1 and seeds from its own centre. See T-025.
+        revealSeedTile = focusedTile
         launchTimeout.restart()
 
         const hasWindow = countWindowsOnActiveWorkspace() > 0

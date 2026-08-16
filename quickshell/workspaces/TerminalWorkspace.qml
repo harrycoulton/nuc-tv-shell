@@ -30,6 +30,14 @@
 //
 // It runs in both directions off `revealed`, so leaving a terminal workspace
 // closes the droplets over the panes before the page swaps.
+//
+// ---- Where the mechanism actually lives now (2026-08-16, T-025) ----
+//
+// All of the above is `components/WindowReveal.qml`. It was generalised out of
+// here when app windows needed exactly the same treatment, and this file kept
+// the one thing that is genuinely terminal-specific: working out where the
+// panes ARE. Do not re-inline the droplet code — two copies of it is how the
+// mask and the rim drifted apart in the first version.
 
 import QtQuick
 import "root:/"
@@ -49,7 +57,7 @@ Item {
 
     // The mask ContentGrid punches its backdrop with. White = covered,
     // transparent = revealed, and ContentGrid inverts it.
-    property alias holeMask: maskLayer
+    property alias holeMask: paneReveal.holeMask
 
     // ---- Pane geometry ----
     //
@@ -110,129 +118,18 @@ Item {
         return (live && live.length > 0) ? live : fallbackRects
     }
 
-    // ---- The mask ----
+    // ---- The droplets ----
     //
-    // Never drawn directly — ContentGrid uses it as an inverted mask source, so
-    // every white pixel here is a pixel of backdrop that gets removed and a
-    // pixel of terminal that shows through.
-    Item {
-        id: maskLayer
+    // Everything about how a hole is cut, grown and rimmed lives in
+    // WindowReveal. No seed is given, so each pane materialises in place from
+    // its own centre outward — which is what a page arrival should look like.
+    // (An app window seeds at the tile that launched it instead; same
+    // component, different seed. See ContentGrid.)
+    WindowReveal {
+        id: paneReveal
         anchors.fill: parent
-        visible: false
-        layer.enabled: true
-
-        Repeater {
-            model: root.paneRects
-
-            delegate: Item {
-                required property int index
-                required property var modelData
-
-                GlassReveal {
-                    id: reveal
-                    revealed: root.revealed
-                    index: parent.index
-                    stagger: Theme.revealStagger
-                    inDuration: Theme.revealIn
-                    outStagger: Theme.revealOutStagger
-                    outDuration: Theme.revealOut
-                }
-
-                // Same droplet curve the tiles and the bubbles use, so the
-                // whole shell expands at one rate.
-                readonly property real f: 0.12 + 0.88 * Math.pow(reveal.progress, 0.75)
-                readonly property real dw: Math.max(2, modelData.w * f)
-                readonly property real dh: Math.max(2, modelData.h * f)
-
-                // Starts as a circle, ends as the window's own rounded
-                // rectangle. That end state matters: any mismatch leaves a
-                // sliver of backdrop over the pane's corners at rest.
-                readonly property real dr:
-                    root.hyprRounding
-                    + (Math.min(dw, dh) / 2 - root.hyprRounding) * (1.0 - reveal.progress)
-
-                // Exposed so the rim layer can ride the same numbers rather
-                // than recomputing them and drifting.
-                readonly property real dx: modelData.x + (modelData.w - dw) / 2
-                readonly property real dy: modelData.y + (modelData.h - dh) / 2
-
-                Rectangle {
-                    x: parent.dx
-                    y: parent.dy
-                    width: parent.dw
-                    height: parent.dh
-                    radius: parent.dr
-                    color: "white"
-                    // Gone entirely at p=0 so a fully-covered page has no
-                    // stray 2px dot in the middle of each pane.
-                    opacity: reveal.progress > 0.001 ? 1.0 : 0.0
-                }
-            }
-        }
-    }
-
-    // ---- The rim ----
-    //
-    // Drawn normally, over the masked backdrop, so it reads as the meniscus at
-    // the edge of the hole. Two rings: a bright inner hairline and a wider,
-    // softer khaki bloom just outside it.
-    //
-    // It fades out as the droplet completes — at rest there is no ring around
-    // a terminal pane, only the pane.
-    Repeater {
-        model: root.paneRects
-
-        delegate: Item {
-            required property int index
-            required property var modelData
-
-            GlassReveal {
-                id: rimReveal
-                revealed: root.revealed
-                index: parent.index
-                stagger: Theme.revealStagger
-                inDuration: Theme.revealIn
-                outStagger: Theme.revealOutStagger
-                outDuration: Theme.revealOut
-            }
-
-            readonly property real p: rimReveal.progress
-            readonly property real f: 0.12 + 0.88 * Math.pow(p, 0.75)
-            readonly property real dw: Math.max(2, modelData.w * f)
-            readonly property real dh: Math.max(2, modelData.h * f)
-            readonly property real dr:
-                root.hyprRounding + (Math.min(dw, dh) / 2 - root.hyprRounding) * (1.0 - p)
-            readonly property real dx: modelData.x + (modelData.w - dw) / 2
-            readonly property real dy: modelData.y + (modelData.h - dh) / 2
-
-            // Present through the middle of the sweep and gone at both ends:
-            // nothing to see before the droplet exists, and nothing left
-            // ringing the pane once it has arrived.
-            readonly property real rimAlpha: Math.sin(Math.PI * Math.min(1, Math.max(0, p)))
-
-            // Soft outer bloom.
-            Rectangle {
-                x: parent.dx - Theme.sf(10)
-                y: parent.dy - Theme.sf(10)
-                width: parent.dw + Theme.sf(20)
-                height: parent.dh + Theme.sf(20)
-                radius: parent.dr + Theme.sf(10)
-                color: "transparent"
-                border.width: Math.max(1, Theme.sf(10))
-                border.color: Qt.rgba(0.741, 0.718, 0.420, 0.20 * parent.rimAlpha)
-            }
-
-            // Bright meniscus.
-            Rectangle {
-                x: parent.dx
-                y: parent.dy
-                width: parent.dw
-                height: parent.dh
-                radius: parent.dr
-                color: "transparent"
-                border.width: Math.max(1, Theme.sf(3))
-                border.color: Qt.rgba(0.88, 0.84, 0.48, 0.85 * parent.rimAlpha)
-            }
-        }
+        rects: root.paneRects
+        revealed: root.revealed
+        rounding: root.hyprRounding
     }
 }

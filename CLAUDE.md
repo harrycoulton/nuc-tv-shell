@@ -60,6 +60,13 @@ only what is true for *every* task. Everything else is a pointer.
 Code lives in `hyprland/config/*.lua`, `quickshell/{shell.qml,components,shaders}`,
 `system/`, `apps/`, `vpn/`. `hyprland/` is symlinked live to `~/.config/hypr`.
 
+**Animating something the compositor owns** — an app window, a terminal pane —
+goes through `components/WindowReveal.qml`. We cannot scale or fade a window on
+a layer below ours, but we sit on top of it, so the grid's backdrop COVERS it
+and a droplet-shaped hole is grown in the cover. Do not write a second one, and
+do not "fix" it into an overlay grown on top of the window: an overlay can be
+misaligned with the thing it covers (it once was, by 171px), a hole cannot.
+
 ## Workspace order
 
 **Media, Audio, Gaming, PC, Terminal, Util**, plus a temporary **Dev** scratch at 7.
