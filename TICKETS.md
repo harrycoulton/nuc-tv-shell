@@ -1457,7 +1457,7 @@ down a category list (and Power is dead — T-045).
 
 ---
 
-### [ ] T-048: Network and Bluetooth as usable lists
+### [~] T-048: Network and Bluetooth as usable lists
 
 **Description**: The user's call, 2026-08-16, asked which part of Wi-Fi and
 Bluetooth was the problem: **"the list is unusable"** — networks and devices
@@ -1485,13 +1485,86 @@ unjoinable network *say so* rather than silently failing; actually typing a
 password is a bigger piece of work and is not what the user asked for here.
 
 **Acceptance criteria**:
-- [ ] Connected / saved / available are visually distinct groups
-- [ ] Signal strength is a graphic, legible from the couch
-- [ ] Bluetooth's scan shows progress and its result
-- [ ] The Wi-Fi radio toggle cannot be hit by a mis-aimed press
-- [ ] Reviewed as a screenshot at 1440p at TV viewing distance
+- [x] Connected / saved / available are visually distinct groups
+- [x] Signal strength is a graphic, legible from the couch
+- [x] The Wi-Fi radio toggle cannot be hit by a mis-aimed press — it moved to
+      its own "Controls" group behind a drill-down, and still confirms
+- [x] Selecting a device opens its actions instead of acting
+- [x] Wi-Fi passwords can be typed (`OnScreenKeyboard.qml`)
+- [x] Audio Output got the same treatment
+- [ ] Bluetooth's scan shows progress and its result — it says
+      "Scanning…  (up to 30s)" and cannot be killed by the poll any more, but
+      there is no progress indication beyond the word. Finish with T-047.
+- [ ] Reviewed at TV viewing distance by the user, not just in a screenshot
+
+**Built 2026-08-16** (commit `6f6c0e9`) — the panel is a three-level page
+stack (root / list / item), Left pops one level at any depth, headers are inert
+and the cursor steps over them. Row and category slots became measured tables
+because headers are shorter than rows and the old `i * (h + gap)` overflowed
+the panel once a section had several groups.
+
+**Still open here**: nothing pairs a NEW bluetooth device — scan finds them and
+they appear under Paired, but `bluetoothctl pair` needs an agent for anything
+that asks for a PIN. Out of scope until something actually needs it.
 
 **Dependencies**: T-045. Overlaps T-047 — coordinate, they touch the same rows.
+Spawned T-050 (WiiM Plus as an audio output).
+
+---
+
+### [ ] T-050: Play to a WiiM Plus from the Audio Output list
+
+**Description**: The user wants the NUC to be able to send audio to a **WiiM
+Plus** network streamer (raised 2026-08-16, as a subtask of the Audio Output
+rework in T-048). Today the Audio Output section lists only local PipeWire
+sinks — the HDMI output and whatever USB device is plugged in — so a network
+renderer cannot be selected at all.
+
+**The approach, and why**: do NOT write a WiiM integration. The WiiM Plus
+speaks **AirPlay 2**, Chromecast, DLNA/UPnP and Spotify Connect, and PipeWire
+can already publish a discovered AirPlay receiver as an ordinary sink via
+`libpipewire-module-raop-discover`. If that module is loaded, the WiiM shows up
+in `pactl list sinks` on its own — which means it appears in the util menu's
+Audio Output list with **no QML change at all**, and the existing "Use this
+output" action (which also moves already-playing streams) does the right thing.
+
+Getting the discovery right is the whole ticket; the UI is already built.
+
+**What to do**:
+- Confirm the WiiM's AirPlay receiver is enabled and visible on the LAN:
+  `avahi-browse -rt _raop._tcp` should list it. If nothing appears, check that
+  the NUC and the WiiM are on the same subnet — note the NUC runs a **NordVPN
+  killswitch**, and LAN discovery over mDNS is exactly the kind of traffic that
+  gets dropped. `nordvpn set lan-discovery on` may be required; verify against
+  `docs/SYSTEM.md`'s VPN section before changing anything there.
+- Load the module — as a PipeWire *config drop-in*, not `pactl load-module`,
+  which does not survive a restart:
+  `~/.config/pipewire/pipewire.conf.d/50-raop-discover.conf` adding
+  `libpipewire-module-raop-discover` to `context.modules`. Keep it in the repo
+  under `system/` and symlink, the way `hyprland/` is done.
+- Verify the sink appears: `./system/settings.sh get audio` must list it. That
+  is the real acceptance test and it needs no screen.
+- Then check the util page shows it under **Available** and that selecting it
+  moves playback.
+- **Latency is the thing that will bite.** AirPlay buffers heavily — expect
+  ~1-2s. Fine for Mixxx practice or background listening, useless for Kodi
+  video, where it would put lip-sync badly out. Decide whether to mark the
+  sink as unsuitable for the Media workspace, or just document it.
+- If RAOP discovery turns out not to work, the fallback is UPnP/DLNA push
+  (the WiiM is a renderer), which is a genuinely bigger piece of work — a
+  control point, not a sink. Reassess rather than pressing on.
+
+**Acceptance criteria**:
+- [ ] `avahi-browse -rt _raop._tcp` finds the WiiM from the NUC
+- [ ] The WiiM appears in `./system/settings.sh get audio`
+- [ ] It is listed under **Available** in Audio Output and selecting it moves
+      currently-playing audio, not just the next stream
+- [ ] It survives a reboot (config drop-in, not a runtime module load)
+- [ ] Measured latency written down, and a note on whether it is usable for
+      video
+- [ ] No regression: HDMI is still the default sink on boot
+
+**Dependencies**: T-048 (the Audio Output list it plugs into — already built)
 
 ---
 
