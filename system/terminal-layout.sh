@@ -136,15 +136,102 @@ log "Launching top-right pane (splits left/right via dwindle; Blinking Eye ASCII
 spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-1 --hold -e $SCRIPT_DIR/blinking-eye/eye-loop.sh"
 sleep 0.4
 
-# Focus nuc-user-terminal-1 so dwindle splits the right pane rather than
+# ---- Focus the right pane, and PROVE it landed ----
+#
+# dwindle splits the FOCUSED window's node, so this single dispatch is what
+# decides the whole layout. It used to be fire-and-forget:
+#
+#     hyprctl dispatch "...focus..." >/dev/null 2>&1 || true
+#     sleep 0.1
+#
+# — output discarded, failure swallowed by `|| true`, and 0.1s of blind hope
+# that focus had landed before the next spawn. When it had not, term3 split the
+# pane that was still focused (the AI one) and the layout came out MIRRORED:
+# Claude squeezed into a top-left QUARTER and the decorative eye given the
+# entire full-height right column, which is the exact opposite of this file's
+# own header. That is the state ws5 was found in on 2026-08-16, and it had been
+# blamed on building off-screen once already — the workspace switch above was
+# added for it and did not fix it, because this was the real cause.
+#
+# The dispatch form itself is fine and was verified empirically (the autogen
+# stub types it as `fun(...)` and documents nothing): a bogus title answers
+# "warning: hl.focus: window not found", so the call parses and acts. It is the
+# TIMING that was never checked.
+#
+# So: poll until the compositor agrees, and fail loudly rather than silently
+# building the wrong layout.
+focus_and_confirm() {
+    local title="$1"
+    local out
+    out="$(hyprctl dispatch "hl.dsp.focus({ window = 'title:$title' })" 2>&1)"
+    case "$out" in
+        *"not found"*|*error*)
+            log "WARNING: focus dispatch for $title said: $out" ;;
+    esac
+
+    for _ in $(seq 1 30); do
+        if [ "$(hyprctl activewindow -j 2>/dev/null | jq -r '.title // empty')" = "$title" ]; then
+            return 0
+        fi
+        sleep 0.1
+    done
+
+    log "WARNING: $title never took focus — the split order is not guaranteed"
+    log "         and the layout may come out mirrored. See the note above."
+    return 1
+}
+
+# Focus nuc-user-terminal-1 so dwindle splits the RIGHT pane rather than
 # nuc-ai-terminal. With split_width_multiplier = 1.1 in hyprland/config/misc.lua,
 # the right pane splits top/bottom rather than side-by-side on both 1440p and 4K.
-hyprctl dispatch "hl.dsp.focus({ window = 'title:nuc-user-terminal-1' })" >/dev/null 2>&1 || true
-sleep 0.1
+focus_and_confirm nuc-user-terminal-1 || true
 
 log "Launching bottom-right pane (splits the right pane top/bottom; normal user terminal)..."
 spawn_silent "kitty --config $KITTY_CONF --title nuc-user-terminal-2"
 sleep 0.4
+
+# ---- Assert the right pane stacked, instead of hoping dwindle chose to ----
+#
+# This is the fix that finally made ws5 deterministic (2026-08-16), and the
+# important part is what it REPLACES: three rounds of tuning
+# `dwindle.split_width_multiplier` (0.85 -> 1.0 -> 1.1), each justified by a
+# different reading of when dwindle splits side-by-side.
+#
+# That lever does not control this split. Measured on hardware the same day:
+# rebuilding ws5 at 1.1 and at 0.75 produced the IDENTICAL wrong result, three
+# columns of 1246 / 604 / 616. No two aspect-ratio models even agree on which
+# value should have worked, and `preserve_split = true` is a strong candidate
+# for why — the right half inherits its parent's orientation regardless of the
+# multiplier. So the multiplier was left at 1.1 and the geometry is now
+# asserted directly rather than predicted.
+#
+# `hl.dsp.layout('togglesplit')` flips the FOCUSED window's parent split. Form
+# verified empirically — `hl.dsp.layout('dwindle','togglesplit')` answers
+# "Unknown dwindle layoutmsg: dwindle", so the message is the first and only
+# argument.
+#
+# ⚠ Focus has to be REAL for this to hit the right node. `hyprctl activewindow`
+# reports the last-focused window even while Quickshell holds the exclusive
+# keyboard grab in its selector state, so it will happily report success
+# against a window on another workspace — that is exactly how the first
+# attempts at this silently toggled the split of the dev terminal on ws7. Hence
+# focus_and_confirm, and hence the geometry re-check afterwards, which is the
+# only thing that actually proves it worked.
+if [ "$(clients_on_ws5 | jq 'length')" -eq 3 ]; then
+    same_row=$(clients_on_ws5 | jq -r '
+        [ .[] | select(.title | startswith("nuc-user-terminal")) | .at[1] ]
+        | if length == 2 and .[0] == .[1] then "yes" else "no" end')
+
+    if [ "$same_row" = "yes" ]; then
+        log "Right pane came out side-by-side — flipping it to stacked."
+        if focus_and_confirm nuc-user-terminal-2; then
+            hyprctl dispatch "hl.dsp.layout('togglesplit')" >/dev/null 2>&1 || true
+            sleep 0.4
+        else
+            log "WARNING: could not focus nuc-user-terminal-2, leaving the split as it is."
+        fi
+    fi
+fi
 
 # ⚠ Do NOT focus the AI pane from here.
 #
@@ -179,9 +266,40 @@ if [ -n "$START_WS" ]; then
     fi
 fi
 
+# ---- Check the SHAPE, not just the count ----
+#
+# Three terminals in the wrong places counted as success for months. The
+# mirrored build this script was found producing had all three panes present
+# and passed the count check below cleanly, so nothing ever said the layout was
+# wrong — it just looked wrong on the TV, which is a bad way to find out.
+#
+# The contract from this file's header: the AI pane is the FULL-HEIGHT LEFT
+# half, the other two are stacked on the right. So the AI pane must be the
+# tallest, and must start left of both others.
+check_layout() {
+    local js; js="$(clients_on_ws5)"
+    local ai_h ai_x other_max_h other_min_x
+    ai_h=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-ai-terminal") | .size[1]] | first // 0')
+    ai_x=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-ai-terminal") | .at[0]] | first // 99999')
+    other_max_h=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-ai-terminal") | .size[1]] | max // 0')
+    other_min_x=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-ai-terminal") | .at[0]] | min // 0')
+
+    if [ "$ai_h" -le "$other_max_h" ] || [ "$ai_x" -ge "$other_min_x" ]; then
+        log "WARNING: layout is MIRRORED or otherwise wrong."
+        log "         nuc-ai-terminal is ${ai_h}px tall at x=${ai_x};"
+        log "         the tallest other pane is ${other_max_h}px and the leftmost is at x=${other_min_x}."
+        log "         Expected the AI pane to be the tallest AND the leftmost —"
+        log "         see the focus_and_confirm note above."
+        return 1
+    fi
+    log "Layout OK — AI pane is the full-height left half (${ai_h}px at x=${ai_x})."
+    return 0
+}
+
 final_count=$(clients_on_ws5 | jq 'length')
 if [ "$final_count" -eq 3 ]; then
     log "Done — 3 terminals on workspace $WS."
+    check_layout || true
 else
     log "WARNING: expected 3 terminals on workspace $WS, found $final_count. Check 'hyprctl clients -j' manually."
 fi
