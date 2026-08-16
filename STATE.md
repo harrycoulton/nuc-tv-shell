@@ -93,7 +93,54 @@ Three separate causes, all fixed:
   nothing showed it until a restart turned the whole background black. See
   `CLAUDE.md`.
 
-Nothing else is in flight.
+Nothing else is in flight from the visual pass.
+
+### In flight — Phase 6, the Util menu (2026-08-16)
+
+The user's call: the util menu "doesn't really work that well, isn't really
+hooked up that well, and the activate isn't that good", plus a request for
+**Power / Reboot / Reload Quickshell** buttons along the top of it. Scoped into
+**T-045** (things that are actually broken), **T-046** (the top action row) and
+**T-047** (activation model and feedback), in that order. After that, **T-025**
+— application windows currently appear as a hard cut and should materialise on
+the shell's droplet curve.
+
+**hyprglass went live on 2026-08-16** — the user ran `hyprpm add`/`enable`
+themselves and `hyprctl plugin list` now reports it (v1.0.0). `hyprglass.lua`
+needed no change; it started applying the moment the plugin loaded. The
+terminal panes visibly improved. T-047's visual pass was deliberately held
+until this landed, at the user's call.
+
+**The launch flash is fixed.** Pressing Enter on a tile used to show the
+TERMINAL page for a beat before the app appeared. It was a real compositor
+switch, not a modelling error — proven by polling `hyprctl activeworkspace`
+next to `nav dump` across a launch. `launching` drops the bar's keyboard grab
+before the app starts (the Kodi black-screen fix — do not touch it), Hyprland
+must then hand focus to some real window, the only ones alive are the
+terminals, so it follows them to workspace 5 until the app maps.
+`syncWorkspace()` now ignores workspace events while `launching` is set, so the
+page stops following that wander; the compositor still blips, invisibly, behind
+the grid backdrop that a launch keeps up on purpose. Only reproduces when a
+window exists on another workspace, which is why it looked intermittent.
+Verified on a Chromium kiosk launch, which also came up at the full 2560x1440
+fullscreen=2 — the grab handover is still healthy.
+
+Two findings from that scoping worth not re-deriving:
+
+- **Every `settings.sh get` is correct.** All eight sections were exercised from
+  a terminal on 2026-08-16 and return live, sane JSON. The util menu's problems
+  are in the *writes* and in the QML, not in the backend reads.
+- **`hyprctl keyword` does not work on this build.** It answers "keyword can't
+  work with non-legacy parsers. Use eval." and exits 0, so every write in the
+  util menu's System section and all of Display had never applied anything. The
+  working form is `hyprctl eval 'hl.config({ decoration = { rounding = 24 } })'`
+  — nested options nest as tables. Fixed in `settings.sh`, each one checked
+  against `hyprctl getoption`.
+- **A bad `hyprctl dispatch` errors loudly**, it does not silently return ok —
+  `CLAUDE.md` rule 7 said the opposite and has been corrected. The string form
+  is evaluated as Lua: `dispatch workspace 5` is a syntax error and
+  `dispatch exit` is `hl.dispatch(nil)`. What *is* silent is an unknown window
+  rule key. Don't conflate them.
 
 ---
 

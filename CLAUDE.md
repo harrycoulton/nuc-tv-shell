@@ -34,8 +34,14 @@ only what is true for *every* task. Everything else is a pointer.
 6. **Check Quickshell's API before writing QML.** It is not plain Qt Quick.
    <https://quickshell.outfoxxed.me>
 7. **Hyprland here is Lua-configured** (0.56.2), not hyprlang `.conf`. Dispatch
-   is `hl.dsp.focus({workspace = N})`. The string form
-   `hyprctl dispatch workspace N` returns `ok`, logs a WARN, and does nothing.
+   is `hl.dsp.focus({workspace = N})`. `hyprctl dispatch X` is wrapped as
+   `hl.dispatch(X)` and evaluated as Lua, so the classic string form **errors**
+   — corrected 2026-08-16, this file previously said it returned `ok` silently:
+   - `hyprctl dispatch workspace 5` → `')' expected near '5'` (a syntax error)
+   - `hyprctl dispatch exit` → `hl.dispatch: expected a dispatcher` (bare word
+     is a nil global). Write `hyprctl dispatch "hl.dsp.exit()"`.
+   So read hyprctl's stdout: a bad dispatch says so. What *is* silent is a bad
+   **window rule** key — see `windowrules.lua`. Don't conflate the two.
 
 ## Where things are
 

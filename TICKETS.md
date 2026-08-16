@@ -626,7 +626,77 @@ AFTER=$(hyprctl activeworkspace -j | jq '.id')
 
 ## Phase 5: Visual Polish — Shaders & Animations
 
-### [ ] T-021: Glass material via hyprglass + ambient background via hyprglaze
+### [~] T-021: Glass material via hyprglass + ambient background via hyprglaze
+
+> **hyprglass is LIVE as of 2026-08-16.** The user installed it by hand; the
+> compositor confirms it:
+>
+> ```
+> $ hyprctl plugin list
+> Plugin hyprglass by Hyprnux:
+>         Version: 1.0.0
+>         Description: Apple-style Liquid Glass effect
+> ```
+>
+> First impression from the user: the terminal panes "instantly looked better
+> and glassier". `hyprland/config/hyprglass.lua` needed no edit — it was already
+> written and guarded, and started applying the moment the plugin loaded.
+>
+> **What this ticket still owes**: hyprglaze (the ambient background) is not
+> installed and may not be needed at all — the animated background is a
+> Quickshell shader and has been the whole time. Decide whether to drop that
+> half of the ticket rather than installing a second plugin to do a job that is
+> already done. The performance criteria below are also unmeasured now that the
+> plugin is actually running; blur is the #1 cost lever on this iGPU.
+>
+> **Before this**: `hyprctl plugin list` returned "no plugins loaded" and
+> `~/.local/share/hyprpm` did not exist, so the whole of `hyprglass.lua` had
+> been returning at its own nil-guard since it was written on 2026-08-15 — the
+> guard doing its job, with nothing in the repo saying so. Every glass surface
+> on screen was, and inside the grid still is, Quickshell-side.
+
+**How it was installed — hyprpm needs sudo, so this is a user-run sequence**
+(verified against the plugin's README, <https://github.com/hyprnux/hyprglass>):
+
+```bash
+hyprpm update                                        # headers for the RUNNING Hyprland
+hyprpm add https://github.com/hyprnux/hyprglass
+hyprpm enable hyprglass
+hyprpm reload
+```
+
+**Then verify it actually loaded** — this is the whole point, and the step that
+was missed last time. Note the two different tools: `hyprpm` is the plugin
+*manager* and does the install, `hyprctl` asks the *running compositor* what it
+actually has. `hyprpm list` only reports the manager's own bookkeeping, and the
+two disagreeing is exactly the failure mode this ticket recorded:
+
+```bash
+hyprctl plugin list     # must name hyprglass; "no plugins loaded" means it did not
+```
+
+Notes, in the order they are likely to bite:
+
+- **Each hyprglass release targets one Hyprland API version.** This box is
+  **0.56.2**. If the build or load complains about a version/hash mismatch, the
+  documented escape is `HYPRGLASS_SKIP_VERSION_CHECK=1` — but it has to be in
+  **Hyprland's own environment**, not the shell you type in, so it goes in the
+  compositor's env, not in front of the command.
+- **`hyprland/config/hyprglass.lua` is already written and already guarded**
+  (`if not hl.plugin or not hl.plugin.hyprglass then return end`, which matches
+  the pattern the plugin's README asks for). Nothing needs editing — the moment
+  the plugin loads, that file starts applying. A `hyprctl reload` after is
+  enough.
+- **Wind the blur back if the shell drops frames.** That file sets
+  `blur_strength = 3.0` with `blur_iterations = 3`, above the plugin's own
+  2.0/3 defaults, on an Iris Plus 640 driving 1440p. The two multiply into the
+  real cost and blur is the #1 lever in CLAUDE.md's optimisation order.
+- **It will not glass the util menu's rows**, and that is not a fault to chase.
+  hyprglass works per SURFACE; the whole util page lives inside the single
+  `nuc-tv-shell-grid` layer surface, which `hyprglass.lua` deliberately
+  excludes (glassing it would frost the entire screen). What it *will* glass:
+  the selector bar's pill, the ws4 dock, Rofi, the terminal panes, and app
+  windows — which is what T-025 benefits from.
 
 **Description**: Install and configure the Hyprland plugin stack for the visual identity. The glass material is handled by **hyprglass** (compositor-level blur/refraction/diffraction on transparent windows) and the animated background by **hyprglaze**. This replaces custom QML shaders for these effects — the compositor handles it, Quickshell just needs transparent surfaces.
 
@@ -851,47 +921,101 @@ cat /tmp/vpn-status.json
 
 ---
 
-### [ ] T-025: App launch/close animation
+### [ ] T-025: App windows liquid-glass in on open
 
-**Description**: Animate app launches (tile expands to fullscreen) and closes (fullscreen contracts back to tile with smoke trail).
+**Rewritten 2026-08-16.** The original text described a QML overlay that grows
+from the tile rect to fullscreen and a smoke trail on close, and listed
+`xhos/hyprfx` as a reference. Both premises are now wrong: the smoke workstream
+was superseded by the liquid-glass language (see `docs/GLASS.md`), and the
+mechanism the terminal workspace already uses is strictly better than a growing
+overlay. The old text is preserved in `docs/TICKETS-ARCHIVE.md` if it is ever
+needed.
+
+**Description**: An application window — Dolphin, Kodi, a Chromium kiosk —
+currently appears as a **hard cut**. It should materialise on the same liquid
+droplet curve as everything else in the shell.
+
+**Why nothing animates today** (diagnosed 2026-08-16, not assumed):
+- Hyprland's `windowsIn` **is** enabled and live — `hyprctl animations -j`
+  reports `windowsIn enabled:true speed:5 bezier:nucOutBack style:'popin 88%'`.
+  A 12% pop is nearly invisible on a 1440p TV from the couch, and it is the
+  wrong material anyway.
+- The visible cut is **Quickshell's**, not the compositor's. On `openwindow`,
+  `NavigationController` sets `state = "app_running"` in the same tick, and
+  `shell.qml`'s `contentHidden` binding drops `ContentGrid.visible` to false
+  **instantly**. The grid's opaque backdrop vanishes in one frame and whatever
+  the compositor was doing underneath is invisible until that moment. Any amount
+  of Hyprland-side tuning is fighting that hard cut, so **the animation has to
+  be Quickshell-side.**
+- **`hyprglass` is NOT loaded** — `hyprctl plugin list` says "no plugins loaded"
+  and `~/.local/share/hyprpm` does not exist, so `hyprland/config/hyprglass.lua`
+  has been returning at its own nil-guard the whole time. Do **not** make this
+  ticket depend on it (and it cannot be installed from an agent session — hyprpm
+  shells out to sudo). See T-021.
+
+**The mechanism — reuse `TerminalWorkspace`, don't invent one**:
+`workspaces/TerminalWorkspace.qml` already solves exactly this problem for the
+kitty panes: the panes are real Hyprland windows on a lower layer, so the grid's
+backdrop **stays covering the screen** and an expanding droplet-shaped hole is
+punched in it per window, with a liquid rim riding the hole's edge. Symmetric on
+the way out. That is a *reveal*, not an overdraw, so it can never be misaligned
+with the thing it is revealing the way a separate growing overlay was.
 
 **What to do**:
-- On app launch:
-  - Capture the focused tile's position and size
-  - Create an overlay that starts at the tile's rect
-  - Animate: position/size from tile rect to fullscreen (0,70 to 1920,1080 accounting for selector bar)
-  - Use a liquid stretch effect (slight overshoot at the end, like glass stretching)
-  - Duration: ~300ms
-  - At animation end: show the actual app window, remove overlay
-- On app close (Escape):
-  - Capture the fullscreen area
-  - Animate: size from fullscreen back to the tile's rect
-  - Add a subtle smoke trail (reuse smoke shader from T-023 at low intensity, or use hyprfx if available)
-  - Duration: ~250ms
-  - At animation end: show the grid, remove overlay
-- Prevent flicker: time the overlay-to-real-window swap carefully
-- Reference: `liixini/shaders` for the smoke GLSL, `xhos/hyprfx` for compositor-level effects
+- Generalise the terminal reveal into a component (working name
+  `WindowReveal.qml`) taking a list of rects, a progress source and a direction.
+  `TerminalWorkspace` becomes a caller of it, not a fork of it.
+- Hold the hard cut open: `contentHidden` must not flip until the reveal has
+  run. Add a `revealingWindow` phase between `launching` and `app_running` and
+  key the grid's visibility off it.
+  ⚠ **`steppedAside` ordering is load-bearing** — see the comment in
+  `NavigationController`'s `openwindow` handler. There must never be a frame
+  where both `launching` and `state === "app_running"` are false, or the bar
+  reclaims its exclusive zone and Kodi's surface is resized and never recovers.
+  Whatever the new phase is, it must be in that disjunction from the first frame.
+- Get the window's rect from `hyprctl clients` (`system/window-manager.sh list`
+  already emits `x/y/w/h`), the way `nav.paneRectCache` does. **Not** from
+  `Hyprland.toplevels[].lastIpcObject` — it is not refreshed when the compositor
+  resizes a window. Fetch once, off the critical path.
+- Seed the droplet at the **launching tile's** centre so the app appears to grow
+  out of the thing that was pressed, and fall back to screen centre for windows
+  that arrive from outside the shell (autostart, a script).
+- Reuse `GlassReveal`'s curve and `Theme.reveal*` timings so this cannot drift
+  from the tiles and the util cards.
+- Close is the same run in reverse, gated on `closewindow` — but only where the
+  grid is coming back. Do **not** animate on the terminal workspaces.
+- Leave `windows` (resize) **off**. That leaf is the Kodi black-screen bug class;
+  `windowsIn`/`windowsOut` are renderer-side and are not. See `animations.lua`.
 
 **Acceptance criteria**:
-- [ ] Launching an app shows a smooth expansion animation from tile to fullscreen
-- [ ] Closing an app shows a smooth contraction animation back to tile
-- [ ] Close animation has subtle smoke trail
-- [ ] No visible flicker between animation overlay and actual app window
-- [ ] Animations feel liquid/organic, not mechanical
-- [ ] 60fps
-- [ ] Works for all app types (Kodi, Chromium kiosk, Steam, Mixxx)
+- [ ] Opening Dolphin from the Gaming tile shows the window materialise through
+      an expanding liquid droplet, seeded at the tile that was pressed
+- [ ] The droplet's rim reads as glass, on the same curve as the tile reveal
+- [ ] No frame of bare Hyprland background at any point in the handover
+- [ ] Kodi still launches fullscreen at the full screen size and does **not**
+      black-screen — check `hyprctl clients -j` reports the full monitor size,
+      not 2550x1397
+- [ ] Chromium kiosk (15-20s to map) still shows "Opening…" for the whole wait,
+      then reveals — the reveal is on the map, not on the keypress
+- [ ] Terminal workspace panes are unchanged — same reveal as before the refactor
+- [ ] Escape from an app contracts back rather than cutting
+- [ ] No regression in switching snappiness; nothing new shells out per keypress
 
 **Tests**:
 ```bash
-# Screen record and review:
-wf-recorder -f launch-test.mp4
-# Launch Kodi, close Kodi, launch YouTube, close YouTube
-# Review: smooth expansion/contraction, no flicker
+# The reveal is ~500ms and grim takes ~250ms, so burst rather than single-shot
+# (CLAUDE.md), or stretch Theme.revealIn while testing.
+for i in $(seq 1 6); do grim /tmp/open-$i.png; done
 
-# Stress test: rapid launch/close cycles (Enter, wait 3s, Escape) x 10
+# Kodi geometry — the regression that matters
+hyprctl clients -j | python3 -c "import json,sys; [print(c['class'], c['size']) for c in json.load(sys.stdin)]"
+
+# Rapid launch/close x10, then confirm no orphaned windows and the state
+# machine is back where it started
+quickshell ipc -i "$ID" call nav dump
 ```
 
-**Dependencies**: T-023
+**Dependencies**: none blocking. Explicitly **not** dependent on T-021/hyprglass.
 
 ---
 
@@ -1184,6 +1308,261 @@ echo "RSS after 24hr: ${RSS_24HR}KB"
 ---
 
 
+
+## Phase 6: Util Menu
+
+Raised by the user 2026-08-16: "the utils menu just doesn't really work that
+well, and it isn't really hooked up that well, and the activate isn't that
+good." Split into three so they can go in one at a time — **T-045 first**, it is
+the one where things are actually broken. All three touch
+`quickshell/workspaces/UtilWorkspace.qml` and `system/settings.sh`, so don't run
+them in parallel sessions.
+
+**What was verified on 2026-08-16, so it doesn't get re-investigated:** every
+`settings.sh get <section>` returns correct live JSON — audio, network,
+bluetooth, vpn, display, system, power and wallpaper all exercised from a
+terminal, all exit 0 with sane data. **The reads are fine. The problems are in
+the writes and in the QML.**
+
+---
+
+### [ ] T-045: Util menu — make every action actually work
+
+**Description**: Several util actions are dead or double-fire. Fix them, and
+prove each one from a terminal before believing the UI.
+
+**The bugs, in severity order**:
+
+1. **The confirm gate can never be satisfied — the whole Power section is
+   dead.** `handleKey()` starts with `armed = ""` on *every* keypress, then
+   calls `activateRow()`, which arms on `armed !== r.action`. So the second
+   Enter clears the arm before re-checking it and just re-arms. Reboot, Shut
+   down and Log out can be pressed forever and never fire. Fix by clearing
+   `armed` on *navigation* keys only, never on the activate key, and give the
+   armed state a timeout so it does not stay hot indefinitely.
+
+2. **"Reload shell" is a documented no-op.** `do_system reload-shell` runs
+   `touch .../shell.qml`, and `CLAUDE.md` records that touch does **not** reload
+   Quickshell — it logs "Ignoring file change with unchanged content". Replace
+   it with the IPC call (`nav reload` was added to `shell.qml`'s IPC handler on
+   2026-08-16, currently uncommitted) or a real restart, and see T-046 which
+   needs the same primitive.
+
+3. **Wallpaper actions apply twice.** `act()` cycles the value in QML *and*
+   calls `nav.saveConfig()`, then falls through and runs
+   `settings.sh do wallpaper <action>`, whose python cycles the same value again
+   and rewrites `config.json`. The reply is then fed back through
+   `nav.setBackground()`. So one press of "Plate / Pattern" advances two steps,
+   and `saveConfig()` + the script both write the file while `FileView`
+   `watchChanges` is watching it. **Pick one owner.** The QML path is the live
+   one (it updates the shader instantly), so make the wallpaper section skip the
+   backend `do` entirely and let `saveConfig()` be the only writer.
+
+4. **One shared `Process` means a background refresh kills an in-flight
+   action.** `getProc` serves both `get` and `do`, and the 5-second refresh
+   `Timer` sets `getProc.running = false` to restart it. A bluetooth scan blocks
+   for 8s (`bluetoothctl --timeout 8 scan on`), so the timer reliably kills it
+   mid-scan and the row sits on "scanning…" until something else answers. Use a
+   separate `Process` for actions, and suspend the poll while one is in flight.
+
+5. **First press of "Corner rounding" jumps to 0.** Steps are `[0, 8, 16, 24]`
+   and the live value is `18` (from `decorations.lua`), so `indexOf` returns -1
+   and the cycle starts from the beginning. Snap to the nearest step first, the
+   way the wallpaper cycles already do.
+
+6. **"Window gaps" shows the raw hyprland css string** — `0 0 0 0`. Format it.
+
+7. **`logout` is unverified.** `do_power logout` was changed (uncommitted) from
+   `hyprctl dispatch "hl.dsp.exit()"` to `hyprctl dispatch exit`. `CLAUDE.md`
+   rule 7 says the string dispatch form silently no-ops on this Lua build, but
+   that was established for `workspace N`, not for `exit`. **Verify which form
+   actually exits, and do it last** — it kills the session, terminals included.
+
+8. **Wi-Fi cannot connect to an unsaved secured network.** `do_network connect`
+   falls through to `nmcli device wifi connect <ssid>` with no password, which
+   fails silently; `connect-with-password` exists but reads `${5:-}` while
+   `act()` only ever passes four arguments, so it is unreachable. Either wire up
+   an on-screen keyboard or make the row say plainly that the network must be
+   saved first — a button that silently does nothing is worse than an absent one.
+
+**Acceptance criteria**:
+- [ ] Every row in every section either performs its action or is visibly inert
+- [ ] Power: two presses of Reboot reboots; one press does not
+- [ ] "Reload shell" visibly reloads Quickshell (bar and grid re-materialise)
+- [ ] One press of any wallpaper cycle advances exactly **one** step
+- [ ] A bluetooth scan completes and lists devices; the 5s poll does not kill it
+- [ ] Corner rounding cycles 18 → 24 → 0 → 8 → 16, not 18 → 0
+- [ ] Window gaps renders as a number
+- [ ] `logout` is either confirmed working or removed, not left ambiguous
+- [ ] No `config.json` write races — the file is only ever written by one path
+
+**Tests**:
+```bash
+# Backend, from a terminal, before touching the UI:
+for s in audio network bluetooth vpn display system power wallpaper; do
+  echo "--- $s"; ./system/settings.sh get $s; done
+
+# Wallpaper single-step: read, act once, read again
+./system/settings.sh get wallpaper | python3 -c "import json,sys;print(json.load(sys.stdin)['variant'])"
+
+# Then drive the real page — arrow keys via IPC, per CLAUDE.md, and screenshot.
+# Do NOT trust the IPC alone: it bypasses the keyboard grab entirely, so a
+# passing IPC run does not prove the remote works. Ask the user to press a key.
+```
+
+**Dependencies**: none
+
+---
+
+### [ ] T-046: Util menu — Power / Reboot / Reload Quickshell action row
+
+**Description**: The user's request, 2026-08-16: a row of **Power, Reboot and
+Reload Quickshell** buttons along the top of the util page. These are the three
+things wanted most often from the couch and they are currently buried nine rows
+down a category list (and Power is dead — T-045).
+
+**What to do**:
+- A horizontal row of three glass pills across the top of the util content area,
+  above the category column and the controls panel, on `Theme.contentTopPx()`.
+- Same material language as everything else: `LiquidGlass` pills over the shared
+  backdrop, `Mercury` as the selection body, `GlassReveal` droplet materialise
+  with the row staggered *before* the categories. Do not invent a new focus
+  treatment — a hard ring competing with the mercury is exactly what was removed
+  from the bar (see `STATE.md`).
+- Navigation: the row is a third column position. Up from the top of the
+  category column enters the action row; Up from the action row hands back to
+  the selector bar (currently that is what the category column does). Left/Right
+  move along the row.
+- **Every one of these is destructive**, so all three take the same
+  two-press arm/confirm as the Power section, and the arm must actually work —
+  land T-045 first or fix the arm here.
+- Reboot and Shut down reuse `settings.sh do power`. "Reload Quickshell" needs a
+  real reload, not `touch` — the `nav reload` IPC handler, or
+  `pkill -x quickshell; setsid quickshell &`. Note that a config reload does
+  **not** re-apply layer-surface creation properties; only a restart does.
+- The Power section in the category list stays. This is a shortcut, not a move.
+
+**Acceptance criteria**:
+- [ ] Three pills across the top, in the shell's glass language, materialising
+      on the shared reveal curve
+- [ ] Arrow navigation reaches them and hands back to the bar above
+- [ ] Each requires two presses and shows an armed state
+- [ ] Reboot reboots; Power shuts down; Reload Quickshell brings the shell back
+      with its layer surfaces mapped (`hyprctl layers | grep nuc-tv-shell-bar`)
+- [ ] They do not overlap the terminal panes' top edge on other workspaces
+- [ ] **Verified from the physical remote**, not only over IPC — grep the
+      quickshell log for `RII-KEY-DETECTED`
+
+**Dependencies**: T-045 (the arm/confirm fix)
+
+---
+
+### [ ] T-048: Network and Bluetooth as usable lists
+
+**Description**: The user's call, 2026-08-16, asked which part of Wi-Fi and
+Bluetooth was the problem: **"the list is unusable"** — networks and devices
+dumped as flat identical rows, mixed in with the on/off toggle, no signal
+strength, no icons, no separation of saved from new.
+
+**What to do**:
+- **Group the list.** Sections within the panel: the radio toggle on its own,
+  then *Connected*, then *Saved*, then *Available*. Right now a connected
+  network, a saved one and a stranger are three identical rows.
+- **Signal as a graphic, not "97%".** Bars or an arc, readable across a room.
+  `Blob.qml` and the existing marker vocabulary are the house style; do not
+  introduce a new one.
+- **Get the destructive toggle out of the firing line.** Wi-Fi off already
+  takes a confirm (T-045), but it is still row 0 — the row a mis-aimed press
+  lands on. Consider moving the radio toggle to the top action row (T-046) or
+  to the end of the list.
+- **Bluetooth needs the same treatment**, plus a real pairing flow: *Scan* is
+  currently a row that blocks for 8s with one word of feedback.
+- Same for the states: connecting, pairing, and failing all need to show.
+  Half of this is T-047's feedback work — do them together if they collide.
+
+**Not in scope**: an on-screen keyboard for Wi-Fi passwords. T-045 makes an
+unjoinable network *say so* rather than silently failing; actually typing a
+password is a bigger piece of work and is not what the user asked for here.
+
+**Acceptance criteria**:
+- [ ] Connected / saved / available are visually distinct groups
+- [ ] Signal strength is a graphic, legible from the couch
+- [ ] Bluetooth's scan shows progress and its result
+- [ ] The Wi-Fi radio toggle cannot be hit by a mis-aimed press
+- [ ] Reviewed as a screenshot at 1440p at TV viewing distance
+
+**Dependencies**: T-045. Overlaps T-047 — coordinate, they touch the same rows.
+
+---
+
+### [ ] T-049: The shell starts on the Terminal page
+
+**Description**: Every Quickshell start lands in `state=app_running,
+workspace=5` — the terminal page — rather than on the Media workspace. Confirmed
+by `nav dump` immediately after a restart, repeatedly, on 2026-08-16.
+
+`Component.onCompleted` seeds `activeWorkspace` from
+`Hyprland.focusedWorkspace`, and on this box that is wherever the terminals
+are, because they are the only windows that are always running. There is then a
+deliberate promotion to `app_running` when a real window is already mapped on
+arrival.
+
+**Decide whether this is a bug.** It may be exactly right for a shell restart
+mid-session (you were on the terminal, you get the terminal back). It is
+probably wrong at boot, where a TV should come up on Media. Those two cases are
+indistinguishable in the current code.
+
+**Not the same thing as** the launch flash fixed on 2026-08-16 — that one was
+`syncWorkspace` following the compositor during the grab handover. This is the
+start-up seed. They present similarly ("it shows the terminal page") which is
+why they are written down separately.
+
+**Dependencies**: none
+
+---
+
+### [ ] T-047: Util menu — activation model and feedback
+
+**Description**: The remaining half of the user's complaint — "the activate
+isn't that good". Nothing here is broken, it is that the page never tells you
+what a row will do or whether it did it.
+
+**What to do**:
+- **Right means two different things.** In the category column it steps into the
+  controls; in the controls it *activates the row* — except on the volume row,
+  where it nudges the volume. Same key, three behaviours, no indication which.
+  Settle on: Right/Enter = activate, Left = back, and give slider-type rows a
+  visible ◀ ▶ affordance so it is obvious they are the exception.
+- **Rows do not say what type they are.** A toggle, a cycle, a one-shot action
+  and an inert read-only row all render identically. Give each a marker in the
+  existing vocabulary (the `Blob` markers the category column already uses).
+- **No feedback that an action fired.** `busy` is set but only ever surfaces on
+  the bluetooth scan row. Every action should show in-flight state, and settle
+  into its new value or an error — several actions currently look identical
+  whether they worked or failed silently.
+- **Entering the page lands wherever you left off**, including deep in the
+  controls column — screenshotted 2026-08-16 arriving on System ▸ Reload shell
+  with the category mercury dimmed. Reset to the category column on entry, or at
+  minimum always land in column 0.
+- **Layout**: the controls panel is very wide with values pinned to the far
+  right edge — nearly 1500px of empty space between a label and its value at
+  1440p. Tighten the panel to the content, or move values in.
+- `SoundManager` has focus/activate sounds the grid uses; the util page is
+  silent. Hook them up.
+
+**Acceptance criteria**:
+- [ ] One consistent activate key across the whole page; the volume exception is
+      visually obvious
+- [ ] Every row type is distinguishable at a glance from the couch
+- [ ] Every action shows in-flight and settled state
+- [ ] Entering the util workspace always lands in a predictable place
+- [ ] Label and value are readable as a pair, not as two separate columns
+- [ ] Navigation sounds match the rest of the shell
+- [ ] Screenshot before/after at 1440p, reviewed at TV viewing distance
+
+**Dependencies**: T-045, T-046
+
+---
 
 ## Phase 7: Stretch Goals (Future)
 
