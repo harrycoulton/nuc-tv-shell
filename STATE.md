@@ -56,6 +56,60 @@ tick, so the existing ignore-window closed exactly when the reveal opened, and a
 workspace event landing mid-reveal moved `displayedWorkspace` — the droplet then
 cut its hole in the wrong page's backdrop.
 
+### Workspace 5's layout is asserted now, not predicted (2026-08-16)
+
+ws5 kept coming out wrong — Claude in a top-left QUARTER, the decorative
+blinking eye given the whole full-height right column, the exact opposite of
+`terminal-layout.sh`'s own header. It had been "fixed" three times without
+sticking, each attempt retuning `dwindle.split_width_multiplier`
+(0.85 -> 1.0 -> 1.1).
+
+**That lever does not control this split.** Rebuilding ws5 at 1.1 and again at
+0.75 produced the identical wrong result — three columns of 1246 / 604 / 616 —
+and no aspect-ratio model explains both. `preserve_split = true` is the likely
+reason: the right half inherits its parent's orientation whatever the
+multiplier says. `misc.lua` is therefore left alone at 1.1, and its comment
+still describes the split rule in a way that does not match observed behaviour;
+**do not trust that comment, and do not retune the multiplier for this.**
+
+Two real causes, both fixed in `system/terminal-layout.sh`:
+
+- **The focus that orders the splits was fire-and-forget** — dispatched with
+  its output discarded, failure swallowed by `|| true`, and a blind `sleep 0.1`.
+  dwindle splits the FOCUSED window's node, so when that had not landed the
+  third pane split whatever was still focused. `focus_and_confirm` polls until
+  the compositor agrees and warns when it never does.
+- **The shape is now asserted.** If the two right panes land on the same row,
+  the script focuses one and dispatches `hl.dsp.layout('togglesplit')`.
+
+⚠ **Focus has to be REAL for that toggle to hit the right node.** `hyprctl
+activewindow` reports the last-focused *window* even while Quickshell holds the
+exclusive grab in selector state, so it will report success against a window on
+a different workspace — which is how the first attempts silently toggled the
+split of the dev terminal on ws7. This is the same trap
+[[nuc-verify-remote-input]] records for grab probing.
+
+The post-build check tests the SHAPE, not just the count: three terminals in
+the wrong places used to pass cleanly. The AI pane must be both the tallest and
+the leftmost.
+
+Verified end to end — a rebuild logs "Right pane came out side-by-side —
+flipping it to stacked" then "Layout OK", and `hyprctl clients` reports AI
+[21,280] 1246x1139, eye [1293,280] 1246x557, shell [1293,863] 1246x556.
+
+### Two UI additions the user rejected on sight (2026-08-16)
+
+Both were built, both worked, both were removed the minute they were seen.
+Recorded so they are not helpfully re-added:
+
+- **A VPN dot on the selector bar** (T-024) — "remove the dot from the bar I
+  don't like it". The bottom-right status block is the only VPN readout.
+- **A Power / Reboot / Reload action row on the util page** (T-046) — "these
+  buttons aren't cool i don't like them". The Power *category* stays.
+
+Both were additions to a surface that was already finished. Worth weighing
+before proposing a third.
+
 ### hyprglass keeps disappearing, and that is why T-021 is still open
 
 `hyprctl plugin list` said **"no plugins loaded"** on 2026-08-16, hours after

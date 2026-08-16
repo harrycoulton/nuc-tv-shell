@@ -581,52 +581,6 @@ ps aux | grep steam | grep -v grep
 
 ---
 
-### [ ] T-020: Remove dev keybinds
-
-**Description**: Now that Quickshell handles all navigation, remove the temporary Super+1-6 workspace keybinds from Hyprland. The only way to switch workspaces should be through the selector bar.
-
-**What to do**:
-- Remove `Super+1` through `Super+6` workspace binds from Hyprland config
-- Keep essential keybinds:
-  - `Super+Q` — close active window
-  - `Super+D` — app launcher (wofi) on PC workspace
-  - `Super+Return` — open terminal (useful on PC workspace)
-  - `Super+Up` — return to Quickshell selector bar (if this is the chosen key)
-- Test that workspace switching is only possible via selector bar
-
-**Acceptance criteria**:
-- [ ] `Super+1` through `Super+6` do nothing
-- [ ] Workspace switching works only via Quickshell selector bar
-- [ ] `Super+Q`, `Super+D`, `Super+Return` still work
-- [ ] Full navigation flow works: selector -> grid -> app -> back (test all workspaces)
-- [ ] No way to get "stuck" (can always return to selector)
-
-**Tests**:
-```bash
-# Verify Super+1-6 don't switch workspaces
-CURRENT=$(hyprctl activeworkspace -j | jq '.id')
-# Press Super+3
-AFTER=$(hyprctl activeworkspace -j | jq '.id')
-[ "$CURRENT" -eq "$AFTER" ] && echo "OK: keybind removed" || echo "FAIL: still switches"
-
-# Full navigation test (manual):
-# Start at Media > navigate all workspaces via selector
-# Enter each workspace's grid > launch an app > Escape back
-# Navigate to Terminal workspace > verify layout > return to selector
-# Navigate to PC workspace > open an app > return to selector
-# Complete cycle without getting stuck
-```
-
-**Dependencies**: T-014 through T-019
-
-**Note added 2026-08-13**: this ticket does NOT cover workspace 7 ("dev") — that's a separate temporary scratch workspace (git commit `7178b95`, "remove when project's done") not tracked by any current ticket. Don't close this ticket believing it also removed ws7; leave ws7 alone unless separately asked to remove it. See `CONTEXT.md` §4.2.
-
----
-
-
-
-## Phase 5: Visual Polish — Shaders & Animations
-
 ### [~] T-021: Glass material via hyprglass + ambient background via hyprglaze
 
 > ## ⚠ It was live, and then it was not — read this first (2026-08-16)
@@ -1125,7 +1079,29 @@ for s in audio network bluetooth vpn display system power wallpaper; do
 
 ---
 
-### [ ] T-046: Util menu — Power / Reboot / Reload Quickshell action row
+### [-] T-046: Util menu — Power / Reboot / Reload Quickshell action row
+
+> **NOT DOING — built 2026-08-16 and rejected on sight.** The user's words, on
+> seeing it running: "these buttons aren't cool i don't like them, remove and
+> continue". Reverted the same minute; nothing of it remains in the tree.
+>
+> It was built to the spec below and worked — three glass pills on the shared
+> reveal curve, `column = -1` as a third nav position, arrow navigation in and
+> back out to the bar, the two-press arm/confirm with the armed state changing
+> HUE rather than brightness, and the cursor published through `nav.utilCursor`
+> so a headless check could see which destructive row was focused. The
+> navigation was verified by IPC (arrows only, never an activate key). So the
+> objection is to the IDEA of a button strip up there, not to an implementation
+> detail — do not rebuild it in a different style hoping that lands better.
+>
+> **The Power section in the category list is unaffected** and is still the way
+> to reboot or shut down. `system/reload-shell.sh` already existed and is still
+> wired to the System section's "Reload shell" row; it was never part of this.
+>
+> Second UI element the user has rejected in one session (the T-024 VPN dot was
+> the other). Both were additions to a surface that was already finished. Worth
+> taking as a signal before adding a third.
+
 
 **Description**: The user's request, 2026-08-16: a row of **Power, Reboot and
 Reload Quickshell** buttons along the top of the util page. These are the three

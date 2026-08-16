@@ -1245,3 +1245,62 @@ grim bg-test.png
 **Dependencies**: T-021
 
 ---
+
+### [x] T-020: Remove dev keybinds
+
+> **Done 2026-08-16.** The `for i = 1, NUM_WPM` bind loop is gone from
+> `binds.lua`. Verified against `hyprctl binds -j` after a reload rather than by
+> pressing keys: the only digit bind left is Super+7, and Super+Q, Super+Return,
+> Super+D, the four focusbar binds, Super+Shift+Escape and Super+Shift+R are all
+> still present. Selector navigation still drives the compositor — round-tripped
+> ws6 -> ws5 -> ws4 -> ws5 through `nav key` with `hyprctl activeworkspace`
+> following each time.
+>
+> ws7 is untouched, as this ticket's own note requires — and it is also what
+> makes the removal safe. It is the one workspace Quickshell cannot reach with
+> Left/Right, so no shell bug can strip access to it, and it always has a
+> terminal. The full escape path is now written into `binds.lua` itself.
+
+**Description**: Now that Quickshell handles all navigation, remove the temporary Super+1-6 workspace keybinds from Hyprland. The only way to switch workspaces should be through the selector bar.
+
+**What to do**:
+- Remove `Super+1` through `Super+6` workspace binds from Hyprland config
+- Keep essential keybinds:
+  - `Super+Q` — close active window
+  - `Super+D` — app launcher (wofi) on PC workspace
+  - `Super+Return` — open terminal (useful on PC workspace)
+  - `Super+Up` — return to Quickshell selector bar (if this is the chosen key)
+- Test that workspace switching is only possible via selector bar
+
+**Acceptance criteria**:
+- [ ] `Super+1` through `Super+6` do nothing
+- [ ] Workspace switching works only via Quickshell selector bar
+- [ ] `Super+Q`, `Super+D`, `Super+Return` still work
+- [ ] Full navigation flow works: selector -> grid -> app -> back (test all workspaces)
+- [ ] No way to get "stuck" (can always return to selector)
+
+**Tests**:
+```bash
+# Verify Super+1-6 don't switch workspaces
+CURRENT=$(hyprctl activeworkspace -j | jq '.id')
+# Press Super+3
+AFTER=$(hyprctl activeworkspace -j | jq '.id')
+[ "$CURRENT" -eq "$AFTER" ] && echo "OK: keybind removed" || echo "FAIL: still switches"
+
+# Full navigation test (manual):
+# Start at Media > navigate all workspaces via selector
+# Enter each workspace's grid > launch an app > Escape back
+# Navigate to Terminal workspace > verify layout > return to selector
+# Navigate to PC workspace > open an app > return to selector
+# Complete cycle without getting stuck
+```
+
+**Dependencies**: T-014 through T-019
+
+**Note added 2026-08-13**: this ticket does NOT cover workspace 7 ("dev") — that's a separate temporary scratch workspace (git commit `7178b95`, "remove when project's done") not tracked by any current ticket. Don't close this ticket believing it also removed ws7; leave ws7 alone unless separately asked to remove it. See `CONTEXT.md` §4.2.
+
+---
+
+
+
+## Phase 5: Visual Polish — Shaders & Animations
