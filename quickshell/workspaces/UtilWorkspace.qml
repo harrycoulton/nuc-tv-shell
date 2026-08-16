@@ -573,31 +573,51 @@ Item {
 
             function slotY(i) { return i * (root.rowH + root.cardGap) }
 
-            // The liquid selection, behind the cards so a focused card's
-            // transparent glass lets it read as that card's own fill. Same
-            // arrangement as the grid's mercury under the tiles.
-            Mercury {
-                id: catMercury
-                anchors.fill: parent
-                running: root.visible
+            // ---- The selection, as an even fill ----
+            //
+            // This was a `Mercury` — the same liquid metaball the tile grid
+            // uses. On the grid it reads beautifully; here it did not, and the
+            // user called it out by name on 2026-08-16 ("this weird bubble over
+            // selected items"). The reason is shape. Mercury is a lens: it
+            // domes, it is brightest through its middle and it tapers at the
+            // ends. Over a big round-ended TILE that reads as liquid; stretched
+            // across a 660x128 text row it reads as a smear sitting ON the row
+            // rather than as the row being selected, and its taper leaves the
+            // label's own ends dimmer than its middle.
+            //
+            // So: one flat, evenly-tinted body that slides between slots. It
+            // keeps the thing the mercury was actually for — selection FLOWS
+            // rather than jumping — and drops the lens distortion. The move is
+            // on the same OutQuint the rest of the shell uses.
+            //
+            // Do NOT put a LiquidGlass in here. Each category card already
+            // carries its own glass; a second glass layer over it is the
+            // "glass over glass reads as muddy" problem the controls panel
+            // documents, and it would be a tenth live ShaderEffect on a
+            // two-core box for no gain.
+            Rectangle {
+                id: catSelection
+                width: root.colW
+                height: root.rowH
+                x: 0
+                y: catColumn.slotY(root.catIndex)
+                radius: height / 2
 
-                source: root.backdropSource
-                globalX: root.padX
-                globalY: root.contentTop
-                rootWidth: root.width
-                rootHeight: root.height
+                // Quieter, not gone, once focus has stepped into the controls:
+                // it still says which category you are in without competing
+                // with the column that owns the keys.
+                readonly property real strength:
+                    !root.isNavActive ? 0.0 : root.column === 0 ? 1.0 : 0.55
 
-                targetX: root.colW / 2
-                targetY: catColumn.slotY(root.catIndex) + root.rowH / 2
-                targetW: root.colW * 0.99
-                targetH: root.rowH * 0.94
+                // The focused card hides its own glass (see the Repeater below),
+                // so this fill is what the user actually sees in that slot —
+                // it has to carry the body on its own.
+                color: Qt.rgba(0.741, 0.718, 0.420, 0.38 * strength)
+                opacity: root.pageRevealed ? 1.0 : 0.0
 
-                // Present but quiet when focus has stepped across into the
-                // controls: it still says which category you are in, without
-                // competing with the column that owns the keys.
-                targetAlpha: !root.isNavActive ? 0.0
-                           : root.column === 0 ? 1.0 : 0.45
-                tint: Qt.rgba(0.741, 0.718, 0.420, root.column === 0 ? 0.35 : 0.18)
+                Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
+                Behavior on color { ColorAnimation { duration: Theme.durIcon } }
+                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
             }
 
             Repeater {
@@ -647,7 +667,7 @@ Item {
                             anchors.fill: parent
                             // Gone when focused so the mercury behind becomes
                             // this card's fill — the tiles' rule.
-                            visible: !catCard.focused && root.backdropSource !== null
+                            visible: !catCard.current && root.backdropSource !== null
                             source: root.backdropSource
                             glassPreset: "tile"
                             cornerRadius: height / 2
@@ -665,7 +685,7 @@ Item {
                         // invisible hole.
                         Rectangle {
                             anchors.fill: parent
-                            visible: !catCard.focused && root.backdropSource === null
+                            visible: !catCard.current && root.backdropSource === null
                             radius: height / 2
                             gradient: Gradient {
                                 GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.14) }
@@ -692,23 +712,30 @@ Item {
                             anchors.fill: parent
                             radius: height / 2
                             color: Qt.rgba(0.027, 0.035, 0.031,
-                                           catCard.focused ? 0.14 : 0.42)
+                                           catCard.current ? 0.14 : 0.42)
                             Behavior on color { ColorAnimation { duration: Theme.durIcon } }
                         }
 
-                        // Edge. Hairline at rest, a bright khaki rim when this
-                        // card owns the keys — the same cue the selected bar
-                        // bubble wears, rather than an inverted fill.
+                        // Edge. Hairline throughout.
+                        //
+                        // The focused state used to wear a 3px rim at 0.95
+                        // alpha — a hard bright ring. With catSelection now
+                        // providing an even body, that ring was a SECOND
+                        // selection marker drawn on top of the first, which is
+                        // exactly the thing that was taken off the selector bar
+                        // (see STATE.md: "No focus ring... a hard khaki circle
+                        // is a second selection marker competing with the
+                        // droplet"). The fill says where you are; the edge just
+                        // says where the card ends.
                         Rectangle {
                             anchors.fill: parent
                             radius: height / 2
                             color: "transparent"
-                            border.width: catCard.focused ? Math.max(2, Theme.sf(3))
-                                                          : Math.max(1, Theme.sf(2))
+                            border.width: Math.max(1, Theme.sf(2))
                             border.color: catCard.focused
-                                ? Qt.rgba(0.88, 0.84, 0.48, 0.95)
-                                : catCard.current ? Qt.rgba(0.831, 0.773, 0.663, 0.50)
-                                                  : Qt.rgba(0.925, 0.906, 0.863, 0.24)
+                                ? Qt.rgba(0.88, 0.84, 0.48, 0.42)
+                                : catCard.current ? Qt.rgba(0.831, 0.773, 0.663, 0.40)
+                                                  : Qt.rgba(0.925, 0.906, 0.863, 0.22)
                             Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
                         }
 
@@ -832,25 +859,32 @@ Item {
                 }
             }
 
-            // Selection body for the rows, on the panel and under them.
-            Mercury {
-                id: rowMercury
-                anchors.fill: parent
-                running: root.visible && root.rows.length > 0
+            // Selection body for the rows — an even fill that slides between
+            // slots, for the reason catSelection gives at length. These rows
+            // are 112px of text across most of the screen, which is the worst
+            // possible shape for a lens.
+            Rectangle {
+                id: rowSelection
+                x: root.panelPad
+                width: Math.max(0, parent.width - 2 * root.panelPad)
+                height: root.ctrlRowH
+                y: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
+                radius: height / 2
 
-                source: root.backdropSource
-                globalX: root.padX + root.colW + root.panelGap
-                globalY: root.contentTop
-                rootWidth: root.width
-                rootHeight: root.height
+                visible: root.rows.length > 0
+                opacity: (root.isNavActive && root.column === 1 && root.pageRevealed) ? 1.0 : 0.0
 
-                targetX: parent.width / 2
-                targetY: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
-                         + root.ctrlRowH / 2
-                targetW: Math.max(0, parent.width - 2 * root.panelPad) * 0.99
-                targetH: root.ctrlRowH * 0.92
-                targetAlpha: (root.isNavActive && root.column === 1) ? 1.0 : 0.0
-                tint: Qt.rgba(0.741, 0.718, 0.420, 0.32)
+                // Warmer and brighter while a row is ARMED, so a confirm is
+                // not carried by the label text alone — from the couch the
+                // "— press again" suffix is a lot of reading, and this is the
+                // only destructive state in the shell.
+                color: root.armed !== ""
+                    ? Qt.rgba(0.88, 0.62, 0.30, 0.34)
+                    : Qt.rgba(0.741, 0.718, 0.420, 0.28)
+
+                Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
+                Behavior on color { ColorAnimation { duration: Theme.durIcon } }
+                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
             }
 
             // Why an action did not happen. Most of what settings.sh drives
@@ -915,19 +949,20 @@ Item {
                         opacity: Math.min(1.0, rowReveal.progress * 3.0)
 
                         // A tint rather than its own glass — see the panel's
-                        // note. Transparent when focused so the mercury under
-                        // it is the fill.
+                        // note. Transparent when focused so rowSelection
+                        // underneath is this row's fill.
+                        //
+                        // No border at all any more. It used to carry a 3px
+                        // 0.95-alpha rim on focus, on top of the selection body
+                        // — two markers for one selection, the thing the user
+                        // was seeing as a "bubble" with a ring round it.
                         Rectangle {
                             anchors.fill: parent
                             radius: height / 2
-                            color: rowCard.focused ? "transparent"
-                                 : rowCard.current ? Qt.rgba(0.831, 0.773, 0.663, 0.07)
-                                                   : "transparent"
-                            border.width: rowCard.focused ? Math.max(2, Theme.sf(3)) : 0
-                            border.color: rowCard.focused ? Qt.rgba(0.88, 0.84, 0.48, 0.95)
-                                                          : "transparent"
+                            color: (!rowCard.focused && rowCard.current)
+                                 ? Qt.rgba(0.831, 0.773, 0.663, 0.07)
+                                 : "transparent"
                             Behavior on color { ColorAnimation { duration: 120 } }
-                            Behavior on border.color { ColorAnimation { duration: 120 } }
                         }
 
                         Text {
