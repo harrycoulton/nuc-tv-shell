@@ -716,7 +716,23 @@ Scope {
         // start (15-20s for Chromium).
         LaunchRipple {
             anchors.fill: parent
-            visible: nav.launching
+
+            // Held past `launching` on purpose (T-025 follow-up).
+            //
+            // `launching` clears the instant the window MAPS, but the droplet
+            // cannot start until the window's geometry has been fetched — about
+            // 90ms later, measured. Binding this to `launching` alone left that
+            // gap showing a bare, motionless backdrop between the ripple
+            // stopping and the reveal starting: a small dead beat at exactly
+            // the moment the user is waiting for something to happen.
+            //
+            // `revealingWindow && !windowRevealed` is precisely that window —
+            // the reveal phase is up but its droplet has not begun — so the
+            // ripple carries the wait right up to the frame the hole opens, and
+            // goes the instant it does. It must not outlive that: from
+            // `windowRevealed` on there is a real window coming through the
+            // hole and the ripple would be drawing over it.
+            visible: nav.launching || (nav.revealingWindow && !nav.windowRevealed)
             appName: nav.launchingLabel
         }
 
