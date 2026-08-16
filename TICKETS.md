@@ -467,51 +467,6 @@ curl -s ipinfo.io | python3 -c "import sys,json; print(json.load(sys.stdin)['cou
 
 ---
 
-### [~] T-015: DJ workspace
-
-**Description**: Set up the DJ workspace with Mixxx, Soulseek (Nicotine+), and research/add the best RekordBox alternative for Linux.
-
-**What to do**:
-- Research Linux RekordBox alternatives. Options:
-  - Mixxx itself has library management — may be sufficient
-  - Rekordcloud or similar tools
-  - If nothing good: use a generic music library app (Strawberry, Quod Libet) or leave as "Music Library" with Mixxx's library mode
-- Update `config.json` with DJ workspace tiles and commands:
-  - Mixxx: `mixxx` (verify binary name)
-  - Soulseek: `nicotine` (verify Nicotine+ binary name — might be `nicotine+` or `nicotine`)
-  - Third app: whatever is decided
-- Source/bundle icons
-- Test audio: Mixxx must output through PipeWire correctly
-
-**Acceptance criteria**:
-- [ ] All DJ tiles show correct icons and labels
-- [ ] Mixxx launches fullscreen, audio plays through PipeWire (test with a track)
-- [ ] Nicotine+ launches and is usable (can search, browse)
-- [ ] Third app launches (or is a sensible placeholder)
-- [ ] Audio output is correct (HDMI to TV, or whatever is configured)
-- [ ] Escape returns cleanly from each app
-
-**Tests**:
-```bash
-# Verify audio stack
-wpctl status | head -20
-# Should show PipeWire running with sinks
-
-# Test Mixxx audio (manual):
-# Launch Mixxx > load a track > play > verify sound comes from TV
-
-# Verify Nicotine+ binary
-which nicotine || which nicotine+ || echo "MISSING: find correct binary name"
-
-# Test through UI:
-# DJ > Mixxx > Enter > use > Escape
-# DJ > Soulseek > Enter > use > Escape
-```
-
-**Dependencies**: T-013
-
----
-
 ### [~] T-017: Gaming workspace
 
 **Description**: Set up the Gaming workspace with Steam Big Picture mode as the primary tile.
@@ -773,6 +728,65 @@ one closed is in the archive:
 ## Phase 6: System Hardening
 
 ### [ ] T-028: Boot-to-shell pipeline
+
+> ## ⚠ The autologin step below is written against the wrong mechanism
+>
+> Step 2 says "`getty@tty1` auto-logs in the user". **That is not how this box
+> boots.** Checked 2026-08-16: there is no `getty@tty1.service.d` override at
+> all, and the login prompt is **greetd**, which is `enabled` and running, with
+> the session type reported by `loginctl` as `Service=greetd, Type=wayland`.
+> Chasing a getty override would have found nothing to fix.
+>
+> **The user's requirement, 2026-08-16: "we don't want to login at boot — just
+> straight to the media tile."** The shell half of that is done (T-049 lands on
+> Media). This is the other half.
+>
+> **The change — needs root, so it is the user's to apply.** greetd's
+> `initial_session` is exactly an autologin: it runs once at boot, and
+> `default_session` (the greeter) still takes over on logout, so there is a way
+> back in rather than a one-way door.
+>
+> `/etc/greetd/config.toml` currently reads:
+>
+> ```toml
+> [terminal]
+> vt = 1
+>
+> [default_session]
+> command = "/usr/bin/noctalia-greeter-session"
+> user = "greeter"
+> ```
+>
+> Add an `initial_session` block, leaving the rest alone:
+>
+> ```toml
+> [terminal]
+> vt = 1
+>
+> [initial_session]
+> command = "/usr/bin/start-hyprland"
+> user = "camelandpigeon"
+>
+> [default_session]
+> command = "/usr/bin/noctalia-greeter-session"
+> user = "greeter"
+> ```
+>
+> `/usr/bin/start-hyprland` is not a guess — it is the `Exec=` line in
+> `/usr/share/wayland-sessions/hyprland.desktop` and it matches the live
+> process tree (`start-hyprland` is Hyprland's parent, pid 910).
+>
+> ```bash
+> sudoedit /etc/greetd/config.toml     # or: sudo nano /etc/greetd/config.toml
+> sudo systemctl restart greetd        # ⚠ ends the current graphical session
+> ```
+>
+> **Verify after the next boot**: no login prompt, and `loginctl` shows the
+> session owned by `camelandpigeon` rather than `greeter`.
+>
+> Keep a way to recover before doing this — a bad `command` here means the box
+> boots to nothing. `Ctrl+Alt+F2` for a TTY still works, and the config is
+> plain text.
 
 **Description**: Complete boot-to-TV-shell pipeline. Power on the NUC -> CachyOS boots -> auto-login -> Hyprland starts -> Quickshell starts -> VPN is connected -> TV shell is usable. No manual steps.
 
@@ -1278,32 +1292,6 @@ pactl list short sinks | grep -i raop     # a sink appeared
 
 ---
 
-### [ ] T-049: The shell starts on the Terminal page
-
-**Description**: Every Quickshell start lands in `state=app_running,
-workspace=5` — the terminal page — rather than on the Media workspace. Confirmed
-by `nav dump` immediately after a restart, repeatedly, on 2026-08-16.
-
-`Component.onCompleted` seeds `activeWorkspace` from
-`Hyprland.focusedWorkspace`, and on this box that is wherever the terminals
-are, because they are the only windows that are always running. There is then a
-deliberate promotion to `app_running` when a real window is already mapped on
-arrival.
-
-**Decide whether this is a bug.** It may be exactly right for a shell restart
-mid-session (you were on the terminal, you get the terminal back). It is
-probably wrong at boot, where a TV should come up on Media. Those two cases are
-indistinguishable in the current code.
-
-**Not the same thing as** the launch flash fixed on 2026-08-16 — that one was
-`syncWorkspace` following the compositor during the grab handover. This is the
-start-up seed. They present similarly ("it shows the terminal page") which is
-why they are written down separately.
-
-**Dependencies**: none
-
----
-
 ### [ ] T-047: Util menu — activation model and feedback
 
 **Description**: The remaining half of the user's complaint — "the activate
@@ -1349,161 +1337,3 @@ what a row will do or whether it did it.
 
 ## Phase 7: Stretch Goals (Future)
 
-### [~] T-044: Move Kodi off system Python 3.14 (Flatpak)
-
-**Description**: Kodi segfaults repeatedly because Arch builds `kodi 21.3` against `python 3.14`, which Kodi 21 (Omega) does not support. Run the Flatpak build instead, which ships its own Python 3.12 runtime.
-
-**The problem, precisely**:
-- Crash signature is always the same — `CPythonInvoker::onExecutionDone()` ->
-  `CLanguageInvokerThread::OnExit()` -> `libpython3.14.so`, on the
-  `LanguageInvoker` thread. It fires when an **addon script finishes**, so it
-  hits during ordinary use: loading the home screen, opening a listing,
-  starting playback.
-- **Nine crashes on 2026-08-14 alone**, several within ~15s of launch with no
-  user input at all.
-- Kodi 21 targets Python 3.8–3.11. Python 3.12+ changed the sub-interpreter and
-  thread-state teardown rules Kodi's invoker depends on.
-- Confirmed linkage: `ldd /usr/lib/kodi/kodi.bin | grep python` ->
-  `libpython3.14.so.1.0`.
-
-**Why this was misdiagnosed for a long time** (do not repeat):
-- It presented as "the shell keeps going back to the wallpaper between apps".
-  It isn't a shell bug — Kodi dies, `refreshOpenApps()` sees no windows left on
-  the workspace, and correctly falls back to the grid. Verified by capturing the
-  state log during a launch: `grid -> app_running` on the window mapping, then
-  `app_running -> grid  (no windows left on workspace 1)` moments later,
-  matching a fresh SIGSEGV coredump.
-- An earlier theory blamed 4K HEVC playback. Wrong — HEVC playback merely
-  coincided with an addon script exiting.
-- Disabling the Trakt home widgets (see below) helped a lot but was **not** a
-  cure: uptime went from ~15s to 3+ minutes, and the crash signature then also
-  appeared as `CPythonInvoker::execute` -> `PyEval_RestoreThread` (script
-  *start* rather than teardown).
-
-**Related, already done**: all 8 Arctic Horizon 2 home widgets called
-user-specific Trakt endpoints while Umbrella's Trakt is unauthorised, so each
-404'd and retried every ~20s — every retry an addon script that runs and tears
-down, i.e. a roll of the dice on the segfault. Moved aside to
-`~/.kodi/userdata/addon_data/script.skinshortcuts/traktDisabled-20260814/`
-(with a README and restore instructions). Restore once Umbrella's Trakt is
-authorised — note that the standalone `script.trakt` addon is a SEPARATE
-authorisation and does not cover Umbrella.
-
-**Why not rebuild Kodi against python311/312 instead?** Possible — both exist in
-the AUR — but Kodi's addons need Python modules importable by *its* interpreter
-(pillow, pycryptodomex, simplejson), and Arch's are built for 3.14. So it means
-rebuilding those too, then a ~2–3h C++ build on this 4-thread i5, repeated on
-every Kodi or Python update. The Flatpak is that work already done and
-maintained: its manifest builds pycryptodome and pillow into the app.
-
-**What to do**:
-- `flatpak install --user flathub tv.kodi.Kodi` (app id is `tv.kodi.Kodi`, NOT
-  `org.xbmc.Kodi`; runtime is `org.freedesktop.Platform 24.08` = Python 3.12)
-- COPY `~/.kodi` into the Flatpak's data dir — do not share it. Two Kodis
-  writing one profile is the reliable way to corrupt it.
-- Delete any profile-level copy of `inputstream.adaptive`: it is a **compiled**
-  addon built against the native Kodi, and the Flatpak ships its own.
-- `apps/launch-kodi.sh` takes `KODI_FLAVOUR=flatpak|native` so both can be A/B'd
-  without editing anything. Native package deliberately left installed.
-
-**Acceptance criteria**:
-- [ ] Flatpak Kodi launches and reaches the home screen
-- [ ] Runs on native Wayland, not XWayland — `hyprctl clients -j` must report
-      `xwayland: false` for the Kodi window
-- [ ] Fullscreen at the full screen size on ws1
-- [ ] **VAAPI hardware decode confirmed** — measure CPU during 1080p/4K playback
-      by sampling `/proc/<pid>/stat` fields 14+15 as a delta. `ps -o %cpu` is a
-      lifetime average and useless here. Software 4K decode would be ~300%+;
-      hardware should be well under 150%
-- [ ] Addons load — Umbrella, cocoscrapers, themoviedb.helper, Arctic Horizon 2
-- [ ] **Survives 30+ minutes of ordinary use with no SIGSEGV** (`coredumpctl
-      list`). This is the criterion that actually matters
-- [ ] Native Kodi still launches via `KODI_FLAVOUR=native` (rollback intact)
-
-**Rollback**: `flatpak uninstall --user tv.kodi.Kodi`,
-`flatpak remote-delete --user flathub`, set `DEFAULT_FLAVOUR=native` in
-`apps/launch-kodi.sh`. `~/.kodi` is untouched throughout — the Flatpak profile
-is a copy.
-
-**⛔ BLOCKER FOUND 2026-08-14 — Kodi renders BLACK whenever Quickshell is running.**
-
-This is **not** Flatpak-specific and **not** the Python problem. It reproduces
-identically with the native package.
-
-**Reproduction / evidence:**
-- Flatpak Kodi with **no shell running**: renders perfectly. Arctic Horizon 2
-  home screen, menus, clock — all correct. Kodi reports `Python: v3.12.13`.
-- Flatpak Kodi **with the shell running**: black screen.
-- **Native Kodi with the shell running: identical black screen.**
-- Kodi is fully ALIVE and RESPONSIVE throughout — JSON-RPC `Ping` returns
-  `pong`, `GUI.GetProperties` reports `currentwindow: {id: 10000, label:
-  "Home"}` and the correct skin. It thinks it is drawing the home screen.
-
-**The signature**, from Kodi's own log, in every failing case:
-```
-UpdateSizeVariables: Surface size changed: 0x0 -> 2560x1440
-UpdateSizeVariables: Surface size changed: 2560x1440 -> 2550x1397
-```
-It takes the full screen, is resized down to **2550x1397**, and never recovers.
-With no shell running the second line is followed by
-`2550x1397 -> 2560x1440` and it renders fine. **The failure is the missing
-recovery, not the resize itself.**
-
-**Ruled out — do NOT re-test these:**
-- **The bar's exclusive zone.** Set to a permanent 0 (`hyprctl monitors` shows
-  `reserved: 0 0 0 0` at all times) and the shrink STILL happens.
-- **Binding-order transient** where `launching` cleared before `state` was set,
-  briefly reasserting the zone. Fixed (state is now set first) — didn't help.
-- **`videoscreen.fakefullscreen`.** Flipped false -> true (windowed fullscreen,
-  the Wayland-friendly mode) — didn't help.
-- **A saved window size in guisettings** — there is no `windowwidth`/
-  `windowheight` setting in the profile.
-- **The Flatpak sandbox / GPU.** GL initialises correctly inside it (Mesa 26.1.5,
-  Iris Plus 640, OpenGL 4.6, native Wayland, `xwayland: false`).
-
-**Unexplained and worth attacking first:** where does **2550x1397** come from?
-It is 10px narrower and 43px shorter than the screen, which matches no gap,
-bar height or reservation in this config.
-
-**Bisect hint:** native Kodi rendered CORRECTLY with the shell running earlier
-the same day, at 4K (screenshot exists). So the regression arrived with either
-the 1440p switch or one of the shell changes made after it. Testing native Kodi
-+ shell at 3840x2160 would split that in one step.
-
-**Next hypothesis to test:** the `nuc-tv-shell-grid` layer surface (fullscreen,
-layer Top) maps/unmaps around the app launch, and that may make Hyprland send
-Kodi a configure event it mishandles. Try making `gridWindow` never unmap —
-hide its contents instead of setting `visible: false` — and see if Kodi
-recovers its surface size.
-
-**Further eliminations, same day — the picture narrowed considerably:**
-- **Not resolution.** Identical at 4K and 1440p. The loss is a CONSTANT
-  **10px wide / 43px tall** at both: `3840x2160 -> 3830x2117` and
-  `2560x1440 -> 2550x1397`. That constant is the strongest remaining clue and
-  matches no gap, border or reservation found so far.
-- **Not the grid surface covering it.** When Kodi is black, `hyprctl layers`
-  shows ONLY `nuc-tv-shell-bar` mapped — the grid is correctly unmapped and
-  the state is `app_running`. Kodi's window is the full 3838x2158.
-- **Not gridWindow's exclusive zone** either. It was missing an explicit
-  `exclusiveZone: 0` (taskbarWindow had one, gridWindow didn't) — added, and
-  `reserved` is `0 0 0 0` even with the grid mapped. Still black. The fix is
-  kept because it is correct regardless.
-- **Killing Quickshell while Kodi is already black does NOT restore it.** Once
-  Kodi has resized down it stays black permanently. So the shell is not
-  *covering* Kodi — it is causing an unrecoverable state at startup.
-
-**Refined model of the bug**: the shrink to (screen −10, −43) happens in BOTH
-cases, with and without the shell. Without a shell, a further configure
-follows (`2550x1397 -> 2560x1440`) and Kodi renders. With the shell running,
-that second configure never arrives or is ignored, and Kodi is left rendering
-into a stale surface — alive, responsive, drawing nothing.
-
-**Next step — stop guessing, trace the protocol**:
-`WAYLAND_DEBUG=1 KODI_FLAVOUR=native ~/nuc-tv-shell/apps/launch-kodi.sh 2>&1 | tee /tmp/wl.log`
-once with the shell running and once without, then diff the
-`xdg_toplevel.configure` / `xdg_surface.configure` sequences. The difference
-between the two traces IS the bug. This is a focused hour, not open-ended.
-
-**Meanwhile — Kodi is usable**: `~/shells/switch-shell.sh none` then launch
-Kodi. It renders and runs correctly with no shell. Chromium kiosks (YouTube,
-Mubi, Channel 4) are UNAFFECTED and work fine with the shell running.
