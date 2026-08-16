@@ -1,8 +1,15 @@
-// VpnStatusIndicator.qml — live NordVPN / kill-switch state.
+// VpnStatusIndicator.qml — live NordVPN / kill-switch state, in full.
 //
-// The DATA side is unchanged plumbing: it still polls /tmp/vpn-status.json every
-// 2s (written by vpn/nord-monitor.sh) and still keeps the previous state if it
-// catches a partial write. Only the presentation is skinned.
+// The DATA side moved to NavigationController on 2026-08-16 (T-024). There are
+// two VPN readouts now — this one and the dot on the selector bar's pill — and
+// each keeping its own FileView meant polling the same file twice a second for
+// the same answer. `nav` polls once; both read it. See nav's vpn* properties for
+// the partial-write rule.
+//
+// This is the FULL readout: bars, city, protocol, latency, and the kill-switch
+// wording when it is down. The bar's dot is the at-a-glance version and exists
+// because this block is not drawn on the terminal workspaces or over a running
+// app, which is most of the time the TV is actually on.
 //
 // Visually this was a green pill with an emoji shield, sitting at the right end
 // of the selector bar. The skin moves it into the bottom-left status block on
@@ -13,7 +20,6 @@
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "root:/"
 
 Item {
@@ -21,77 +27,104 @@ Item {
 
     required property var nav
 
-    property bool vpnConnected: false
-    property string vpnStatus: "Checking..."
-    property string vpnCountry: "United Kingdom"
-    property string vpnCity: "London"
-    property string vpnProtocol: "NORDLYNX"
-    property bool vpnKillswitch: true
-    property int vpnLatency: 0
+    readonly property bool vpnConnected: nav ? nav.vpnConnected : false
+    readonly property string vpnCountry: nav ? nav.vpnCountry : "United Kingdom"
+    readonly property string vpnCity: nav ? nav.vpnCity : ""
+    readonly property string vpnProtocol: nav ? nav.vpnProtocol : "NORDLYNX"
+    readonly property bool vpnKillswitch: nav ? nav.vpnKillswitch : true
+    readonly property int vpnLatency: nav ? nav.vpnLatency : 0
 
     implicitWidth: row.implicitWidth
     implicitHeight: row.implicitHeight
-
-    FileView {
-        id: vpnStatusFile
-        path: "/tmp/vpn-status.json"
-        onLoaded: {
-            try {
-                const data = JSON.parse(text())
-                indicator.vpnConnected = !!data.connected
-                indicator.vpnStatus = data.status || (data.connected ? "Connected" : "Disconnected")
-                indicator.vpnCountry = data.country || "United Kingdom"
-                indicator.vpnCity = data.city || ""
-                indicator.vpnProtocol = data.protocol || "NORDLYNX"
-                indicator.vpnKillswitch = !!data.killswitch
-                indicator.vpnLatency = data.latency_ms || 0
-            } catch (e) {
-                // Keep previous state on partial write
-            }
-        }
-    }
-
-    Timer {
-        interval: 2000
-        running: true
-        repeat: true
-        onTriggered: vpnStatusFile.reload()
-    }
-
-    Component.onCompleted: vpnStatusFile.reload()
 
     Row {
         id: row
         anchors.right: parent.right
         spacing: Theme.sf(24)
 
-        // Latency as a four-bar signal meter. The number LIT tracks real latency.
+        // ---- Latency as a four-bar signal meter ----
+        //
+        // How many bars are LIT is decided ONCE, here, rather than inside each
+        // delegate: the old version recomputed the identical expression four
+        // times over, once per bar, and any future change to the bands had four
+        // places to stay in step.
+        //
+        // ---- The bands ----
+        //
+        // Calibrated 2026-08-16 against what this link actually does: 30
+        // consecutive pings through the UK NordLynx tunnel measured 30.7-40.9ms,
+        // so "healthy" here is the low 30s and the bands are placed around
+        // that. They are deliberately generous at the top — a VPN that is
+        // behaving should read as full strength, not as three bars out of four,
+        // or the meter cries wolf every time the TV is switched on.
+        //
+        // ⚠ Note the `ms <= 0` case is NOT four bars. It used to be, and that
+        // was the meter asserting a perfect connection out of no data at all.
+        // Unknown latency now reads as two bars in the dimmed colour — enough
+        // to say "connected", not enough to claim a measurement we do not have.
+        readonly property int bars: {
+            if (!indicator.vpnConnected) return 0
+            const ms = indicator.vpnLatency
+            if (ms <= 0) return 2          // connected, latency unknown
+            if (ms <= 60) return 4
+            if (ms <= 110) return 3
+            if (ms <= 180) return 2
+            return 1
+        }
+        readonly property bool latencyKnown:
+            indicator.vpnConnected && indicator.vpnLatency > 0
+
         Row {
+            id: meter
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.sf(8)
 
+            // The tallest bar. Fixed so the bars can be bottom-aligned by
+            // position rather than by anchor: a Row positions its children and
+            // anchoring inside a positioner is unsupported, so `anchors.bottom`
+            // — which is what this used to do — is not something to rely on.
+            readonly property real maxBarHeight: Theme.sf(50)
+            height: maxBarHeight
+
             Repeater {
                 model: 4
+
                 delegate: Rectangle {
-                    anchors.bottom: parent.bottom
+                    required property int index
+
                     width: Theme.sf(14)
                     height: Theme.sf(20 + index * 10)
-                    radius: 3
+                    // Bottom-aligned by arithmetic, so the meter reads as a
+                    // rising staircase instead of a falling one.
+                    y: meter.maxBarHeight - height
+                    radius: Theme.sf(3)
 
-                    // 0 bars when down; otherwise fewer bars the worse the latency.
-                    readonly property int bars: {
-                        if (!indicator.vpnConnected) return 0
-                        const ms = indicator.vpnLatency
-                        if (ms <= 0) return 4
-                        if (ms < 60) return 4
-                        if (ms < 110) return 3
-                        if (ms < 150) return 2
-                        return 1
-                    }
+                    readonly property bool lit: index < row.bars
 
-                    color: index < bars
-                        ? (index === bars - 1 ? Theme.green : Qt.rgba(0.831, 0.773, 0.663, 0.65))
-                        : Qt.rgba(0.831, 0.773, 0.663, 0.20)
+                    // ---- Colour follows QUALITY, not position ----
+                    //
+                    // This used to green the topmost LIT bar, whichever it was.
+                    // On a bad link that lights exactly one bar, so the meter
+                    // rendered a single GREEN bar to say "this connection is
+                    // terrible" — verified on hardware 2026-08-16 at 350ms.
+                    // Green is the palette's live/good signal and it cannot be
+                    // the colour of a warning.
+                    //
+                    // Now: full strength tips green, the middle is bone, and a
+                    // single bar is amber. Amber rather than red — red is not
+                    // in this palette, which is the same call the text below
+                    // makes when the VPN is down.
+                    color: !lit
+                        ? Qt.rgba(0.831, 0.773, 0.663, 0.20)
+                        : (!row.latencyKnown
+                            // Lit but bone: connected, and making no claim
+                            // about quality we have not measured.
+                            ? Qt.rgba(0.831, 0.773, 0.663, 0.45)
+                            : (row.bars <= 1
+                                ? Theme.amber
+                                : (row.bars >= 4 && index === row.bars - 1
+                                    ? Theme.green
+                                    : Qt.rgba(0.831, 0.773, 0.663, 0.65))))
 
                     Behavior on color { ColorAnimation { duration: 250 } }
                 }
@@ -133,10 +166,15 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        // Unchanged: jump to the Util workspace for VPN management.
+        // Jump to the Util workspace for VPN management.
+        //
+        // This was `switchWorkspace(3)` — a literal, written when Util WAS
+        // workspace 3. The 2026-08-15 reorder made 3 the Gaming workspace and
+        // nothing failed loudly: clicking the VPN readout just quietly opened
+        // the wrong page. Resolve the id from the stable key instead, and do
+        // nothing if there is no util workspace rather than guessing.
         onClicked: {
-            indicator.nav.switchWorkspace(3)
-            indicator.nav.returnToBar()
+            if (indicator.nav.switchToKey("util") > 0) indicator.nav.returnToBar()
         }
     }
 }

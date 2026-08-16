@@ -144,9 +144,50 @@ parse_status() {
         proto=$(echo "$raw_status" | grep -i "Current technology:" | cut -d ':' -f2- | xargs)
         [ -z "$proto" ] && proto=$(echo "$raw_status" | grep -i "Current protocol:" | cut -d ':' -f2- | xargs)
 
-        local ping_out
-        ping_out=$(ping -c 1 -W 2 1.1.1.1 2>/dev/null | grep -i "time=" | awk -F'time=' '{print $2}' | awk '{print $1}')
-        [ -n "$ping_out" ] && latency=$(printf "%.0f" "$ping_out" 2>/dev/null || echo 0)
+        # ---- Latency ----
+        #
+        # Rewritten 2026-08-16. The old form was
+        #     ping -c 1 ... | grep time= | awk -F'time=' ... | printf "%.0f"
+        # and on hardware it reported 300-330ms, steadily, while 30 consecutive
+        # manual pings over the same tunnel in the same minute measured
+        # 30.7-40.9ms. The bar meter's bottom band is ">=150ms = 1 bar", so the
+        # readout sat pinned at one bar permanently — which is what the user
+        # reported. The old pipeline could NOT be reproduced outside the daemon:
+        # the identical code, run under the daemon's own environment and PATH,
+        # returned a correct 31.
+        #
+        # Rather than keep guessing at a value that could not be reproduced,
+        # every fragile part of it is now gone:
+        #
+        #   LC_ALL=C     — the box runs LC_NUMERIC=de_DE.UTF-8, where the
+        #                  decimal separator is a comma. Any float that crosses
+        #                  a locale boundary here is a hazard, so the whole
+        #                  measurement is pinned to the C locale. This also
+        #                  keeps ping's output in English, which the parse
+        #                  below depends on.
+        #   -c 3         — one packet is a sample size of one. Three costs
+        #                  ~0.6s on a 10s poll and cannot be skewed by a single
+        #                  slow packet.
+        #   the SUMMARY  — read the average out of ping's own
+        #                  "rtt min/avg/max/mdev = .../31.779/..." line rather
+        #                  than scraping a per-packet "time=" field.
+        #   ${avg%%.*}   — truncate to an integer by CUTTING THE STRING at the
+        #                  dot. No printf, no float conversion, so there is no
+        #                  locale-sensitive step left anywhere in the chain.
+        #
+        # A reading outside 1-2000ms is treated as no reading at all (0) rather
+        # than published: a wrong number pins the meter, whereas 0 is rendered
+        # as "connected, latency unknown".
+        local rtt_avg
+        rtt_avg=$(LC_ALL=C ping -c 3 -i 0.3 -W 2 1.1.1.1 2>/dev/null \
+                    | awk -F'= ' '/^rtt|^round-trip/ { split($2, a, "/"); print a[2] }')
+        if [ -n "$rtt_avg" ]; then
+            local ms=${rtt_avg%%.*}
+            case "$ms" in
+                ''|*[!0-9]*) latency=0 ;;
+                *) if [ "$ms" -ge 1 ] && [ "$ms" -le 2000 ]; then latency=$ms; else latency=0; fi ;;
+            esac
+        fi
     fi
 
     if echo "$raw_settings" | grep -i "Kill Switch:" | grep -iq "enabled"; then

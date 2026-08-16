@@ -962,6 +962,53 @@ Item {
         paneGeomProcess.running = true
     }
 
+    // ---- VPN state, polled ONCE for the whole shell ----
+    //
+    // Lives here rather than in VpnStatusIndicator because there are now two
+    // consumers — the bottom-right status block and the dot on the selector
+    // bar's pill (T-024) — and a poller per consumer is how this shell has hurt
+    // itself before. The audio visualiser leaked one polling process per reload
+    // and ten of them were live at ~3.5% of a core each on a 2-core box.
+    //
+    // /tmp/vpn-status.json is written by vpn/nord-monitor.sh. A partial write
+    // parses as garbage, so a failed parse KEEPS THE PREVIOUS STATE rather than
+    // reporting "disconnected" — a VPN readout that blinks to DOWN because it
+    // caught a half-written file is worse than one that is a second stale.
+    property bool vpnConnected: false
+    property string vpnStatusText: "Checking..."
+    property string vpnCountry: "United Kingdom"
+    property string vpnCity: "London"
+    property string vpnProtocol: "NORDLYNX"
+    property bool vpnKillswitch: true
+    property int vpnLatency: 0
+
+    FileView {
+        id: vpnStatusFile
+        path: "/tmp/vpn-status.json"
+        onLoaded: {
+            try {
+                const data = JSON.parse(text())
+                nav.vpnConnected = !!data.connected
+                nav.vpnStatusText = data.status || (data.connected ? "Connected" : "Disconnected")
+                nav.vpnCountry = data.country || "United Kingdom"
+                nav.vpnCity = data.city || ""
+                nav.vpnProtocol = data.protocol || "NORDLYNX"
+                nav.vpnKillswitch = !!data.killswitch
+                nav.vpnLatency = data.latency_ms || 0
+            } catch (e) {
+                // Partial write — keep what we had.
+            }
+        }
+    }
+
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: vpnStatusFile.reload()
+    }
+
     // ---- Which workspace is this? Ask by KEY, never by number ----
     //
     // Workspace IDs are an ordering decision and they have now moved twice
@@ -976,6 +1023,30 @@ Item {
     readonly property string currentKey: {
         const ws = currentWorkspaceConfig()
         return ws && ws.key ? ws.key : ""
+    }
+
+    // GOING somewhere by key, as opposed to asking where you are. The absence
+    // of this is why VpnStatusIndicator still contained a literal
+    // `switchWorkspace(3)` after the 2026-08-15 reorder: 3 was Util when that
+    // line was written and is Gaming now, so clicking the VPN readout opened
+    // the Gaming page. Nothing failed loudly — it is precisely the silent
+    // breakage the key rule above exists to prevent, and the rule only holds if
+    // there is a by-key way to do every job.
+    //
+    // Returns -1 when no workspace carries the key, so callers can decline
+    // rather than jumping somewhere arbitrary.
+    function workspaceIdForKey(key) {
+        const list = nav.workspaces || []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].key === key) return list[i].id
+        }
+        return -1
+    }
+
+    function switchToKey(key) {
+        const id = workspaceIdForKey(key)
+        if (id > 0) switchWorkspace(id)
+        return id
     }
 
     readonly property bool isPCWorkspace: currentKey === "pc"
