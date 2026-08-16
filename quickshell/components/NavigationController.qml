@@ -286,6 +286,100 @@ Item {
             // painted straight over the still-running app — a black screen
             // with no way back, since "selector" also grabs the keyboard.
             adoptRunningAppState("startup catch-up")
+            startupHomeTimer.start()
+        }
+    }
+
+    // ---- Land on the Media page (T-049) ----
+    //
+    // The user's call, 2026-08-16: "we should land to the media page when
+    // possible". A TV comes up on its home screen.
+    //
+    // It did not, and the reason is structural rather than a bug: the startup
+    // seed comes from `Hyprland.focusedWorkspace`, and on this box that is
+    // wherever the terminals are, because they are the only windows that are
+    // ALWAYS running. The shell then correctly promoted itself to app_running
+    // because a real window was mapped there. Both halves were behaving as
+    // designed and the result was the Terminal page on every start.
+    //
+    // ---- What "when possible" means ----
+    //
+    // The terminals do not count as something to come back to — they are
+    // always there, so counting them means never going home. A real app on a
+    // NON-terminal workspace does count: if the shell is restarted while Kodi
+    // is playing, dragging the screen to Media would be worse than leaving it.
+    //
+    // Deliberately late (1.6s) and deliberately guarded on `userInteracted`:
+    // at boot this has to land after terminal-layout.sh has finished throwing
+    // focus around, and if the user has already pressed a key by then, they
+    // have said where they want to be and this must not overrule them.
+    function realAppWorkspace() {
+        const toplevels = (Hyprland.toplevels && Hyprland.toplevels.values)
+                        ? Hyprland.toplevels.values : []
+        for (let i = 0; i < toplevels.length; i++) {
+            const t = toplevels[i]
+            if (!t || !t.workspace || t.workspace.id < 1) continue
+            // Terminal workspaces are furniture, not a running app.
+            if (isTerminalWorkspaceId(t.workspace.id)) continue
+            return t.workspace.id
+        }
+        return -1
+    }
+
+    function homeWorkspaceId() {
+        const list = nav.workspaces || []
+        return list.length > 0 ? list[0].id : 1
+    }
+
+    Timer {
+        id: startupHomeTimer
+        interval: 1600
+        repeat: false
+        onTriggered: {
+            if (nav.userInteracted) return
+
+            // A real app is running somewhere. Show THAT, rather than going
+            // home over the top of it — and rather than leaving the shell
+            // wherever the seed happened to put it, which is the terminals and
+            // is neither of the two things the user might want. Caught in
+            // testing: the guard correctly declined to go home and then sat on
+            // ws5 while the running app was on ws3.
+            const busyWs = nav.realAppWorkspace()
+            if (busyWs > 0) {
+                if (nav.activeWorkspace !== busyWs) {
+                    console.log("startup: going to workspace", busyWs,
+                                "- a real app is running there")
+                    nav.activeWorkspace = busyWs
+                    nav.displayedWorkspace = busyWs
+                    Hyprland.dispatch("hl.dsp.focus({workspace = " + busyWs + "})")
+                }
+                // The window is mapped, so app_running is the honest state —
+                // and adoptRunningAppState only promotes out of "selector".
+                nav.state = "app_running"
+                return
+            }
+
+            const home = nav.homeWorkspaceId()
+            if (nav.activeWorkspace === home && nav.state === "selector") return
+
+            console.log("startup: landing on the home workspace", home,
+                        "(was", nav.activeWorkspace, nav.state + ")")
+
+            // Straight to selector: adoptRunningAppState may have promoted us
+            // into app_running for the terminals, and arriving home in
+            // app_running would show the bar over a page with nothing focused.
+            nav.state = "selector"
+            nav.keyboardReleased = false
+
+            if (nav.activeWorkspace !== home) {
+                // Goes through switchWorkspace so the page transition and the
+                // compositor dispatch happen the same way they do for a
+                // keypress — the dispatch lives in pageTransition's swap point.
+                nav.switchWorkspace(home)
+            } else {
+                Hyprland.dispatch("hl.dsp.focus({workspace = " + home + "})")
+            }
+            nav.requestBarFocus()
         }
     }
 
