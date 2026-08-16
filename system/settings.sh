@@ -26,6 +26,11 @@ set -uo pipefail
 SECTION="${2:-}"
 ACTION="${3:-}"
 VALUE="${4:-}"
+# A second argument, for actions that need one — currently only a Wi-Fi
+# password. `connect-with-password` used to read "${5:-}" directly from inside
+# a function, where the positional parameters are the FUNCTION's, not the
+# script's, so it was always empty. That is why it was unreachable.
+VALUE2="${5:-}"
 
 json() { python3 -c 'import json,sys; print(json.dumps(json.loads(sys.stdin.read())))' 2>/dev/null; }
 
@@ -167,11 +172,29 @@ do_network() {
             fi
             ;;
         connect-with-password)
-            # $5 is the password. Unreachable from the util page (act() only
-            # ever passes four arguments) and kept for command-line use.
             [ -z "$VALUE" ] && return
-            nmcli device wifi connect "$VALUE" password "${5:-}" >/dev/null 2>&1 \
-                || NOTICE="Could not join $VALUE"
+            if [ -z "$VALUE2" ]; then NOTICE="No password given"; else
+                # nmcli's own message is the useful one here — "Secrets were
+                # required, but not provided" for a wrong key looks nothing
+                # like "No network with SSID ... found", and the user can act
+                # on the difference.
+                err="$(nmcli device wifi connect "$VALUE" password "$VALUE2" 2>&1 >/dev/null)"
+                if [ -n "$err" ]; then
+                    case "$err" in
+                        *[Ss]ecrets*)  NOTICE="Wrong password for $VALUE" ;;
+                        *)             NOTICE="$(printf '%s' "$err" | head -1)" ;;
+                    esac
+                fi
+            fi
+            ;;
+        forget)
+            [ -z "$VALUE" ] && return
+            if nmcli -t -f NAME connection show 2>/dev/null | grep -qxF "$VALUE"; then
+                nmcli connection delete id "$VALUE" >/dev/null 2>&1 \
+                    || NOTICE="Could not forget $VALUE"
+            else
+                NOTICE="$VALUE was not saved"
+            fi
             ;;
         disconnect)
             [ -z "$VALUE" ] && return
@@ -202,8 +225,9 @@ for line in sys.stdin:
     if len(parts) < 3: continue
     devs.append({'mac': parts[0], 'name': parts[1] or parts[0], 'connected': parts[2] == 'yes'})
 devs.sort(key=lambda d: (not d['connected'], d['name'].lower()))
-print(json.dumps({'powered': powered, 'devices': devs}))
-" "${powered:-no}"
+print(json.dumps({'powered': powered, 'devices': devs,
+                  'notice': sys.argv[2] if len(sys.argv) > 2 else ''}))
+" "${powered:-no}" "$NOTICE"
 }
 
 do_bluetooth() {
@@ -218,7 +242,10 @@ do_bluetooth() {
         scan)
             # Bounded, and blocking on purpose: the caller shows a "scanning"
             # state until this returns, which is honest about what is happening.
-            bluetoothctl --timeout 8 scan on >/dev/null 2>&1
+            # 30s at the user's request (2026-08-16) — 8s rarely found a device
+            # that was not already paired. The util page suspends its 5s poll
+            # while an action is in flight, so nothing cancels this any more.
+            bluetoothctl --timeout 30 scan on >/dev/null 2>&1
             ;;
         connect)
             [ -z "$VALUE" ] && return
@@ -231,6 +258,13 @@ do_bluetooth() {
         disconnect)
             [ -z "$VALUE" ] && return
             bluetoothctl disconnect "$VALUE" >/dev/null 2>&1
+            ;;
+        forget)
+            # `remove` un-pairs and drops the device entirely, which is what
+            # "forget" means to a user. Disconnect alone leaves it in the list.
+            [ -z "$VALUE" ] && return
+            bluetoothctl remove "$VALUE" >/dev/null 2>&1 \
+                || NOTICE="Could not forget that device"
             ;;
     esac
     get_bluetooth

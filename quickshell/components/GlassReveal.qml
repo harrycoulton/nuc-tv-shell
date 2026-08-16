@@ -79,6 +79,25 @@ Item {
         }
     }
 
+    // Snap to absent and materialise again, WITHOUT playing the leaving
+    // animation first.
+    //
+    // For a content swap — the util menu changing category — the outgoing
+    // content is already gone by the time we hear about it: the model changed
+    // underneath and the delegates are showing the NEW rows. Running the out
+    // animation there would dissolve the arriving content, backwards. So this
+    // cuts straight to absent and lets the arrival play.
+    //
+    // Only for swaps. A page transition still goes through `revealed`, which
+    // is symmetric on purpose (see TerminalWorkspace: the droplets close over
+    // the panes on the way out).
+    function replay() {
+        inAnim.stop()
+        outAnim.stop()
+        priv.p = 0.0
+        if (reveal.revealed) inAnim.start()
+    }
+
     onRevealedChanged: {
         // Holding an arrow key restarts this well inside a full cycle, so both
         // animations have to be stopped explicitly — leaving one running lets

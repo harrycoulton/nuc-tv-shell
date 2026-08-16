@@ -27,26 +27,103 @@ Item {
 
     readonly property string backend: "/home/camelandpigeon/nuc-tv-shell/system/settings.sh"
 
-    // 0 = category column, 1 = controls
+    // 0 = category column, 1 = the panel
     property int column: 0
-    property int catIndex: 0
+
+    // ---- The panel is a small page STACK, not one long list ----
+    //
+    // "" = the section's root, "list" = its devices/networks, "item" = the
+    // actions for one of them.
+    //
+    // Why: the user's call, 2026-08-16 — "we don't want to have to scroll
+    // through all devices to get to the utils". With everything on one page,
+    // Scan and the radio toggle sat below however many networks happened to be
+    // in range, so the fixed controls moved every time the scan results did.
+    // The root page is now a constant three or four rows whatever is nearby,
+    // and the list is one press away behind "Networks ›" / "Devices ›".
+    //
+    // And selecting a device NEVER acts on it — it opens "item". Landing on a
+    // connected device and having Enter disconnect it is exactly the behaviour
+    // the user rejected. Connect / Disconnect / Forget are all explicit.
+    property string panelPage: ""
+    property var selectedItem: null
+    // Where the cursor was in the list, so popping back does not dump you at
+    // the top of it.
+    property int listReturnIndex: 0
+
+    // Wi-Fi password entry. Modal over everything: while it is up it takes
+    // every key, because a D-pad cannot be in two places at once.
+    property bool keyboardOpen: false
+    property string pendingSsid: ""
+    property int catIndex: 1
     property int rowIndex: 0
     property string busy: ""
 
     readonly property bool isNavActive: (nav ? nav.state === "grid" : true)
 
+    // Grouped at the user's request, 2026-08-16 — the devices you attach to the
+    // box, kept apart from the shell's own settings. Nine flat rows gave no clue
+    // which of them was hardware and which was decoration.
+    //
+    // Headers are entries in the same list rather than a nested structure, so
+    // the slot arithmetic below stays one pass. `catIndex` steps over them; see
+    // seekCat(). The SHELL group is named for the group, not for the "System"
+    // row inside it, so the two do not read as the same thing.
     readonly property var categories: [
+        { key: "__hAudio",  label: "Audio",        header: true },
         { key: "volume",    label: "Volume" },
         { key: "audio",     label: "Audio Output" },
-        { key: "wallpaper", label: "Wallpaper" },
+        { key: "__hDev",    label: "Devices",      header: true },
         { key: "network",   label: "Network" },
         { key: "bluetooth", label: "Bluetooth" },
-        { key: "vpn",       label: "VPN" },
         { key: "display",   label: "Display" },
+        { key: "__hShell",  label: "Shell",        header: true },
+        { key: "wallpaper", label: "Wallpaper" },
+        { key: "vpn",       label: "VPN" },
         { key: "system",    label: "System" },
         { key: "power",     label: "Power" }
     ]
-    readonly property string section: categories[catIndex] ? categories[catIndex].key : "volume"
+
+    function catIsHeader(i) {
+        const c = categories[i]
+        return !!c && c.header === true
+    }
+
+    function seekCat(from, dir) {
+        let i = from
+        for (let n = 0; n < categories.length; n++) {
+            i += dir
+            if (i < 0 || i >= categories.length) return from
+            if (!catIsHeader(i)) return i
+        }
+        return from
+    }
+
+    // Slot table for the category column, for the same reason the rows have
+    // one: headers are shorter than cards.
+    function catHeightAt(i) { return catIsHeader(i) ? ctrlHeaderH : rowH }
+
+    readonly property var catSlots: {
+        const out = []
+        let y = 0
+        for (let i = 0; i < categories.length; i++) {
+            const h = catHeightAt(i)
+            out.push({ y: y, h: h })
+            y += h + cardGap
+        }
+        return out
+    }
+
+    readonly property real catExtent: {
+        const n = categories.length
+        if (n === 0) return 0
+        const last = catSlots[n - 1]
+        return last.y + last.h
+    }
+
+    // Never a header — catIndex starts at 1 and seekCat keeps it off them.
+    readonly property string section: (categories[catIndex] && !categories[catIndex].header)
+        ? categories[catIndex].key : "volume"
 
     // Per-section state, filled by the backend.
     property var sectionData: ({})
@@ -206,7 +283,7 @@ Item {
         }
     }
 
-    function act(action, value) {
+    function act(action, value, value2) {
         notice = ""
 
         // ---- The wallpaper section is QML-owned, and only QML-owned ----
@@ -226,18 +303,26 @@ Item {
 
         busy = action
         actProc.forSection = section
-        actProc.command = value !== undefined
-            ? [backend, "do", section, action, String(value)]
-            : [backend, "do", section, action]
+        actProc.command =
+              value2 !== undefined ? [backend, "do", section, action, String(value), String(value2)]
+            : value  !== undefined ? [backend, "do", section, action, String(value)]
+            :                        [backend, "do", section, action]
         actProc.running = false
         actProc.running = true
     }
+
+    // Fired when the controls panel's contents have been swapped for a
+    // different category, so the panel and its rows can materialise again
+    // rather than the new contents simply appearing. See GlassReveal.replay().
+    signal submenuArrived()
 
     // Moving the cursor drops both transient states: a half-armed confirm, and
     // a notice about a row you are no longer on.
     onSectionChanged: {
         rowIndex = 0; disarm(); notice = ""; sectionLoaded = false
+        resetPages()
         refresh(); publishCursor()
+        submenuArrived()
     }
     onColumnChanged: { disarm(); notice = ""; publishCursor() }
     onRowIndexChanged: { disarm(); notice = ""; publishCursor() }
@@ -272,16 +357,54 @@ Item {
             return [{ label: "Loading…", value: "", action: "" }]
         }
 
+        // The actions for one selected network or device. Same shape as any
+        // other row, so the selection body, reveal and slot table all work on
+        // it without knowing it is a submenu.
+        if (panelPage === "item") {
+            const acts = itemActionsFor(selectedItem)
+            const out = [{ label: selectedItem ? selectedItem.label : "", kind: "header",
+                           value: "", action: "" }]
+            for (const a of acts) {
+                out.push({ kind: "action", label: a.label, value: "",
+                           action: a.action, arg: a.arg, confirm: a.confirm === true })
+            }
+            return out
+        }
+
         switch (s) {
         case "volume":
             return [
                 { label: "Volume", value: (m ? "muted" : v + "%"), action: "slider" },
                 { label: m ? "Unmute" : "Mute", value: "", action: "mute" }
             ]
-        case "audio":
-            return (d.sinks || []).map(s => ({
-                label: s.label, value: s.active ? "active" : "", action: "set", arg: s.name
-            }))
+        case "audio": {
+            // Grouped and submenu-driven like the other device lists. No drill
+            // level though: there is nothing else on this page to scroll past,
+            // and the outputs ARE the page. The in-use one is inert — a
+            // submenu whose only entry is "you are already using this" is
+            // worse than not opening one.
+            const sinks = d.sinks || []
+            const out = []
+            const inUse = sinks.filter(x => x.active)
+            const spare = sinks.filter(x => !x.active)
+
+            if (inUse.length) {
+                out.push({ label: "In use", kind: "header", value: "", action: "" })
+                for (const snk of inUse) out.push({
+                    kind: "sink", label: snk.label, value: "active", action: "", arg: snk.name
+                })
+            }
+            if (spare.length) {
+                out.push({ label: "Available", kind: "header", value: "", action: "" })
+                for (const snk of spare) out.push({
+                    kind: "sink", label: snk.label, value: "", action: "__item", arg: snk.name
+                })
+            }
+            if (!sinks.length) {
+                out.push({ label: "No audio outputs found", kind: "header", value: "", action: "" })
+            }
+            return out
+        }
         case "wallpaper": {
             const isAnim = n ? (n.bgType === "animated") : ((d.type || "animated") === "animated")
             const out = [
@@ -302,50 +425,117 @@ Item {
             return out
         }
         case "network": {
-            // Turning Wi-Fi OFF takes a confirm. This box is administered over
-            // the network as well as used from the couch, so one stray press
-            // on the top row of this section cuts the machine off entirely —
-            // and it is the row a mis-aimed keypress lands on. Turning it back
-            // ON is harmless and stays a single press.
-            const out = [{
-                label: "Wi-Fi",
-                value: d.wifiEnabled ? "on" : "off",
-                action: "toggle",
-                toggle: true,
-                confirm: d.wifiEnabled === true
-            }]
+            if (!d.wifiEnabled) {
+                return [
+                    { label: "Wi-Fi is off", kind: "header", value: "", action: "" },
+                    { label: "Turn Wi-Fi on", kind: "toggle", value: "", action: "toggle" }
+                ]
+            }
+
+            const nets = d.networks || []
+            const active = nets.filter(x => x.active)[0]
+
+            // ---- Root: a constant shape, whatever is in range ----
+            if (panelPage !== "list") {
+                return [
+                    { label: "Networks", kind: "drill", action: "__drill",
+                      value: active ? active.ssid : (nets.length + " found"),
+                      connected: !!active,
+                      signal: active ? active.signal : undefined },
+                    { label: "Controls", kind: "header", value: "", action: "" },
+                    { label: "Turn Wi-Fi off", kind: "toggle",
+                      value: "", action: "toggle", confirm: true }
+                ]
+            }
+
+            // ---- The list, grouped ----
             // `net`, not `n` — `n` is nav, captured at the top of this binding.
-            for (const net of (d.networks || [])) {
-                // A secured network with no saved profile cannot be joined from
-                // a remote: there is nowhere to type the password, and
-                // `nmcli device wifi connect` exits 0 having done nothing. Mark
-                // it on the row; pressing it explains itself via the notice.
-                const needsPassword = net.secure && !net.saved && !net.active
-                out.push({
+            function netRow(net) {
+                // A secured network with no saved profile needs a password.
+                // That is now reachable (the on-screen keyboard), so this is a
+                // marker rather than a dead end.
+                const locked = net.secure && !net.saved && !net.active
+                return {
+                    kind: "network",
+                    saved: net.saved === true,
                     label: net.ssid,
-                    value: net.active ? "connected"
-                         : needsPassword ? ("locked · " + net.signal + "%")
-                                         : (net.signal + "%"),
-                    action: net.active ? "disconnect" : "connect",
+                    value: net.active ? "connected" : (locked ? "locked" : ""),
+                    signal: net.signal,
+                    locked: locked,
+                    action: "__item",
                     arg: net.ssid
-                })
+                }
+            }
+
+            const out = []
+            const saved     = nets.filter(x => !x.active && x.saved)
+            const available = nets.filter(x => !x.active && !x.saved)
+
+            if (active) {
+                out.push({ label: "Connected", kind: "header", value: "", action: "" })
+                out.push(netRow(active))
+            }
+            if (saved.length) {
+                out.push({ label: "Saved", kind: "header", value: "", action: "" })
+                for (const net of saved) out.push(netRow(net))
+            }
+            if (available.length) {
+                out.push({ label: "Available", kind: "header", value: "", action: "" })
+                for (const net of available) out.push(netRow(net))
+            }
+            if (!nets.length) {
+                out.push({ label: "No networks in range", kind: "header", value: "", action: "" })
             }
             return out
         }
         case "bluetooth": {
-            const out = [
-                { label: "Bluetooth", value: d.powered ? "on" : "off", action: "toggle", toggle: true },
-                { label: "Scan for devices", value: b === "scan" ? "scanning…" : "", action: "scan" }
-            ]
-            for (const item of (d.devices || [])) {
-                out.push({
-                    label: item.name,
-                    value: item.connected ? "connected" : "",
-                    action: item.connected ? "disconnect" : "connect",
-                    arg: item.mac
+            if (!d.powered) {
+                return [
+                    { label: "Bluetooth is off", kind: "header", value: "", action: "" },
+                    { label: "Turn Bluetooth on", kind: "toggle", value: "", action: "toggle" }
+                ]
+            }
+
+            const devs = d.devices || []
+            const live = devs.filter(x => x.connected)
+
+            // ---- Root ----
+            if (panelPage !== "list") {
+                return [
+                    { label: "Devices", kind: "drill", action: "__drill",
+                      value: live.length ? live[0].name : (devs.length + " paired"),
+                      connected: live.length > 0 },
+                    { label: "Controls", kind: "header", value: "", action: "" },
+                    { kind: "action",
+                      label: b === "scan" ? "Scanning…  (up to 30s)" : "Scan for devices",
+                      value: "", action: b === "scan" ? "" : "scan" },
+                    { label: "Turn Bluetooth off", kind: "toggle",
+                      value: "", action: "toggle", confirm: true }
+                ]
+            }
+
+            // ---- The list, grouped ----
+            const out = []
+            const paired = devs.filter(x => !x.connected)
+
+            if (live.length) {
+                out.push({ label: "Connected", kind: "header", value: "", action: "" })
+                for (const item of live) out.push({
+                    kind: "device", label: item.name, value: "connected",
+                    action: "__item", arg: item.mac
                 })
             }
-            if ((d.devices || []).length === 0) out.push({ label: "No paired devices", value: "", action: "" })
+            if (paired.length) {
+                out.push({ label: "Paired", kind: "header", value: "", action: "" })
+                for (const item of paired) out.push({
+                    kind: "device", label: item.name, value: "",
+                    action: "__item", arg: item.mac
+                })
+            }
+            if (!devs.length) {
+                out.push({ label: "Nothing paired yet — scan from the previous page",
+                           kind: "header", value: "", action: "" })
+            }
             return out
         }
         case "vpn":
@@ -383,7 +573,143 @@ Item {
         return []
     }
 
-    // ---- The confirm gate ----
+    // ---- Row slots ----
+    //
+    // Rows were all one height and positioned by `panelPad + i * (h + gap)`.
+    // Group headers broke that: a header at a full 112px wastes a third of the
+    // panel, and Network can now be three headers plus a toggle on top of the
+    // networks themselves, which overflowed the panel entirely.
+    //
+    // So slots are a computed table rather than an arithmetic series. Still
+    // absolute positions, for the reason the layout comment gives — the
+    // selection body has to know where each row's centre is, and a Column whose
+    // children animate their own height would reflow on every frame of the
+    // materialise.
+    function rowHeightAt(i) {
+        const r = rows[i]
+        return (r && r.kind === "header") ? ctrlHeaderH : ctrlRowH
+    }
+
+    readonly property var rowSlots: {
+        const out = []
+        let y = panelPad
+        for (let i = 0; i < rows.length; i++) {
+            const h = rowHeightAt(i)
+            out.push({ y: y, h: h })
+            y += h + ctrlRowGap
+        }
+        return out
+    }
+
+    readonly property real rowsExtent: {
+        const n = rows.length
+        if (n === 0) return 0
+        const last = rowSlots[n - 1]
+        return last.y + last.h - panelPad
+    }
+
+    // Headers are labels, not rows: the cursor steps over them.
+    function isSelectable(i) {
+        const r = rows[i]
+        return !!r && r.kind !== "header" && !!r.action
+    }
+
+    function seekRow(from, dir) {
+        let i = from
+        for (let n = 0; n < rows.length; n++) {
+            i += dir
+            if (i < 0 || i >= rows.length) return from
+            if (isSelectable(i)) return i
+        }
+        return from
+    }
+
+    function firstSelectableRow() {
+        for (let i = 0; i < rows.length; i++) if (isSelectable(i)) return i
+        return 0
+    }
+
+    // ---- Per-item actions (column 2) ----
+    //
+    // Selecting a network or a device used to DO the one thing the row was
+    // hard-coded for — connect if disconnected, disconnect if connected — so
+    // there was nowhere to put "forget", and no way to join a secured network
+    // at all. Now a row with more than one sensible verb opens its own short
+    // list instead of guessing.
+    //
+    // Rows that have exactly one meaning (a toggle, Scan, an audio sink) still
+    // act immediately. A submenu over a single action is a keypress tax.
+    // The verbs available for one network or device. Never applied
+    // automatically — selecting a row opens this list, it does not act.
+    function itemActionsFor(it) {
+        if (!it) return []
+        const out = []
+
+        if (it.kind === "network") {
+            if (it.value === "connected") {
+                out.push({ label: "Disconnect", action: "disconnect", arg: it.arg })
+            } else if (it.locked) {
+                // The only route onto a secured network from a remote — see
+                // OnScreenKeyboard.
+                out.push({ label: "Enter password and connect", action: "__password", arg: it.arg })
+            } else {
+                out.push({ label: "Connect", action: "connect", arg: it.arg })
+            }
+            // Only meaningful when there is a stored profile to delete.
+            if (it.saved) {
+                out.push({ label: "Forget this network", action: "forget", arg: it.arg, confirm: true })
+            }
+            return out
+        }
+
+        if (it.kind === "sink") {
+            // `set` also moves already-playing streams, or the change only
+            // applies to the next thing to start and looks like it did nothing
+            // (see settings.sh's do_audio).
+            out.push({ label: "Use this output", action: "set", arg: it.arg })
+            return out
+        }
+
+        if (it.kind === "device") {
+            out.push(it.value === "connected"
+                ? { label: "Disconnect", action: "disconnect", arg: it.arg }
+                : { label: "Connect", action: "connect", arg: it.arg })
+            out.push({ label: "Forget this device", action: "forget", arg: it.arg, confirm: true })
+            return out
+        }
+
+        return []
+    }
+
+    // ---- Page stack ----
+    function pushPage(page) {
+        if (page === "list") listReturnIndex = 0
+        panelPage = page
+        rowIndex = 0
+        Qt.callLater(() => { rowIndex = firstSelectableRow() })
+    }
+
+    function popPage() {
+        disarm()
+        if (panelPage === "item") {
+            panelPage = "list"
+            selectedItem = null
+            // Back to the device you were looking at, not the top of the list.
+            Qt.callLater(() => { rowIndex = Math.min(listReturnIndex, Math.max(0, rows.length - 1)) })
+            return true
+        }
+        if (panelPage === "list") {
+            panelPage = ""
+            Qt.callLater(() => { rowIndex = firstSelectableRow() })
+            return true
+        }
+        return false
+    }
+
+    // Changing category always returns to that section's root.
+    function resetPages() { panelPage = ""; selectedItem = null; listReturnIndex = 0 }
+
+    // ---- The confirm gate ----    // ---- The confirm gate ----
     // Destructive rows (the whole Power section) arm on the first activate and
     // fire on the second. `armed` holds the action that is hot.
     property string armed: ""
@@ -407,6 +733,29 @@ Item {
             if (r.action === "mute" && sink && sink.audio) sink.audio.muted = !sink.audio.muted
             return
         }
+        // Drill into the section's list.
+        if (r.action === "__drill") { disarm(); pushPage("list"); return }
+
+        // Selecting a network or device opens ITS actions. It must never act:
+        // Enter landing on a connected device and disconnecting it is the
+        // behaviour the user rejected outright.
+        if (r.action === "__item") {
+            disarm()
+            listReturnIndex = rowIndex
+            selectedItem = r
+            pushPage("item")
+            return
+        }
+
+        // Password entry is modal, not a backend call.
+        if (r.action === "__password") {
+            disarm()
+            pendingSsid = r.arg
+            keyboard.reset()
+            keyboardOpen = true
+            return
+        }
+
         if (r.confirm && armed !== r.action) {
             armed = r.action
             armTimer.restart()
@@ -428,19 +777,26 @@ Item {
             return
         }
         act(r.action, r.arg)
+        // An item action is done with its page; drop back to the list so the
+        // result is visible in context rather than behind a stale submenu.
+        if (panelPage === "item") popPage()
     }
 
     // Which keys mean "do the thing". This exists so the confirm gate is not
     // cleared by the very key that is confirming it — see handleKey.
     function isActivateKey(key) {
         if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) return true
-        // Right activates in the controls column, except on the volume slider
-        // where it nudges the volume instead.
+        // Right activates in the controls column and in the item actions,
+        // except on the volume slider where it nudges the volume instead.
         return column === 1 && key === Qt.Key_Right
                && !(section === "volume" && rowIndex === 0)
     }
 
     function handleKey(key) {
+        // The keyboard is modal — while it is up it owns every key, including
+        // Escape (which cancels it rather than leaving the section).
+        if (keyboardOpen) { keyboard.handleKey(key); return }
+
         // Any NAVIGATION key disarms: moving off a confirm row should forget
         // it. This used to clear UNCONDITIONALLY, at the top of this function,
         // including on the activate key — so the second Enter wiped the arm it
@@ -450,27 +806,44 @@ Item {
         if (!isActivateKey(key)) disarm()
 
         if (column === 0) {
-            if (key === Qt.Key_Down)        catIndex = Math.min(categories.length - 1, catIndex + 1)
-            else if (key === Qt.Key_Up)     { if (catIndex === 0) { if (nav) nav.state = "selector" } else catIndex-- }
+            if (key === Qt.Key_Down)        catIndex = seekCat(catIndex, +1)
+            else if (key === Qt.Key_Up) {
+                const prev = seekCat(catIndex, -1)
+                // Nothing above but headers means we are at the top of the
+                // column: hand back to the selector bar.
+                if (prev === catIndex) { if (nav) nav.state = "selector" }
+                else catIndex = prev
+            }
             else if (key === Qt.Key_Right || key === Qt.Key_Return || key === Qt.Key_Enter) {
-                if (rows.length > 0) { column = 1; rowIndex = 0 }
+                // Land on the first row you can actually act on, never on a
+                // group header.
+                if (rows.length > 0) { column = 1; rowIndex = firstSelectableRow() }
             }
             else if (key === Qt.Key_Escape) { if (nav) nav.state = "selector" }
             return
         }
         // Controls column
-        if (key === Qt.Key_Down)       rowIndex = Math.min(rows.length - 1, rowIndex + 1)
-        else if (key === Qt.Key_Up)    { if (rowIndex === 0) column = 0; else rowIndex-- }
+        if (key === Qt.Key_Down)       rowIndex = seekRow(rowIndex, +1)
+        else if (key === Qt.Key_Up)    {
+            const prev = seekRow(rowIndex, -1)
+            // Nothing selectable above means the top of the page. Pop a level
+            // if there is one, otherwise hand back to the categories.
+            if (prev === rowIndex) { if (!popPage()) column = 0 }
+            else rowIndex = prev
+        }
         else if (key === Qt.Key_Left) {
             if (section === "volume" && rowIndex === 0) setVolume(volumePct - 5)
-            else column = 0
+            // Left is the universal "back" here: out of a submenu, out of the
+            // list, then out to the categories. One key, one meaning, however
+            // deep you are.
+            else if (!popPage()) column = 0
         }
         else if (key === Qt.Key_Right) {
             if (section === "volume" && rowIndex === 0) setVolume(volumePct + 5)
             else activateRow()
         }
         else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activateRow()
-        else if (key === Qt.Key_Escape) column = 0
+        else if (key === Qt.Key_Escape) { if (!popPage()) column = 0 }
     }
 
     Connections {
@@ -503,7 +876,13 @@ Item {
         }
     }
 
-    onRowsChanged: publishCursor()
+    onRowsChanged: {
+        // A refresh can reshape the list under the cursor — a network appears
+        // and pushes a header into the slot the cursor was on. Never leave it
+        // parked on something that cannot be activated.
+        if (rows.length > 0 && !isSelectable(rowIndex)) rowIndex = firstSelectableRow()
+        publishCursor()
+    }
     onCatIndexChanged: publishCursor()
     onArmedChanged: publishCursor()
     onBusyChanged: publishCursor()
@@ -537,6 +916,9 @@ Item {
     readonly property real rowH: Theme.sf(128)
     readonly property real cardGap: Theme.sf(28)
     readonly property real ctrlRowH: Theme.sf(112)
+    // Group headers ("Connected", "Saved", "Available") — short, because they
+    // are a label rather than something you can land on.
+    readonly property real ctrlHeaderH: Theme.sf(64)
     readonly property real ctrlRowGap: Theme.sf(14)
     readonly property real panelPad: Theme.sf(40)
     readonly property real panelGap: Theme.sf(56)
@@ -566,12 +948,13 @@ Item {
         Item {
             id: catColumn
             width: root.colW
-            height: root.categories.length * root.rowH
-                    + Math.max(0, root.categories.length - 1) * root.cardGap
+            height: root.catExtent
             anchors.top: parent.top
             anchors.left: parent.left
 
-            function slotY(i) { return i * (root.rowH + root.cardGap) }
+            // Measured, not derived — group headers are shorter. See catSlots.
+            function slotY(i) { return root.catSlots[i] ? root.catSlots[i].y : 0 }
+            function slotH(i) { return root.catSlots[i] ? root.catSlots[i].h : root.rowH }
 
             // ---- The selection, as an even fill ----
             //
@@ -598,7 +981,7 @@ Item {
             Rectangle {
                 id: catSelection
                 width: root.colW
-                height: root.rowH
+                height: catColumn.slotH(root.catIndex)
                 x: 0
                 y: catColumn.slotY(root.catIndex)
                 radius: height / 2
@@ -627,13 +1010,14 @@ Item {
                     id: catCard
                     required property int index
 
-                    readonly property bool current: root.catIndex === index
+                    readonly property bool isHeader: root.catIsHeader(index)
+                    readonly property bool current: root.catIndex === index && !isHeader
                     readonly property bool focused: root.isNavActive && root.column === 0 && current
 
                     x: 0
                     y: catColumn.slotY(index)
                     width: root.colW
-                    height: root.rowH
+                    height: catColumn.slotH(index)
 
                     GlassReveal {
                         id: catReveal
@@ -667,7 +1051,7 @@ Item {
                             anchors.fill: parent
                             // Gone when focused so the mercury behind becomes
                             // this card's fill — the tiles' rule.
-                            visible: !catCard.current && root.backdropSource !== null
+                            visible: !catCard.isHeader && !catCard.current && root.backdropSource !== null
                             source: root.backdropSource
                             glassPreset: "tile"
                             cornerRadius: height / 2
@@ -685,7 +1069,7 @@ Item {
                         // invisible hole.
                         Rectangle {
                             anchors.fill: parent
-                            visible: !catCard.current && root.backdropSource === null
+                            visible: !catCard.isHeader && !catCard.current && root.backdropSource === null
                             radius: height / 2
                             gradient: Gradient {
                                 GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.14) }
@@ -710,6 +1094,7 @@ Item {
                         // the one thing that says where you are.
                         Rectangle {
                             anchors.fill: parent
+                            visible: !catCard.isHeader
                             radius: height / 2
                             color: Qt.rgba(0.027, 0.035, 0.031,
                                            catCard.current ? 0.14 : 0.42)
@@ -729,6 +1114,7 @@ Item {
                         // says where the card ends.
                         Rectangle {
                             anchors.fill: parent
+                            visible: !catCard.isHeader
                             radius: height / 2
                             color: "transparent"
                             border.width: Math.max(1, Theme.sf(2))
@@ -745,6 +1131,7 @@ Item {
                         // part of the same family without inventing nine icons
                         // that do not exist in quickshell/icons.
                         Blob {
+                            visible: !catCard.isHeader
                             anchors.verticalCenter: parent.verticalCenter
                             x: Theme.sf(46)
                             width: Theme.sf(34)
@@ -759,7 +1146,7 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
-                            anchors.leftMargin: Theme.sf(110)
+                            anchors.leftMargin: catCard.isHeader ? Theme.sf(18) : Theme.sf(110)
                             // Sized off the card's FINAL width, not the
                             // animating pill's. Bound to the pill it re-elides
                             // on every frame of the materialise, so a long
@@ -768,10 +1155,13 @@ Item {
                             width: root.colW - Theme.sf(150)
                             elide: Text.ElideRight
                             text: root.categories[catCard.index].label
-                            color: Theme.bone
-                            font.family: Theme.fontPrimary
-                            font.pixelSize: Theme.sf(50)
+                            color: catCard.isHeader ? Theme.khakiLight : Theme.bone
+                            font.family: catCard.isHeader ? Theme.fontMono : Theme.fontPrimary
+                            font.pixelSize: catCard.isHeader ? Theme.sf(30) : Theme.sf(50)
                             font.weight: catCard.current ? Font.Bold : Font.Medium
+                            font.letterSpacing: catCard.isHeader ? Theme.sf(3) : 0
+                            font.capitalization: catCard.isHeader ? Font.AllUppercase
+                                                                  : Font.MixedCase
                             // Resolves after the glass has formed, so the card
                             // arrives as a body with a label inside it rather
                             // than as one flat thing fading up.
@@ -794,12 +1184,12 @@ Item {
             anchors.left: catColumn.right
             anchors.leftMargin: root.panelGap
             anchors.right: parent.right
-            height: Math.min(parent.height,
-                             root.rows.length * root.ctrlRowH
-                             + Math.max(0, root.rows.length - 1) * root.ctrlRowGap
-                             + 2 * root.panelPad)
+            height: Math.min(parent.height, root.rowsExtent + 2 * root.panelPad)
 
-            function slotY(i) { return root.panelPad + i * (root.ctrlRowH + root.ctrlRowGap) }
+            // Slots are measured, not derived — group headers are shorter than
+            // rows. See root.rowSlots.
+            function slotY(i) { return root.rowSlots[i] ? root.rowSlots[i].y : root.panelPad }
+            function slotH(i) { return root.rowSlots[i] ? root.rowSlots[i].h : root.ctrlRowH }
 
             GlassReveal {
                 id: panelReveal
@@ -809,6 +1199,16 @@ Item {
                 inDuration: Theme.revealIn
                 outStagger: Theme.revealOutStagger
                 outDuration: Theme.revealOut
+
+                // Re-materialise on every category change, not only on page
+                // arrival. Stepping from Volume to Network used to swap the
+                // panel's contents instantly under a panel that never moved,
+                // so the submenu had no arrival of its own — the one thing the
+                // rest of the shell always gives you.
+                Connections {
+                    target: root
+                    function onSubmenuArrived() { panelReveal.replay() }
+                }
             }
 
             readonly property real f: root.dropletScale(panelReveal.progress)
@@ -824,6 +1224,17 @@ Item {
                 anchors.centerIn: parent
                 opacity: Math.min(1.0, panelReveal.progress * 3.0)
 
+                // Starts as a circle and resolves into the panel's own corner
+                // radius, exactly as the terminal droplets do — the hole there
+                // opens round and squares up into the pane's rounding as it
+                // grows. A body that is the final shape from the first frame
+                // reads as a box being scaled; one that rounds down reads as a
+                // droplet spreading.
+                readonly property real dr: Math.min(
+                    Math.min(width, height) / 2,
+                    Theme.sf(40) + (Math.min(width, height) / 2 - Theme.sf(40))
+                                   * (1.0 - panelReveal.progress))
+
                 LiquidGlass {
                     anchors.fill: parent
                     visible: root.backdropSource !== null
@@ -831,7 +1242,7 @@ Item {
                     // Large surface, so the full-strength preset rather than
                     // the toned-down tile one.
                     glassPreset: "surface"
-                    cornerRadius: Theme.sf(40)
+                    cornerRadius: panelBody.dr
                     glassOpacity: Math.min(1.0, panelReveal.progress * 1.4)
                     globalX: root.padX + root.colW + root.panelGap
                              + (ctrlPanel.width - width) / 2
@@ -843,19 +1254,56 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     visible: root.backdropSource === null
-                    radius: Theme.sf(40)
+                    radius: panelBody.dr
                     color: Qt.rgba(0.028, 0.033, 0.028, 0.88)
                 }
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.sf(40)
+                    radius: panelBody.dr
                     color: "transparent"
                     border.width: Math.max(1, Theme.sf(2))
                     border.color: root.isNavActive && root.column === 1
                         ? Qt.rgba(0.831, 0.773, 0.663, 0.55)
                         : Qt.rgba(0.831, 0.773, 0.663, 0.26)
                     Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
+                }
+
+                // ---- The travelling rim ----
+                //
+                // This is the piece that makes the terminal panes read as
+                // LIQUID rather than as a box growing, and the util panel did
+                // not have it. Straight from TerminalWorkspace: a bright edge
+                // that rides the droplet's boundary as it expands, brightest
+                // mid-flight and absent at both ends, so it looks like surface
+                // tension travelling outward rather than a border fading in.
+                //
+                // sin(pi * p) is what gives that — 0 at p=0, 1 at p=0.5, 0 at
+                // p=1. Do not swap it for a linear fade; at p=1 the rim must be
+                // completely gone or it just becomes a second static border on
+                // top of the one above.
+                readonly property real rimAlpha:
+                    Math.sin(Math.PI * Math.min(1, Math.max(0, panelReveal.progress)))
+
+                // Outer soft glow, a touch outside the edge.
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.sf(10)
+                    radius: panelBody.dr + Theme.sf(10)
+                    color: "transparent"
+                    border.width: Math.max(1, Theme.sf(3))
+                    border.color: Qt.rgba(0.741, 0.718, 0.420, 0.20 * panelBody.rimAlpha)
+                    visible: panelBody.rimAlpha > 0.01
+                }
+
+                // The bright edge itself.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: panelBody.dr
+                    color: "transparent"
+                    border.width: Math.max(1, Theme.sf(2))
+                    border.color: Qt.rgba(0.88, 0.84, 0.48, 0.85 * panelBody.rimAlpha)
+                    visible: panelBody.rimAlpha > 0.01
                 }
             }
 
@@ -867,7 +1315,7 @@ Item {
                 id: rowSelection
                 x: root.panelPad
                 width: Math.max(0, parent.width - 2 * root.panelPad)
-                height: root.ctrlRowH
+                height: ctrlPanel.slotH(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
                 y: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
                 radius: height / 2
 
@@ -916,14 +1364,15 @@ Item {
                     required property int index
 
                     readonly property var row: root.rows[index]
-                    readonly property bool current: root.rowIndex === index
+                    readonly property bool isHeader: !!row && row.kind === "header"
+                    readonly property bool current: root.rowIndex === index && !isHeader
                     readonly property bool focused: root.isNavActive && root.column === 1 && current
                     readonly property bool inert: !row || !row.action
 
                     x: root.panelPad
                     y: ctrlPanel.slotY(index)
                     width: Math.max(0, ctrlPanel.width - 2 * root.panelPad)
-                    height: root.ctrlRowH
+                    height: ctrlPanel.slotH(index)
 
                     // Rows materialise after the panel that holds them, so the
                     // container arrives first and the contents resolve inside
@@ -936,6 +1385,20 @@ Item {
                         inDuration: Theme.revealIn
                         outStagger: Theme.revealOutStagger
                         outDuration: Theme.revealOut
+
+                        // Replay on a category change, staggered behind the
+                        // panel by `index` as usual, so the container arrives
+                        // first and the rows resolve inside it.
+                        //
+                        // Needed even though the Repeater recreates delegates
+                        // when the row COUNT changes: two sections with the
+                        // same number of rows reuse the delegates, and without
+                        // this those swaps would be the only ones that did not
+                        // animate — the most confusing possible subset.
+                        Connections {
+                            target: root
+                            function onSubmenuArrived() { rowReveal.replay() }
+                        }
                     }
 
                     readonly property real f: root.dropletScale(rowReveal.progress)
@@ -968,7 +1431,10 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
-                            anchors.leftMargin: Theme.sf(36)
+                            // Group headers sit further left and smaller, so
+                            // the rows beneath them read as indented under a
+                            // heading rather than as more rows of the same rank.
+                            anchors.leftMargin: rowCard.isHeader ? Theme.sf(14) : Theme.sf(36)
                             // Final width, not the animating pill's — see the
                             // category label's note on re-eliding.
                             width: rowCard.width * 0.60
@@ -980,10 +1446,33 @@ Item {
                                 if (r.confirm && root.armed === r.action) return r.label + " — press again"
                                 return r.label
                             }
-                            color: rowCard.inert ? Theme.boneDim : Theme.bone
-                            font.family: Theme.fontPrimary
-                            font.pixelSize: Theme.sf(44)
+                            color: rowCard.isHeader ? Theme.khakiLight
+                                 : rowCard.inert ? Theme.boneDim : Theme.bone
+                            font.family: rowCard.isHeader ? Theme.fontMono : Theme.fontPrimary
+                            font.pixelSize: rowCard.isHeader ? Theme.sf(30) : Theme.sf(44)
                             font.weight: rowCard.focused ? Font.Bold : Font.Normal
+                            font.letterSpacing: rowCard.isHeader ? Theme.sf(3) : 0
+                            font.capitalization: rowCard.isHeader ? Font.AllUppercase
+                                                                  : Font.MixedCase
+                        }
+
+                        // Wi-Fi strength, as a shape rather than a percentage.
+                        // Sits inboard of the value text so "connected" and the
+                        // bars can both be present on the row you are on.
+                        SignalBars {
+                            visible: !!rowCard.row && rowCard.row.kind === "network"
+                            opacity: rowReveal.lateProgress
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right
+                            // Clear the value text when there is one. At a
+                            // fixed inset the bars sat straight on top of the
+                            // word "connected" on the row you are most likely
+                            // to be looking at.
+                            anchors.rightMargin: (rowCard.row && rowCard.row.value !== "")
+                                ? Theme.sf(330) : Theme.sf(60)
+                            strength: rowCard.row && rowCard.row.signal !== undefined
+                                      ? rowCard.row.signal : 0
+                            activeColor: rowCard.focused ? Theme.bone : Theme.khakiLight
                         }
 
                         Text {
@@ -992,13 +1481,16 @@ Item {
                             anchors.rightMargin: Theme.sf(36)
                             opacity: rowReveal.lateProgress
                             visible: !!rowCard.row && rowCard.row.value !== ""
+                                     && !rowCard.isHeader
                                      && !(root.section === "volume" && rowCard.index === 0)
                             text: rowCard.row ? rowCard.row.value : ""
                             color: (rowCard.row && (rowCard.row.value === "active"
                                                     || rowCard.row.value === "connected"
                                                     || rowCard.row.value === "on"))
                                 ? Theme.green
-                                : Theme.khakiLight
+                                : (rowCard.row && rowCard.row.value === "locked")
+                                    ? Theme.boneDim
+                                    : Theme.khakiLight
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.sf(38)
                         }
@@ -1039,6 +1531,58 @@ Item {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ---- Wi-Fi password entry ----
+    //
+    // Modal, and drawn over BOTH columns rather than inside the panel: it needs
+    // the full width for a keyboard, and while it is up nothing else on the
+    // page is reachable anyway (handleKey routes every key into it).
+    Rectangle {
+        anchors.fill: parent
+        visible: root.keyboardOpen
+        // Darken what is behind rather than hide it, so it still reads as a
+        // layer over the settings page and not as a different screen.
+        color: Qt.rgba(0.016, 0.020, 0.018, 0.82)
+    }
+
+    Item {
+        anchors.fill: parent
+        visible: root.keyboardOpen
+
+        Text {
+            id: kbTitle
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.contentTop
+            text: "Join " + root.pendingSsid
+            color: Theme.bone
+            font.family: Theme.fontPrimary
+            font.pixelSize: Theme.sf(52)
+        }
+
+        OnScreenKeyboard {
+            id: keyboard
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: kbTitle.y + Theme.sf(96)
+            width: Math.min(parent.width - 2 * root.padX, Theme.sf(1900))
+            prompt: "password"
+
+            onAccepted: (value) => {
+                root.keyboardOpen = false
+                if (value.length === 0) {
+                    root.notice = "No password entered"
+                    return
+                }
+                // Straight to the backend: this is the one action that carries
+                // a second argument.
+                root.act("connect-with-password", root.pendingSsid, value)
+                root.popPage()
+            }
+
+            onCancelled: {
+                root.keyboardOpen = false
             }
         }
     }
