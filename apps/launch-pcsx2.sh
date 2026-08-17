@@ -12,4 +12,15 @@
 # -fullscreen: belt and braces alongside -bigpicture, since (like
 #              Kodi/Mixxx/Steam) fullscreen cannot be set from a Hyprland
 #              window rule on this build — see windowrules.lua's header.
-exec flatpak run net.pcsx2.PCSX2 -bigpicture -fullscreen "$@"
+#
+# freeze-background.sh pauses Chrome + blinking-eye (SIGSTOP, not kill) for
+# the duration — see that file for why those two and nothing else. This is
+# why this no longer `exec`s: something has to stay alive to thaw them once
+# PCSX2 exits, so PCSX2 runs in the foreground and this script exits with
+# its status instead of being replaced by it.
+set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/freeze-background.sh"
+trap thaw_gaming_hogs EXIT
+
+freeze_gaming_hogs
+flatpak run --env=LD_PRELOAD=/usr/lib/libgamemodeauto.so net.pcsx2.PCSX2 -bigpicture -fullscreen "$@"
