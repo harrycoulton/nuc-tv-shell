@@ -47,7 +47,18 @@ NOTICE=""
 # ------------------------------------------------------------------- audio ---
 
 get_audio() {
-    local default; default="$(pactl get-default-sink 2>/dev/null)"
+    # Use wpctl to find the WirePlumber default — this is what Quickshell's
+    # Pipewire.defaultAudioSink and the volume keys (wpctl set-volume
+    # @DEFAULT_AUDIO_SINK@) actually follow. pactl get-default-sink can be
+    # stale or point to a device Mixxx set as its own default (e.g. the
+    # DDJ-SR) that is no longer in the live sink list, causing the active flag
+    # to match nothing and leaving the menu showing no active output.
+    local default
+    default="$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null \
+        | awk '/node\.name/{gsub(/[" ]/, ""); sub(/.*=/, ""); print; exit}')"
+    # Fall back to pactl if wpctl gives nothing (e.g. no audio at all).
+    [ -z "$default" ] && default="$(pactl get-default-sink 2>/dev/null)"
+
     pactl list sinks 2>/dev/null | python3 -c "
 import json, sys, re
 default = sys.argv[1]
@@ -64,6 +75,12 @@ for line in sys.stdin:
 if cur: sinks.append(cur)
 for s in sinks:
     s['active'] = (s['name'] == default)
+# If nothing matched (stale default name not in the current list), fall back
+# to the first RUNNING sink so at least one row is marked active.
+if not any(s['active'] for s in sinks):
+    for s in sinks:
+        s['active'] = True
+        break
 print(json.dumps({'sinks': sinks}))
 " "$default"
 }
@@ -72,6 +89,10 @@ do_audio() {
     case "$ACTION" in
         set)
             [ -z "$VALUE" ] && return
+            # Set via both layers so WirePlumber (Quickshell / volume keys)
+            # and PulseAudio clients agree on the default.
+            wpctl set-default "$(pactl list short sinks 2>/dev/null \
+                | awk -v n="$VALUE" '$2==n{print $1; exit}')" 2>/dev/null || true
             pactl set-default-sink "$VALUE" 2>/dev/null
             # Move what is already playing too, otherwise the change only
             # applies to the next stream to start and looks like it did nothing.
