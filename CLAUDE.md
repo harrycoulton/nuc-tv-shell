@@ -28,6 +28,11 @@ only what is true for *every* task. Everything else is a pointer.
    to a few seconds, kill it after. To escape a stuck grab use
    **`Super+Shift+Escape`** (`quickshell:release`), not `pkill` — pkill throws
    away the whole shell to solve a focus problem.
+   - **The grab lives on `taskbarWindow`, not the bar** (T-053), because an
+     exclusive layer surface **also captures the POINTER** on this Hyprland —
+     no other layer surface gets mouse events while it is held, and the PC dock
+     has to be clickable. **Exactly one surface may hold it**; handing it back
+     and forth between two silently drops every key. Don't split it again.
 5. **One ticket at a time**, and don't improvise architecture. Where `STATE.md`
    records a deviation from a spec doc, the deviation is the decision — follow
    it, don't "fix" it back.
@@ -94,11 +99,15 @@ SELECTOR BAR  ──Down──▶  CONTENT GRID  ──Enter──▶  APP RUNNI
 - **GRID**: arrows move between tiles, Up from the top row returns to the bar.
 - **APP RUNNING**: Quickshell releases the keyboard grab so the app gets input.
 
-`NavigationController.qml` owns this. `SelectorBar` and `ContentGrid` are
-embedded regions inside `shell.qml`'s single `PanelWindow` — **not** separate
-`PanelWindow`s — so only one thing ever wants the keyboard grab. `ContentGrid` is
-driven by `config.json`'s `workspaces[].tiles`; the per-workspace files under
-`quickshell/workspaces/` are dead stubs, don't add logic there.
+`NavigationController.qml` owns this. `SelectorBar` and `ContentGrid` live in
+`shell.qml`, which has **several** layer surfaces — bar, grid, wallpaper,
+taskbar, notice, volume — but **only one of them ever holds the keyboard grab**
+(see hard rule 4). Keys are caught by `components/NavKeyCatcher.qml`, which is
+instantiated on more than one surface and always routes to the same
+`nav.handleKeyEvent`, so nothing branches on which surface caught it.
+`ContentGrid` is driven by `config.json`'s `workspaces[].tiles`; the
+per-workspace files under `quickshell/workspaces/` are dead stubs, don't add
+logic there.
 
 ## Two rules the shell keeps re-learning
 
