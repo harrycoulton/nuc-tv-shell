@@ -2,15 +2,20 @@
 # Freeze/thaw known background CPU hogs around a game launch.
 #
 # SIGSTOP, not kill: a stopped process uses ~0% CPU but keeps its state
-# (Chrome's open tabs, blinking-eye's animation position), and resuming it
-# is a plain SIGCONT — nothing to relaunch, nothing to lose. Measured on
-# 2026-08-17: on this i5-7260U's 2 cores / 4 threads, Chrome + the
-# blinking-eye idle loop were together costing PCSX2 ~25-30% of the CPU
-# budget it doesn't have to spare.
+# (Chrome's open tabs), and resuming it is a plain SIGCONT — nothing to
+# relaunch, nothing to lose. Measured on 2026-08-17: on this i5-7260U's 2
+# cores / 4 threads, Chrome and the blinking-eye idle loop were together
+# costing PCSX2 ~25-30% of the CPU budget it doesn't have to spare.
 #
-# Only these two are ever touched, by design:
+# Only chrome is ever touched now, by design:
 #   - chrome        (/opt/google/chrome/chrome and its helper processes)
-#   - blinking-eye   (eye-loop.sh + eye.py, system/blinking-eye/)
+#
+# blinking-eye was the OTHER half of that measurement and is no longer here.
+# It ran in workspace 5's top-right pane; T-064 removed that workspace, so
+# there is nothing left to freeze — it is not merely "not running today". The
+# script under system/blinking-eye/ is kept in the tree (the user asked to
+# drop the workspace "for now"), so if that workspace ever comes back, put
+# `blinking-eye` back in FREEZE_PATTERNS with it.
 #
 # Deliberately NOT touched, per CLAUDE.md's hard rules: quickshell,
 # quickshell-watchdog.sh, Hyprland, kitty, nordvpnd/nord-monitor.sh,
@@ -25,13 +30,14 @@
 #   - nordvpnd/nord-monitor.sh: cheap (<1% CPU measured), and freezing a VPN
 #     mid-connection is a worse failure mode than the CPU it costs.
 #
-# Sourced by launch-pcsx2.sh / launch-dolphin.sh, not meant to run alone.
+# Sourced by launch-pcsx2.sh / launch-dolphin.sh / launch-geforcenow.sh,
+# not meant to run alone.
 # Usage: freeze_gaming_hogs   ...run the game, foreground, not exec'd...
 #        thaw_gaming_hogs
 
-FREEZE_PATTERNS=(/opt/google/chrome/chrome blinking-eye)
+FREEZE_PATTERNS=(/opt/google/chrome/chrome)
 
-# `pgrep -f` matches full command lines, not just real Chrome/blinking-eye
+# `pgrep -f` matches full command lines, not just real Chrome
 # processes — anything whose argv happens to *contain* one of these pattern
 # strings as free text matches too (a debug echo, a grep, a log line passed
 # as an argument). Caught this for real on 2026-08-17: a test command whose

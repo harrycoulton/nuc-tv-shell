@@ -1,6 +1,6 @@
 -- nuc-tv-shell workspace rules — T-006
 -- Workspace rules wiki: https://wiki.hypr.land/Configuring/Basics/Workspace-Rules/
--- Order/names per TICKETS.md T-006/T-007: 1 Media, 2 DJ, 3 Util, 4 Gaming, 5 Terminal, 6 PC.
+-- Order/names per variables.lua (T-064): 1 Media, 2 Audio, 3 Gaming, 4 Util, 5 PC, 6 Terminal.
 --
 -- CONFIRMED on-hardware via `hyprctl configerrors`: `name` is NOT a valid
 -- hl.workspace_rule field on this Hyprland/Lua build (was a speculative
@@ -21,24 +21,7 @@ for i = 1, NUM_WPM do
     })
 end
 
--- Workspace 7 ("dev") — TEMPORARY scratch workspace for live testing during
--- development (added 2026-08-13, e.g. for the dwindle split-direction fix).
--- NOT part of the product's 6-workspace system: outside NUM_WPM's loop, no
--- entry in WORKSPACE_NAMES, and Quickshell's NavigationController doesn't
--- know it exists (its workspace-sync guard is hardcoded to 1-6, so this
--- workspace stays purely a raw Hyprland/kitty escape hatch — no selector
--- bar, no grid, reached only via the Super+7 bind in binds.lua). Kept
--- persistent so it survives switching away/back like the others.
--- Remove this rule (+ the Super+7 bind + the autostart spawn below) when
--- the project no longer needs a scratch workspace.
-hl.workspace_rule({
-    workspace  = "7",
-    monitor    = MONITOR1,
-    default    = true,
-    persistent = true,
-})
-
--- ---- Padding on the terminal workspaces only (2026-08-15) ----
+-- ---- Padding on the terminal workspace only (2026-08-15) ----
 -- The user asked for the terminal panes to be softened and separated: a few px
 -- of padding around each so they read as distinct glass panels floating on the
 -- animated background, rather than one edge-to-edge wall of text. Rounding is
@@ -60,7 +43,10 @@ hl.workspace_rule({
 -- gaps_in is halved by Hyprland (it is the gap per-edge between neighbours, so
 -- two adjacent panes give 2x this), hence 12 -> a 24px channel between panes.
 -- 20px gaps_out leaves breathing room for the hyprglass rim / bevel to catch the background.
-for _, ws in ipairs({ "5", "7" }) do
+-- One workspace now, not two: the 3-pane ws5 went under T-064 and the ws7
+-- scratch became ws6. Kept as a loop so restoring a second terminal
+-- workspace is a one-word change.
+for _, ws in ipairs({ "6" }) do
     hl.workspace_rule({
         workspace = ws,
         gaps_in   = 12,

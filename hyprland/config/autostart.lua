@@ -23,30 +23,17 @@ hl.on("hyprland.start", function()
 
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/vpn/nord-monitor.sh")
 
-    -- Workspace 7 ("dev") — TEMPORARY scratch workspace, see workspaces.lua.
-    -- Spawns a single terminal there on every Hyprland start so it survives
-    -- restarts. Uses hl.dispatch(hl.dsp.exec_cmd(...)) rather than the
-    -- top-level hl.exec_cmd(cmd, rules) form — that one's `rules` table
-    -- shape isn't demonstrated anywhere in this Hyprland build's own
-    -- example configs, whereas the "[workspace N silent] cmd" bracket
-    -- syntax via hl.dsp.exec_cmd is already confirmed working on-hardware
-    -- (see terminal-layout.sh). Remove alongside the rest of the ws7 block
-    -- (workspaces.lua rule + binds.lua Super+7) when done with it.
-    hl.dispatch(hl.dsp.exec_cmd("[workspace 7 silent] " .. TERMINAL .. " --title nuc-dev-terminal"))
-
-    -- Workspace 5's 3-pane terminal layout, built at BOOT so it is already
-    -- there rather than being launched by pressing Down on that page (user's
-    -- call, 2026-08-15).
+    -- The Terminal workspace (6) gets its single kitty here, on every Hyprland
+    -- start, so it is always there to fall back on — `Super+6` reaches it even
+    -- when Quickshell is the thing that is broken (see binds.lua).
     --
-    -- Deliberately here and NOT in NavigationController's workspace-sync: the
-    -- script finishes by dispatching focus to the AI pane, which is right on
-    -- the Down path (that enters app_running, where the terminal owns the
-    -- keyboard) but steals Quickshell's exclusive grab if it runs on mere
-    -- arrival at the workspace. Doing it once at startup means the focus
-    -- churn happens before anyone is navigating, and arriving at ws5 later
-    -- runs no script at all.
+    -- Uses hl.dispatch(hl.dsp.exec_cmd(...)) rather than the top-level
+    -- hl.exec_cmd(cmd, rules) form — that one's `rules` table shape isn't
+    -- demonstrated anywhere in this Hyprland build's own example configs,
+    -- whereas the "[workspace N silent] cmd" bracket syntax is confirmed
+    -- working on-hardware.
     --
-    -- Still idempotent, and Down still calls it, so a pane the user closes is
-    -- rebuilt the next time they enter the workspace.
-    hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/terminal-layout.sh")
+    -- The old ws5 3-pane layout that used to be built here as well is GONE
+    -- (T-064). `system/terminal-layout.sh` still exists but nothing calls it.
+    hl.dispatch(hl.dsp.exec_cmd("[workspace 6 silent] " .. TERMINAL .. " --title nuc-terminal"))
 end)

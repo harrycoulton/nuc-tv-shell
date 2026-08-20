@@ -730,7 +730,7 @@ Item {
             return
         }
 
-        if (wsId >= 1 && wsId <= 7 && nav.activeWorkspace !== wsId) {
+        if (wsId >= 1 && wsId <= nav.workspaces.length && nav.activeWorkspace !== wsId) {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
             nav.focusedTile = 0
@@ -1472,8 +1472,11 @@ Item {
     // The 3-pane Claude/asciiquarium/shell workspace specifically, NOT the dev
     // scratch — both are type "terminal-layout" but only this one is built by
     // terminal-layout.sh.
+    // The one terminal workspace. `dev` stopped existing under T-064 — the
+    // ws7 scratch became this, and the 3-pane ws5 was dropped. Do not
+    // reintroduce a second key-based terminal flag; `isTerminalWorkspace`
+    // (type === "terminal-layout") is the general test, this is the key one.
     readonly property bool isMainTerminalWorkspace: currentKey === "terminal"
-    readonly property bool isDevWorkspace: currentKey === "dev"
 
     readonly property bool isGridWorkspace: {
         const ws = currentWorkspaceConfig()
@@ -1608,27 +1611,25 @@ Item {
         if (key === Qt.Key_Left) {
             switchWorkspace(Math.max(1, activeWorkspace - 1))
         } else if (key === Qt.Key_Right) {
-            switchWorkspace(Math.min(7, activeWorkspace + 1))
+            // Clamp to the LAST configured workspace, not a literal. Ids are
+            // contiguous and in array order (CLAUDE.md), so length is the top id.
+            switchWorkspace(Math.min(workspaces.length, activeWorkspace + 1))
         } else if (key === Qt.Key_Down || key === Qt.Key_Return || key === Qt.Key_Enter) {
             if (soundMgr) soundMgr.playNavTick()
             const ws = currentWorkspaceConfig()
             if (isMainTerminalWorkspace) {
+                // One plain terminal, spawned once by autostart.lua and kept for
+                // the life of the session. No layout script runs here any more:
+                // the 3-pane spawn belonged to the old ws5 (T-064), and calling
+                // terminal-layout.sh on arrival is what used to steal the grab.
                 state = "app_running"
-                logTransition("selector", "app_running", "(workspace 5, leftmost terminal)")
-                // Still guarded rather than assumed: syncWorkspace() builds the
-                // panes on arrival now, but this also covers the case where the
-                // user closed one and is pressing Down to get back into them.
-                // Idempotent, so it costs nothing when they are already up.
-                spawnWs5TerminalIfNeeded()
-                focusWindowTitleTimer.pendingTitle = "nuc-main-terminal"
-                focusWindowTitleTimer.restart()
-            } else if (isDevWorkspace) {
-                // ws7 "dev" — TEMPORARY scratch workspace, see hyprland/config/workspaces.lua.
-                // Just one plain terminal (kept alive by autostart.lua), unlike ws5's
-                // 3-pane spawn — no layout script needed here.
-                state = "app_running"
-                logTransition("selector", "app_running", "(workspace 7, dev terminal)")
-                focusWindowTitleTimer.pendingTitle = "nuc-dev-terminal"
+                logTransition("selector", "app_running", "(terminal workspace)")
+                // Regex, not a literal: Hyprland's `title:` selector matches on
+                // one. The window autostart spawns is `nuc-terminal`, but a shell
+                // that has been up since before T-064 still has the old
+                // `nuc-dev-terminal` window on it — match either rather than
+                // making Down do nothing until the next reboot.
+                focusWindowTitleTimer.pendingTitle = "nuc-(dev-)?terminal"
                 focusWindowTitleTimer.restart()
             } else if (isPCWorkspace || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
                 // Down on the PC workspace means "take me into this screen".
@@ -1849,27 +1850,10 @@ Item {
         }
     }
 
-    // T-008's real 3-pane layout (left AI terminal, right-top/right-bottom quarters).
-    //
-    // Deliberately no QML-side "already spawned this session" gate — that
-    // used to be a one-shot boolean, which meant if the terminals ever died
-    // (crash, manual close, machine reboot) while quickshell itself kept
-    // running, re-entering workspace 5 silently did nothing forever (fixed
-    // 2026-08-13). terminal-layout.sh already does the real idempotency
-    // check against live Hyprland state (no-op if all 3 panes exist,
-    // rebuild if 0 or partial) — always deferring to it here means re-entry
-    // is a cheap no-op when everything's healthy, and self-heals otherwise.
-    function spawnWs5TerminalIfNeeded() {
-        console.log("Workspace 5: running terminal-layout.sh (T-008)")
-        ws5TerminalLayoutProcess.running = true
-    }
-
-    Process {
-        id: ws5TerminalLayoutProcess
-        command: ["bash", "/home/camelandpigeon/nuc-tv-shell/system/terminal-layout.sh"]
-        onExited: (exitCode) => {
-            if (exitCode !== 0) console.log("terminal-layout.sh exited with code", exitCode)
-            Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-main-terminal' })")
-        }
-    }
+    // The 3-pane terminal spawn that used to live here is GONE (T-064) along
+    // with the workspace it built. `system/terminal-layout.sh` is still in the
+    // tree — the user asked to drop that workspace "for now" — but NOTHING
+    // calls it any more, and nothing on the nav path should: it dispatches
+    // focus, which is how it used to steal Quickshell's exclusive grab on mere
+    // arrival at the workspace.
 }

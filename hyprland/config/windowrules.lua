@@ -39,13 +39,18 @@
 --   Workspace 2: Audio (Mixxx, Nicotine+)
 --   Workspace 3: Gaming (Steam, Steam Big Picture, games, PCSX2, Dolphin,
 --                GeForce NOW)
---   Workspace 4: PC (Apps & desktop mode, normal tiling/floating)
---   Workspace 5: Terminal (handled via terminal-layout.sh)
---   Workspace 6: Util (settings menu, no windows of its own)
+--   Workspace 4: Util (settings menu, no windows of its own)
+--   Workspace 5: PC (Apps & desktop mode, normal tiling/floating)
+--   Workspace 6: Terminal (one kitty, spawned by autostart.lua)
 --
--- Reordered 2026-08-15: Gaming 4->3, PC 6->4, Util 3->6. If these numbers are
--- ever changed again they must move in lockstep with quickshell/config.json
--- and hyprland/config/variables.lua.
+-- Reordered 2026-08-20 (T-064): Util 6->4, PC 4->5, and the 3-pane Terminal
+-- workspace that was 5 is gone — the ws7 "dev" scratch took its key and moved
+-- to the end. NOTE that no rule below targets 4, 5 or 6: Util has no windows,
+-- and PC/Terminal windows are placed by the workspace they are launched from,
+-- not by class. That is why this reorder touches only this comment — but the
+-- comment is load-bearing, it is the only map of the numbering in this file.
+-- If these numbers change again they must move in lockstep with
+-- quickshell/config.json and hyprland/config/variables.lua.
 
 ------------------------------------------
 -- Workspace 1: Media

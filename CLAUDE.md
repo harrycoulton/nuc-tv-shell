@@ -75,14 +75,23 @@ misaligned with the thing it covers (it once was, by 171px), a hole cannot.
 
 ## Workspace order
 
-**Media, Audio, Gaming, PC, Terminal, Util**, plus a temporary **Dev** scratch at 7.
+**Media, Audio, Gaming, Util, PC, Terminal** — six, contiguous, no scratch.
+
+Set 2026-08-20 by T-064, which also **deleted the 3-pane terminal workspace**
+and the `dev` key with it. There is exactly one terminal workspace now (id 6,
+one kitty from `autostart.lua`). `system/terminal-layout.sh` and
+`system/blinking-eye/` are still in the tree but **nothing calls them** — kept
+because the user asked to drop that workspace "for now". Don't delete them as
+dead code, and don't wire them back up without a ticket.
 
 The ids live in three places that must move together: `quickshell/config.json`
 (the `workspaces` array — ids must stay contiguous and in array order),
 `hyprland/config/variables.lua` (`WORKSPACE_NAMES`), and
 `hyprland/config/windowrules.lua`. **QML must never hardcode a workspace id** —
-branch on the stable `key` (`media`/`audio`/`gaming`/`pc`/`terminal`/`util`/`dev`)
-via `nav.isPCWorkspace` and friends, so a reorder needs no QML change.
+branch on the stable `key` (`media`/`audio`/`gaming`/`pc`/`terminal`/`util`)
+via `nav.isPCWorkspace` and friends, so a reorder needs no QML change. The
+Left/Right clamp reads `workspaces.length`, not a literal — it was `7` until
+T-064 and that is exactly the kind of thing a reorder silently breaks.
 
 ## The UI model
 

@@ -160,19 +160,6 @@
     },
     {
       "id": 4,
-      "key": "pc",
-      "label": "PC",
-      "type": "app-launcher"
-    },
-    {
-      "id": 5,
-      "key": "terminal",
-      "label": "Terminal",
-      "type": "terminal-layout",
-      "layout": "left-half-ai-terminal_right-quarters-user-terminals"
-    },
-    {
-      "id": 6,
       "key": "util",
       "label": "Util",
       "type": "widgets",
@@ -183,9 +170,16 @@
       ]
     },
     {
-      "id": 7,
-      "key": "dev",
-      "label": "Dev",
+      "id": 5,
+      "key": "pc",
+      "label": "PC",
+      "type": "app-launcher"
+    },
+    {
+      "//terminal": "Was ws7 'dev', a temporary scratch. It absorbed ws5's key when the 3-pane terminal workspace was dropped (T-064) — one terminal, at the end.",
+      "id": 6,
+      "key": "terminal",
+      "label": "Terminal",
       "type": "terminal-layout",
       "layout": "single-terminal"
     }

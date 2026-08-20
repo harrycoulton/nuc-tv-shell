@@ -17,21 +17,21 @@
 --
 --   Super+Shift+Escape   hands the exclusive keyboard grab back to Hyprland
 --                        without killing the shell (see the bottom of this file)
---   Super+7              the dev scratch workspace, which always has a terminal
+--   Super+6              the Terminal workspace, which always has a terminal
 --   Super+Return         a fresh terminal wherever you are
 --
 -- and from any terminal, `hyprctl dispatch "hl.dsp.focus({workspace = N})"`
--- reaches anything. Super+7 is deliberately kept for exactly this reason as
--- well as its own — it is the one workspace Quickshell's Left/Right cannot
--- reach, so it cannot be made unreachable by a shell bug.
+-- reaches anything. Super+6 is deliberately kept for exactly this reason: it
+-- lands on the one workspace that always has a shell on it, so a broken
+-- Quickshell can never leave the user with nowhere to type.
 
 local mainMod = "SUPER"
 
--- Workspace 7 ("dev") — separate from the T-020-removal loop above; this
--- one stays until the ws7 scratch workspace itself is removed (see
--- workspaces.lua). Not reachable via Quickshell nav (Left/Right clamps to
--- 1-6), so this bind is the only way in/out.
-hl.bind(mainMod .. " + 7", hl.dsp.focus({ workspace = 7 }))
+-- Workspace 6 ("terminal") — separate from the T-020-removal loop above.
+-- Quickshell CAN reach this one (unlike the old ws7 scratch it replaced,
+-- T-064), so this is no longer the only way in — it is the way in when the
+-- shell is the thing that is broken. Keep it.
+hl.bind(mainMod .. " + 6", hl.dsp.focus({ workspace = 6 }))
 
 -- Core window management
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())

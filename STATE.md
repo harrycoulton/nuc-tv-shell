@@ -8,6 +8,45 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
+### The workspace order changed, and ws5 is gone — 2026-08-20 (T-064)
+
+Six workspaces, contiguous, no scratch: **Media, Audio, Gaming, Util, PC,
+Terminal**. Util moved 6→4, PC moved 4→5, and **the 3-pane terminal workspace
+that was 5 was removed outright**; the old ws7 "dev" scratch took its key and
+its place at the end, so `dev` no longer exists as a workspace or as a key.
+
+Three things went with ws5, and they matter more than the renumbering:
+
+- **The blinking eye is gone.** It ran in ws5's top-right pane and was half of
+  the CPU cost `apps/freeze-background.sh` was written to shed around a game
+  launch — this was the "process that breaks when opening a gaming app" the
+  user reported. `FREEZE_PATTERNS` is now Chrome alone.
+- **T-063** (ws5 comes up in the wrong shape) and **T-059** (the AI pane's trust
+  prompt) are **superseded** — both were about panes that no longer exist. The
+  "Workspace 5's layout is asserted now" investigation below is history, not
+  live guidance.
+- **`system/terminal-layout.sh` and `system/blinking-eye/` are still in the tree
+  and nothing calls them.** The user said "for now", so they were kept rather
+  than deleted. Do not remove them as dead code; do not wire them back up
+  without a ticket.
+
+One real hardcoded id turned up and was fixed: the selector's Right clamp was
+`Math.min(7, ...)`. It now reads `workspaces.length`. Everything else in QML
+already branched on the stable `key`, which is what made the rest of this a
+config change.
+
+⚠ The terminal window autostart spawns is now `nuc-terminal`, but a shell that
+has been running since before this change still has `nuc-dev-terminal` on that
+workspace. `NavigationController`'s focus-by-title uses the regex
+`nuc-(dev-)?terminal` so Down works either way — verified live on the old
+window. Drop the `(dev-)?` once the box has been rebooted.
+
+**Verified live**, not just edited: `hyprctl configerrors` clean after reload,
+six persistent workspace rules and no ws7, selector bar shows six bubbles in
+order, Left/Right clamps at Media and Terminal, the Util page and the PC dock
+both work on their new ids, and Down on Terminal focuses the kitty.
+
+
 ### The week's UAT pass — 2026-08-20
 
 The user sat down and tested the seven tickets that were waiting on them, then
@@ -160,6 +199,11 @@ workspace event landing mid-reveal moved `displayedWorkspace` — the droplet th
 cut its hole in the wrong page's backdrop.
 
 ### Workspace 5's layout is asserted now, not predicted (2026-08-16)
+
+> **HISTORY — ws5 was removed on 2026-08-20 (T-064).** Kept because it is
+> the only written record of what `dwindle.split_width_multiplier` does
+> and does not control on this box, which will matter again if a multi-pane
+> workspace ever comes back. It is not live guidance.
 
 ws5 kept coming out wrong — Claude in a top-left QUARTER, the decorative
 blinking eye given the whole full-height right column, the exact opposite of
@@ -437,10 +481,9 @@ is closed — see "Right now" above and `docs/TICKETS-ARCHIVE.md`.
 
 ### Known open threads
 
-- **Workspace 7 ("dev") is temporary scaffolding** — commit `7178b95`: "remove
-  when project's done". It's in `config.json`, `workspaces.lua` and the selector
-  bar. T-020 is about removing `Super+1..6` keybinds and does **not** cover ws7;
-  don't close one as satisfying the other. Leave ws7 alone unless asked.
+- ~~**Workspace 7 ("dev") is temporary scaffolding**~~ — **resolved 2026-08-20
+  (T-064).** The scaffolding became the product: ws7 was renumbered to 6 and
+  took over as the one Terminal workspace. There is no scratch workspace now.
 - **The DJ workspace's third tile was never decided.** RekordBox has no Linux
   build. Options are Mixxx's own library management, a dedicated library tool, or
   RekordBox under Wine/Bottles. Flag it, don't invent an answer.

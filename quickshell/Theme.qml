@@ -314,16 +314,15 @@ Singleton {
     // The skin ships six selector icons named for the mockup's workspace keys;
     // this project's live config.json uses its own keys and its own workspace
     // numbering, which is plumbing and deliberately NOT being changed here.
-    // This table is the seam between the two. ws7 (dev) reuses the terminal
-    // glyph — it is a terminal-layout workspace like ws5.
+    // This table is the seam between the two. Six keys, no more: `dev` was
+    // retired with the ws7 scratch under T-064.
     readonly property var selectorIcon: ({
         "media":    "media",
         "audio":    "audio",
         "util":     "utilities",
         "gaming":   "gaming",
         "terminal": "terminal",
-        "pc":       "computer",
-        "dev":      "terminal"
+        "pc":       "computer"
     })
 
     function iconFor(key) {

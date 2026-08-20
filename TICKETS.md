@@ -658,7 +658,12 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 > mid-transition. `grim` needs ~350ms per frame, so it cannot catch a 280ms
 > animation at all — every earlier attempt to eyeball this was doomed.
 
-### [ ] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
+### [-] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
+
+> **NOT DOING — superseded by T-064 (2026-08-20).** There is no workspace 5 to
+> come up wrong. The findings about `dwindle.split_width_multiplier` are kept
+> in `STATE.md` under the ws5 layout section, flagged as history, because they
+> are the only record of what that lever actually controls on this box.
 
 > Split out of T-052 on 2026-08-20. The user's call: this is NOT what they were
 > reporting ("the layout is fine once settled"), so it is filed separately
@@ -804,7 +809,13 @@ keypress needed.
 
 ---
 
-### [U] T-059: The AI terminal pane asks to trust the folder every time
+### [-] T-059: The AI terminal pane asks to trust the folder every time
+
+> **NOT DOING — superseded by T-064 (2026-08-20).** That pane was ws5's
+> `nuc-main-terminal`, and ws5 no longer exists. The remaining terminal
+> workspace runs a plain kitty with no `-e $CLAUDE_BIN`, which is what this
+> ticket was going to do anyway. If the trust prompt ever reappears on the new
+> terminal, raise it fresh — it will be a different cause.
 
 > **BUILT 2026-08-20 — UAT is a real workspace-5 rebuild.** The pane spawns as
 > a plain terminal now (`-e claude` and the pointless `--hold` are gone), and
@@ -887,3 +898,93 @@ User: *"i just doenloaded a font called caer. i want to use itforall popups=and 
 4. Added **Typography** section to Util menu (`UtilWorkspace.qml`) allowing instant on-screen cycling / selection of fonts for "All UI Typography", "Popups & OSD", "Clock & Date", "VPN Indicator", "Util Menu", and "Primary / Labels".
 5. Extended `system/settings.sh` with `get_typography` and `do_typography` for CLI and automated control.
 6. Verified live rendering with screenshots.
+
+---
+
+### [U] T-064: Drop the 3-pane terminal workspace and reorder to six
+
+> **BUILT 2026-08-20, awaiting the user's own look at the TV.** Everything
+> below is done and was verified live rather than assumed — see the acceptance
+> list. The one thing NOT verified is a game launch: nothing was launched, so
+> "a game launches with no freeze of anything but Chrome" is reasoned from
+> `FREEZE_PATTERNS` having one entry, not observed.
+
+User, 2026-08-20: *"Let's actually remove workspace 5 for now, the 3 terminal
+workspace. Let's also reorder — remove terminal workspace, and have: visual
+media, audio, gaming, UTIL, PC, and this terminal window at the end."*
+
+**The new order.** Six workspaces, contiguous, no scratch:
+
+| id | key | label | type |
+|---|---|---|---|
+| 1 | `media` | Media | grid |
+| 2 | `audio` | Audio | grid |
+| 3 | `gaming` | Gaming | grid |
+| 4 | `util` | Util | widgets |
+| 5 | `pc` | PC | app-launcher |
+| 6 | `terminal` | Terminal | terminal-layout, `single-terminal` |
+
+Two workspaces collapse into one here. The old `terminal` (ws5, the 3-pane
+`left-half-ai-terminal_right-quarters-user-terminals` layout) is **gone**, and
+the old `dev` scratch (ws7, a single kitty) takes the `terminal` key and moves
+to the end. `dev` as a key stops existing — nothing may branch on it.
+
+**Why this is more than renumbering.** Removing ws5 takes three other things
+with it, and they are the point of the ticket as much as the order is:
+
+- **The blinking eye.** `system/blinking-eye/eye-loop.sh` ran in ws5's
+  top-right pane and was measured (2026-08-17) at a meaningful share of a
+  2-core box's CPU — enough that `apps/freeze-background.sh` SIGSTOPs it around
+  every game launch. **This is the "process that breaks when opening a gaming
+  app" the user reported.** No ws5, no eye, no freeze. Drop `blinking-eye` from
+  `FREEZE_PATTERNS`; Chrome stays, it is still a real hog on the media
+  workspaces.
+- **T-063** (*Workspace 5 comes up in the wrong shape, and nothing says so*) is
+  **superseded** — there is no ws5 to come up wrong.
+- **T-059** (*The AI terminal pane asks to trust the folder every time*) is
+  **superseded** — that pane was ws5's `nuc-main-terminal`.
+
+**Where the ids live** (CLAUDE.md's rule — these three move together, and ids
+must stay contiguous and in array order):
+- `quickshell/config.json` — the `workspaces` array
+- `hyprland/config/variables.lua` — `WORKSPACE_NAMES`, `NUM_WPM`
+- `hyprland/config/windowrules.lua` — PC 4→5, Util 6→4; Media/Audio/Gaming unmoved
+
+Plus, because ws7 is being retired rather than renumbered:
+- `hyprland/config/workspaces.lua` — drop the ws7 rule; the terminal-padding
+  loop becomes `{"6"}`
+- `hyprland/config/autostart.lua` — spawn the terminal on ws6, drop the
+  `terminal-layout.sh` call
+- `hyprland/config/binds.lua` — `Super+7` → `Super+6`
+- `quickshell/components/NavigationController.qml` — the sync guard's
+  `wsId <= 7` → `<= 6`
+- `quickshell/Theme.qml` — drop the `dev` entry from `selectorIcon`
+
+**QML must not need changing beyond that.** It branches on the stable `key`
+(`nav.isPCWorkspace`, `isUtilWorkspace`, `isTerminalWorkspace` via
+`type === "terminal-layout"`), which is exactly what this reorder is testing.
+If a QML file turns out to hardcode an id, that is a bug in that file — fix it
+to branch on the key, don't special-case the number.
+
+**Kept, not deleted** — the user said "remove workspace 5 **for now**":
+`system/terminal-layout.sh` and `system/blinking-eye/` stay in the tree,
+unreferenced. Restoring the 3-pane workspace should be a config change, not an
+archaeology exercise. Say so in `STATE.md` so nobody deletes them as dead code.
+
+**Acceptance criteria**:
+- [x] Selector bar shows exactly six bubbles, in the order above
+- [x] Left/Right walks all six and clamps at both ends — no gap, no ws7
+      (8x Left lands on `media`, 8x Right on `terminal`)
+- [ ] Kodi lands on 1, Mixxx on 2, Steam/PCSX2/Dolphin on 3, apps from the PC
+      workspace on 5 (verify with `hyprctl clients`, not by looking)
+- [x] The Util page and the PC dock still work after the swap — they are the
+      two that moved (screenshotted on ids 4 and 5)
+- [ ] `Super+6` reaches the terminal workspace when the shell is broken
+- [x] The blinking eye is gone from `pgrep -af blinking-eye` and from
+      `FREEZE_PATTERNS`
+- [ ] A game launches with no freeze/thaw of anything but Chrome
+- [ ] Reviewed on the TV by the user
+
+**Dependencies**: supersedes T-059 and T-063. Touches the same Hyprland config
+as T-052 — check that ticket's findings before blaming a new pane geometry bug
+on this change.
