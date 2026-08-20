@@ -861,10 +861,27 @@ Scope {
 
         color: "transparent"
 
-        // Empty region == click-through, so off the PC workspace this swallows
-        // nothing across the bottom of whatever app is running.
-        Region { id: taskbarClickThrough }
-        mask: nav.isPCWorkspace ? null : taskbarClickThrough
+        // Off the PC workspace this must swallow nothing across the bottom of
+        // whatever app is running; on it, it must take pointer input.
+        //
+        // ⚠ T-053: do NOT write this as `mask: cond ? null : someRegion`.
+        // Quickshell applies a mask's input region when the surface is created
+        // and when the mask is set to a Region — but assigning `null` later
+        // does NOT clear a region that is already applied. The shell starts on
+        // the Media page, so the empty region was applied at creation and stuck
+        // there for the surface's whole life: the dock had never received a
+        // single pointer event, which is why clicking a pill, minimise or close
+        // all did nothing. Verified by forcing `mask: null` and watching the
+        // hover highlight and PointingHandCursor appear for the first time.
+        //
+        // So keep ONE Region for the surface's lifetime and resize it instead.
+        // Zero-sized == empty == click-through.
+        Region {
+            id: taskbarInputRegion
+            width:  nav.isPCWorkspace ? taskbarWindow.width  : 0
+            height: nav.isPCWorkspace ? taskbarWindow.height : 0
+        }
+        mask: taskbarInputRegion
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
