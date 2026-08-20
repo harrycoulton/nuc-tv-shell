@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# app-launcher.sh — opens Rofi on the PC workspace (6).
+# app-launcher.sh — opens Rofi on the PC workspace.
 #
 #   app-launcher.sh [mode]
 #
@@ -18,10 +18,19 @@ export PATH="/home/camelandpigeon/.local/bin:${PATH}"
 MODE="${1:-drun}"
 THEME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rofi-dune.rasi"
 
+# The PC workspace id, read from the shell's own config rather than written
+# here. This has now been wrong twice across two reorders (6 -> 4 -> 5) because
+# it was a literal in a file nobody thinks of as holding a workspace id. The
+# fallback is the current value, for the case where jq or the config is missing.
+pc_workspace() {
+    local id
+    id="$(jq -r '.workspaces[] | select(.key == "pc") | .id' \
+          /home/camelandpigeon/nuc-tv-shell/quickshell/config.json 2>/dev/null)"
+    case "$id" in ''|*[!0-9]*) echo 5 ;; *) echo "$id" ;; esac
+}
+
 # Ensure we are focused on the PC workspace so any spawned app lands there.
-# PC moved 6 -> 4 in the 2026-08-15 reorder; keep in step with
-# quickshell/config.json if it ever moves again.
-hyprctl dispatch "hl.dsp.focus({ workspace = 4 })" >/dev/null 2>&1 || true
+hyprctl dispatch "hl.dsp.focus({ workspace = $(pc_workspace) })" >/dev/null 2>&1 || true
 
 if command -v rofi >/dev/null 2>&1; then
     exec rofi -show "$MODE" -theme "$THEME"

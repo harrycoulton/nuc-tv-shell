@@ -58,9 +58,20 @@ ACTION="${1:-list}"
 TARGET="${2:-}"
 EXTRA="${3:-}"
 
-# The shelf. A normal (addressable) workspace far outside the 1-7 range the
+# The shelf. A normal (addressable) workspace far outside the 1-6 range the
 # selector bar uses, so nothing else in the shell ever navigates to it.
 MINIMIZED_WS="99"
+
+# The PC workspace id, read from the shell's own config rather than written
+# here. This has now been wrong twice across two reorders (6 -> 4 -> 5) because
+# it was a literal in a file nobody thinks of as holding a workspace id. The
+# fallback is the current value, for the case where jq or the config is missing.
+pc_workspace() {
+    local id
+    id="$(jq -r '.workspaces[] | select(.key == "pc") | .id' \
+          /home/camelandpigeon/nuc-tv-shell/quickshell/config.json 2>/dev/null)"
+    case "$id" in ''|*[!0-9]*) echo 5 ;; *) echo "$id" ;; esac
+}
 
 normalize_addr() {
     local a="$1"
@@ -233,9 +244,9 @@ except Exception:
             [ -z "$WS" ] && WS="$(current_ws)"
             # Never restore onto the shelf itself, or onto a special workspace.
             # Falls back to the PC workspace, which is where the dock that owns
-            # minimize/restore lives. PC moved 6 -> 4 in the 2026-08-15 reorder.
+            # minimize/restore lives.
             case "$WS" in
-                "$MINIMIZED_WS"|-*|special*|"") WS=4 ;;
+                "$MINIMIZED_WS"|-*|special*|"") WS="$(pc_workspace)" ;;
             esac
             # Restore lands the view ON the target — that IS where the user
             # asked to go, unlike minimize.
