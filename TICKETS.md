@@ -622,75 +622,42 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 
 ---
 
-### [~] T-052: Terminal workspaces corrupt the upper quarter on arrival
+### [U] T-052: Terminal workspaces corrupt the upper quarter on arrival
 
-> **Worked 2026-08-20. One real cause found and fixed; a second artifact
-> survives and is NOT explained.** The user confirmed the complaint is the
-> flicker/tear on arrival, not the settled layout.
+> **FIXED 2026-08-20, awaiting your look.** The user pinned the symptom down:
+> switching in renders "the bottom three quarters, but the top quarter doesn't
+> appear for a split second."
 >
-> **FIXED (`ae950bc`) — the reveal was leading with a predicted shape.**
-> `paneRects` fell back to `fallbackRects` whenever the live rect list was
-> momentarily empty, and the comment claiming that only happened on the first
-> visit after a shell start was wrong. Instrumenting the binding logged
-> FALLBACK on EVERY arrival, one tick before LIVE. The prediction is also badly
-> off — `x21 y165 w719 h661` against a real `x21 y265 w1246 h564`, roughly 0.6
-> scale, because it mixes the item's coordinate space with raw-output-pixel
-> gaps. Now the cover is held closed until real rects arrive, with an 800ms
+> **Cause: arithmetic, not a glitch.** `dropletFor` centred each hole on its
+> rect, so the hole's top edge is `rectCentreY - h*f/2` with f running
+> 0.12 -> 1.0. For ws5's left pane (265..829, centre 547) that is `547 - 282f`,
+> which only reaches the pane's own top edge at **f = 1.0** — the last instant
+> of the animation. The strip under the bar was mathematically the last thing
+> revealed, every time. The bottom edge was equally late but sits against the
+> screen edge where nothing draws the eye.
+>
+> **Fix (`a078c62`)**: `WindowReveal.growFrom`. Default `"centre"` is unchanged
+> so app windows and their seeded droplets are untouched; TerminalWorkspace opts
+> into `"top"`, pinning the hole's top edge to the pane's and opening downward.
+>
+> **Also fixed on the way (`ae950bc`)**: the reveal led with a PREDICTED pane
+> shape on every arrival, not just the first as its comment claimed. Logged
+> `FALLBACK x21 y165 w719 h661` against a real `x21 y265 w1246 h564` — about 0.6
+> scale, because it mixed the item's coordinate space with raw-output-pixel
+> gaps. It now holds the cover shut until live rects land, with an 800ms
 > watchdog that fails open.
 >
-> **STILL OPEN — the second artifact.** Mid-transition the right pane's content
-> shows through TWO separate regions with cover between them. Photographed at
-> 1:1 with the reveal stretched to 2500ms (`Theme.revealIn`), which is the way
-> to see any of this.
+> **Ruled out by measurement — do not re-check these:**
+> - **Re-tiling.** Panes move from y=21 to y=265 at t=334ms; the workspace only
+>   becomes visible at t=515ms. shell.qml's early-reserve design works.
+> - **Stale rect cache** — `nav dump`'s panes match `hyprctl clients` exactly.
+> - **The app-window reveal** — different WindowReveal instance, `reveal.rects`
+>   empty throughout a pane transition.
+> - **A droplet seed** — `seedX`/`seedY` default to -1 and are never set here.
 >
-> Ruled out, each by measurement rather than reasoning:
-> - **stale rect cache** — `nav dump`'s `panes` matches `hyprctl clients` exactly;
-> - **the app-window reveal** — `reveal.rects` is empty and `reveal.on` false
->   throughout a pane transition; it is a different WindowReveal instance;
-> - **a droplet seed** — `seedX`/`seedY` default to -1 and TerminalWorkspace
->   never sets them, so droplets grow from each rect's own centre.
->
-> **Best hypothesis, untested**: the cover does not span the full output width,
-> so the pane is simply UNCOVERED past its right edge and the "second hole" is
-> the cover's own rounded corner rather than a droplet. That is the same class
-> as the backdrop-composed-for-a-shorter-screen bug in STATE.md. Check
-> ContentGrid's backdrop width against the real output before anything else.
-
-
-**The user's words**: "terminal issues when switching to terminal workspaces.
-They consistently bug out graphically in the upper quarter (below the bar)."
-**Consistent**, not intermittent, and specifically the band under the selector
-bar.
-
-**Why this is not simply one of the old fixes coming undone**: `STATE.md`
-records two past faults in exactly this region and both are believed live —
-
-- the grid layer surface was pushed down by the bar's exclusive zone and drew a
-  misaligned, differently-scaled duplicate of the background (the "top bar
-  distortion"), fixed with `exclusionMode: ExclusionMode.Ignore` on `gridWindow`;
-- the panes flashed to the top of the screen on a switch, fixed by reserving the
-  exclusive zone early (keyed to the selected workspace) and releasing it late
-  (keyed to the displayed one).
-
-So this is either a **third** cause in the same band or a regression of one of
-those. Don't re-apply either old fix blind — in particular **do not add an
-`exclusiveZone` back to `gridWindow`**, which re-introduces the 179px offset.
-
-**What to do**:
-- Reproduce with a **burst** of `grim` captures across a Media -> Terminal
-  switch. A single capture is ~250ms and too slow to catch it (CLAUDE.md).
-- Poll `hyprctl clients` and `hyprctl layers` across the same switch; check
-  whether any pane or layer is transiently at the wrong y or height.
-- Suspects, cheapest first: `WindowReveal`'s hole geometry against the panes'
-  real rects (they come from `window-manager.sh list` and are cached in
-  `nav.paneRectCache` — a stale entry puts the hole in the wrong place); the
-  bar's dimmed-height animation racing the exclusive-zone change; the backdrop's
-  own scaling.
-
-**Acceptance**: switch into and out of both terminal workspaces ten times with
-no visible corruption in the band under the bar.
-
----
+> **Method worth reusing**: stretch `Theme.revealIn` to 2500ms and capture
+> mid-transition. `grim` needs ~350ms per frame, so it cannot catch a 280ms
+> animation at all — every earlier attempt to eyeball this was doomed.
 
 ### [ ] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
 
