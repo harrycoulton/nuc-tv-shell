@@ -86,7 +86,7 @@ hl.bind(mainMod .. " + SHIFT + Escape", hl.dsp.global("quickshell:release"), { l
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("touch /home/camelandpigeon/nuc-tv-shell/quickshell/shell.qml"))
 
 -- Volume keys (Rii i8 and keyboard) — locked so they work even while
--- Quickshell holds an exclusive keyboard grab.
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),        { locked = true })
+-- Quickshell holds an exclusive keyboard grab; repeating so continuous press repeats.
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),        { locked = true, repeating = true })
 hl.bind("XF86AudioMute",        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),       { locked = true })
