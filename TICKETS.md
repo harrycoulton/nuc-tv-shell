@@ -731,7 +731,23 @@ with no click in between, confirmed by `RII-KEY-DETECTED`.
 
 ---
 
-### [ ] T-056: HDMI is not offered as an audio output
+### [U] T-056: HDMI is not offered as an audio output
+
+> **BUILT 2026-08-20 — UAT is your ears.** `settings.sh`'s audio section now
+> lists the card's other available output profiles alongside the sinks, so
+> "Digital Stereo (HDMI)" appears in the Audio Output list and picking it
+> switches the card profile. Verified live in both directions: analog -> HDMI
+> swaps the sink and moves the default and any playing streams onto it, the
+> microphone survives (the `+input:` variant is preferred for exactly that
+> reason), and HDMI -> analog restores the starting state. The box was left on
+> analog, where you had it.
+>
+> **What is NOT verified is that sound comes out of the TV** — that needs ears.
+> Everything up to the speaker is confirmed.
+>
+> Still open as a design question: **should HDMI be the boot default?** Right
+> now analog wins because that is the card's default profile.
+
 
 "I have a 3.5mm audio cable plugged in — why is it that I can't change the
 output to hdmi? Why aren't those devices available?"
@@ -829,7 +845,20 @@ box at every value.
 
 ---
 
-### [ ] T-059: The AI terminal pane asks to trust the folder every time
+### [U] T-059: The AI terminal pane asks to trust the folder every time
+
+> **BUILT 2026-08-20 — UAT is a real workspace-5 rebuild.** The pane spawns as
+> a plain terminal now (`-e claude` and the pointless `--hold` are gone), and
+> it is renamed `nuc-ai-terminal` -> `nuc-main-terminal` across the shape
+> assertion and NavigationController's two focus dispatches.
+>
+> Verified WITHOUT rebuilding ws5, so no live session was touched: the exact
+> new spawn line was run into workspace 7 and the resulting kitty's only child
+> is `/bin/fish` — no claude, no trust prompt.
+>
+> ⚠ **The real rebuild is yours to run**, since it restarts whatever is in that
+> pane: `./system/terminal-layout.sh`. It only touches workspace 5.
+
 
 "The terminal that opens to claude always asks me if I trust the folder. Let's
 stop opening it to claude and it can be an empty terminal."
