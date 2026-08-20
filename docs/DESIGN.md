@@ -51,6 +51,25 @@ Key principles:
 - **Typography** — Caer (paid, not yet purchased). Fallback: Space Grotesk.
   Uppercase with generous letter-spacing for the bar and tile labels.
 
+## The animated background
+
+Set in `quickshell/config.json`'s `background` block, which the shader
+(`animated_background.frag`) reads directly. **Live setting, the user's own
+call, 2026-08-20:**
+
+```json
+"variant": "Moiré", "ink": "Mono", "pitch": 2,
+"speed": 0.25, "grain": 0, "brightness": 0.5, "warp": 0.16
+```
+
+This replaced `Drape` / `Heatmap` at `speed: 1`, `grain: 0.5`. The direction of
+the change is worth keeping in mind if it is ever retuned: **quieter and
+slower**, with the grain off entirely. The background is the desert — vast,
+dark, still — and it should not compete with the water.
+
+Available variants: Drape, Moiré, Photocopy, Hexfield, Warp, Vortex, Weave.
+Inks: Mono, Duotone, Sand, Riso CMY, Heatmap.
+
 ## Component specs
 
 ### Selector bar
