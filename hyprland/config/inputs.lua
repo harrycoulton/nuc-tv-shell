@@ -12,6 +12,8 @@ hl.config({
                                 -- wasn't enough. If 1.0 still isn't enough for someone, next lever is a
                                 -- per-device raw multiplier override, not this global knob.
         accel_profile  = "flat",
+        repeat_rate    = 18,   -- 75% speed of default 25Hz repeat rate
+        repeat_delay   = 450,  -- ms delay before key repeat kicks in
 
         touchpad = {
             natural_scroll = false,
