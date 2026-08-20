@@ -6,7 +6,7 @@
 # the ASCII Blinking Eye animation on a loop (system/blinking-eye/eye-loop.sh).
 # Right-bottom quarter is a plain, blank user terminal.
 #
-# Each pane still gets a distinct --title (nuc-ai-terminal /
+# Each pane still gets a distinct --title (nuc-main-terminal /
 # nuc-user-terminal-1 / nuc-user-terminal-2) for clarity in `hyprctl
 # clients`, though nothing currently reads these titles programmatically.
 #
@@ -40,20 +40,19 @@ KITTY_CONF="$SCRIPT_DIR/kitty-tv.conf"
 # Down press, by which time they may have navigated somewhere else entirely.
 START_WS="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')"
 
-# Absolute path, NOT the bare name. These panes are spawned through
-# `hl.dsp.exec_cmd`, which runs with the COMPOSITOR's environment — and
-# Hyprland's PATH here is the bare system one:
+# ── If you ever add a `-e <command>` to a pane here, use an ABSOLUTE PATH ────
+# These panes are spawned through `hl.dsp.exec_cmd`, which runs with the
+# COMPOSITOR's environment, and Hyprland's PATH here is the bare system one:
 #   /usr/local/sbin:/usr/local/bin:/usr/bin:/usr/bin/site_perl:...
-# with no ~/.local/bin, which is where claude lives. `-e claude` therefore
-# failed to exec and kitty quietly fell back to a plain shell, so the left pane
-# looked fine but was NOT running Claude Code. Nothing errored and --hold had
-# nothing to hold, which is why it went unnoticed.
+# with no `~/.local/bin`. The left pane used to run `-e claude` and this bit:
+# the exec failed, kitty quietly fell back to a plain shell, and the pane
+# LOOKED right while running nothing. Nothing errored, and `--hold` had nothing
+# to hold, which is why it went unnoticed for so long. The same class of bug is
+# handled in system/app-launcher.sh, which exports an extended PATH for Rofi.
 #
-# Falls back to the bare name so the script still works anywhere claude IS on
-# PATH. Same class of bug is already handled in system/app-launcher.sh, which
-# exports an extended PATH for Rofi.
-CLAUDE_BIN="$HOME/.local/bin/claude"
-[ -x "$CLAUDE_BIN" ] || CLAUDE_BIN="claude"
+# T-059 removed that `-e` entirely — the left pane is a plain terminal now, at
+# the user's request, because Claude Code re-asked "do you trust the files in
+# this folder?" on every single layout build.
 
 clients_on_ws5() {
     hyprctl clients -j | jq -r --argjson ws "$WS" '[.[] | select(.workspace.id == $ws)]'
@@ -97,7 +96,7 @@ fi
 # window on an empty workspace — which places each terminal on workspace 5
 # without ever touching whichever workspace the user is actually looking
 # at. Quickshell's own NavigationController already dispatches a
-# window-focus for nuc-ai-terminal the moment Down is pressed on workspace
+# window-focus for nuc-main-terminal the moment Down is pressed on workspace
 # 5 (see handleSelectorKey), so no trailing focus call is needed here
 # either — that was the same class of disruptive dispatch, just at the end
 # instead of the start.
@@ -129,7 +128,7 @@ if [ -n "$START_WS" ] && [ "$START_WS" != "$WS" ]; then
 fi
 
 log "Launching left pane (Claude Code, always)..."
-spawn_silent "kitty --config $KITTY_CONF --title nuc-ai-terminal --hold -e $CLAUDE_BIN"
+spawn_silent "kitty --config $KITTY_CONF --title nuc-main-terminal"
 sleep 0.4
 
 log "Launching top-right pane (splits left/right via dwindle; Blinking Eye ASCII, auto-running)..."
@@ -182,7 +181,7 @@ focus_and_confirm() {
 }
 
 # Focus nuc-user-terminal-1 so dwindle splits the RIGHT pane rather than
-# nuc-ai-terminal. With split_width_multiplier = 1.1 in hyprland/config/misc.lua,
+# nuc-main-terminal. With split_width_multiplier = 1.1 in hyprland/config/misc.lua,
 # the right pane splits top/bottom rather than side-by-side on both 1440p and 4K.
 focus_and_confirm nuc-user-terminal-1 || true
 
@@ -235,7 +234,7 @@ fi
 
 # ⚠ Do NOT focus the AI pane from here.
 #
-# There used to be a trailing `hl.dsp.focus({window='title:nuc-ai-terminal'})`
+# There used to be a trailing `hl.dsp.focus({window='title:nuc-main-terminal'})`
 # on this line. It was redundant AND actively harmful:
 #
 #   Redundant — on the Down path NavigationController already dispatches that
@@ -279,14 +278,14 @@ fi
 check_layout() {
     local js; js="$(clients_on_ws5)"
     local ai_h ai_x other_max_h other_min_x
-    ai_h=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-ai-terminal") | .size[1]] | first // 0')
-    ai_x=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-ai-terminal") | .at[0]] | first // 99999')
-    other_max_h=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-ai-terminal") | .size[1]] | max // 0')
-    other_min_x=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-ai-terminal") | .at[0]] | min // 0')
+    ai_h=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-main-terminal") | .size[1]] | first // 0')
+    ai_x=$(echo "$js" | jq -r '[.[] | select(.title=="nuc-main-terminal") | .at[0]] | first // 99999')
+    other_max_h=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-main-terminal") | .size[1]] | max // 0')
+    other_min_x=$(echo "$js" | jq -r '[.[] | select(.title!="nuc-main-terminal") | .at[0]] | min // 0')
 
     if [ "$ai_h" -le "$other_max_h" ] || [ "$ai_x" -ge "$other_min_x" ]; then
         log "WARNING: layout is MIRRORED or otherwise wrong."
-        log "         nuc-ai-terminal is ${ai_h}px tall at x=${ai_x};"
+        log "         nuc-main-terminal is ${ai_h}px tall at x=${ai_x};"
         log "         the tallest other pane is ${other_max_h}px and the leftmost is at x=${other_min_x}."
         log "         Expected the AI pane to be the tallest AND the leftmost —"
         log "         see the focus_and_confirm note above."

@@ -1530,7 +1530,7 @@ Item {
                 // user closed one and is pressing Down to get back into them.
                 // Idempotent, so it costs nothing when they are already up.
                 spawnWs5TerminalIfNeeded()
-                focusWindowTitleTimer.pendingTitle = "nuc-ai-terminal"
+                focusWindowTitleTimer.pendingTitle = "nuc-main-terminal"
                 focusWindowTitleTimer.restart()
             } else if (isDevWorkspace) {
                 // ws7 "dev" — TEMPORARY scratch workspace, see hyprland/config/workspaces.lua.
@@ -1779,7 +1779,7 @@ Item {
         command: ["bash", "/home/camelandpigeon/nuc-tv-shell/system/terminal-layout.sh"]
         onExited: (exitCode) => {
             if (exitCode !== 0) console.log("terminal-layout.sh exited with code", exitCode)
-            Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-ai-terminal' })")
+            Hyprland.dispatch("hl.dsp.focus({ window = 'title:nuc-main-terminal' })")
         }
     }
 }
