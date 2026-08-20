@@ -848,3 +848,62 @@ the dock's pills / minimise / close still work where the plate actually is.
 
 **Dependencies**: none, but read T-053 in `docs/TICKETS-ARCHIVE.md` first — it is
 the same surface and the same class of bug.
+
+---
+
+### [ ] T-069: The Terminal and Util pages take ~200ms longer to settle than the budget allows
+
+> **Raised by the user 2026-08-20**: *"check animation on terminal and utils,
+> it's kinda slow."* Checked — **they are right, and it is measurable in the
+> source rather than a matter of taste.** These two pages are precisely the two
+> that start a SECOND stagger queue after the shared page transition has already
+> spent its budget.
+
+**The shared transition, from `NavigationController.qml`'s `pageTransition`:**
+
+| phase | sum | ms |
+|---|---|---|
+| out | `revealOut 130 + 4 x revealOutStagger 16` | 194 |
+| in | `revealIn 280 + 4 x revealStagger 26` | 384 |
+| | **total** | **578** |
+
+`Theme.qml` sets its own budget in a comment right above these constants: *"Budget
+the whole cycle under ~650ms so a fast scroll still completes between presses"*,
+because a held arrow fires a workspace change every ~150ms. 578ms fits. **The two
+pages the user named do not.**
+
+**Util — 812ms from the keypress, 162ms over budget.** `UtilWorkspace.qml`'s
+category cards each get `index: catCard.index`, the element's REAL index, with no
+cap. The category list is **14 entries** (`UtilWorkspace.qml:75`), so the last
+card starts at `13 x 26 = 338ms` and finishes at `338 + 280 = 618ms` after the
+page swap — while the shared transition sized its in-phase for **4** slots, not
+14. Add the 194ms out phase and the page is still assembling 812ms after the
+press. **`NavigationController` caps its stagger queue at `revealSlots: 4` for
+exactly this reason and the util column does not honour it.**
+
+**Terminal — ~620ms, and it is a second animation, not a longer one.** After the
+swap, `WindowReveal`'s droplet runs on `windowRevealEndTimer.interval =
+revealIn + revealStagger x n + 120` = **426ms** for one window, plus
+`paneGeomSettleTimer` at 60ms. That queue starts at the swap point, so it is
+still running after the shared in-phase has finished.
+
+**What to do**:
+- **Cap the util column's stagger index** the way the page transition already
+  does — `Math.min(index, Theme.revealSlots)`, or compress the stagger once the
+  queue is longer than the budget. The tail of a 14-item column is barely moving
+  by the time it lands anyway, which is the same argument `revealSlots` is built
+  on.
+- **Do not simply shorten `revealIn`/`revealStagger` globally.** They are shared
+  by the bar, the tiles and every other page, all of which are inside budget.
+  The fault is one page ignoring the cap, not the constants being wrong.
+- ⚠ **Re-feel it at 1080p FIRST.** T-066 changed the display mode the same day
+  and took 44% off the GPU's pixel load. "Slow" on an Iris Plus 640 is very
+  often dropped frames rather than long durations, and if that was the cause
+  these numbers do not need touching at all. Ask the user before tuning.
+
+**Acceptance**: arriving at Util and at Terminal feels as immediate as arriving
+at Media, and holding an arrow key across all six workspaces still completes a
+transition between presses rather than restarting it.
+
+**Dependencies**: none. Read `docs/GLASS.md` and the comment block above
+`Theme.revealStagger` before changing any of these numbers.
