@@ -51,11 +51,41 @@
 -- path runs through the USB-C/Thunderbolt output. That did NOT turn out to be
 -- a bottleneck (4K@60 works over it), but it's the first thing to re-check if
 -- bandwidth problems reappear.
--- RESOLUTION: driven at 1440p, not the panel's native 4K (user's call,
--- 2026-08-14) to take load off the Iris Plus 640 — 3.69M pixels/frame instead
--- of 8.29M, a 2.25x reduction. The panel is 43" (95x54cm per EDID; the 1872mm
--- figure in the DTD is the usual TV over-report), and at a ~2.5m couch
--- distance the eye resolves roughly 1080p, so 4K was beyond visible anyway.
+-- RESOLUTION: driven at 1080p as of 2026-08-20 (T-066), previously 1440p
+-- (2026-08-14) and natively 4K. The panel is 43" (95x54cm per EDID; the 1872mm
+-- figure in the DTD is the usual TV over-report), and at a ~2.5m couch distance
+-- the eye resolves roughly 1080p, so 4K was beyond visible anyway.
+--
+-- The 1440p -> 1080p step is T-066: every app that is NOT the shell was
+-- rendering too small to read from the couch — "GeForce NOW, all system apps
+-- incl. Chrome, and Dolphin are all wayyy too small". Nothing on this box has
+-- ever had a scale factor set, so foreign apps drew at 1:1 logical pixels while
+-- the shell alone stayed the right size (it derives from screen height). This
+-- is the cheapest correction available: every foreign app grows 1.33x, and it
+-- takes ANOTHER 44% off the Iris Plus 640 — 2.07M pixels/frame against 1440p's
+-- 3.69M and 4K's 8.29M, a 4x reduction from native.
+--
+-- It is also the sharper choice on this panel, not just the cheaper one:
+-- 1920x1080 -> 3840x2160 is exactly 2x in each axis, so the TV integer-doubles
+-- it, whereas 2560x1440 -> 3840x2160 is 1.5x and needs interpolation.
+--
+-- ⚠ VERIFIED on hardware when this was set: the shell rescaled itself, which
+-- until now was only ever a claim in this comment — the bar's reserved strip
+-- moved 244px -> 173px in the same beat as the mode change, keeping its
+-- physical size on the TV. If the bar ever looks wrong after a mode change,
+-- that number is the thing to read (`hyprctl monitors`, "reserved").
+--
+-- ⚠ `hyprctl keyword monitor ...` DOES NOT WORK on this box — it answers
+-- "keyword can't work with non-legacy parsers. Use eval." because this config
+-- is native Lua, not Hyprlang. To change the mode live:
+--     hyprctl eval 'hl.monitor({ output = "DP-1", mode = "1920x1080@60",
+--                                position = "auto", scale = "auto" })'
+--
+-- If 1080p is still not big enough, the next lever is a compositor `scale`
+-- (1.25 gives a 1536x864 logical space), NOT toolkit env vars — but read
+-- T-066 first: fractional scale blurs XWayland clients unless
+-- `xwayland:force_zero_scaling` is set, and Steam and the emulators are the
+-- likely XWayland tenants.
 --
 -- Worth knowing if this ever looks soft: 1920x1080 -> 3840x2160 is exactly 2x
 -- in each axis (clean integer scaling), whereas 2560x1440 -> 3840x2160 is 1.5x
@@ -68,7 +98,7 @@
 -- interface keeps its physical size on the TV at any of these modes.
 hl.monitor({
     output   = MONITOR1,
-    mode     = "2560x1440@59.95",
+    mode     = "1920x1080@60",
     position = "auto",
     scale    = "auto",
 })

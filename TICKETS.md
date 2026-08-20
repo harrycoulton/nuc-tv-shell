@@ -661,7 +661,41 @@ something it cannot observe.
 
 ---
 
-### [ ] T-066: Everything that isn't the shell renders too small on the TV
+### [~] T-066: Everything that isn't the shell renders too small on the TV
+
+> ## Step 1 is LIVE and committed — 2026-08-20: the display now runs 1920x1080
+>
+> `hyprland/config/monitors.lua` is on `1920x1080@60` instead of `2560x1440`.
+> Every foreign app is 1.33x bigger, and the Iris Plus 640 is pushing 2.07M
+> pixels/frame instead of 3.69M — another 44% off, 4x lighter than native 4K.
+>
+> **Verified on hardware, not just edited**: the mode is committed
+> (`hyprctl monitors` reads 1920x1080@60.00000), `hyprctl configerrors` is
+> clean, the config survives a `hyprctl reload`, Quickshell stayed up, and all
+> six layer surfaces remapped at the new size.
+>
+> **The shell rescaled itself** — which until now was only a claim in
+> `monitors.lua`'s comments and had never been tested at a non-default mode.
+> The bar's reserved strip moved 244px -> 173px in the same beat, holding its
+> physical size on the TV. ⚠ Immediately after a reload the reserved zone reads
+> `0 0 0 0` for a moment while the compositor re-arranges layers; it settles
+> back. Don't chase that.
+>
+> **⚠ `hyprctl keyword monitor` does not work on this box.** It answers
+> *"keyword can't work with non-legacy parsers. Use eval."* — the config is
+> native Lua. The live-change incantation is
+> `hyprctl eval 'hl.monitor({ output = "DP-1", mode = "...", position = "auto",
+> scale = "auto" })'`. This is the second time this project has been bitten by
+> assuming Hyprlang syntax on a Lua config.
+>
+> **Still open — this is why the ticket is `[~]` and not `[x]`:**
+> 1. **The user has not judged it yet.** 1.33x may not be enough for "wayyy too
+>    small". Only their eyes close this.
+> 2. If it is not enough, the next lever is a compositor **`scale`** (1.25 gives
+>    a 1536x864 logical space) — with the XWayland-blur caveat below. Do NOT
+>    reach for toolkit env vars first.
+> 3. **T-067 is untouched.** The Flatpak'd GeForce NOW may not follow the mode
+>    change the way a native client does.
 
 > **Raised by the user 2026-08-20**, in the same pass that closed T-064/57/58:
 > *"GeForce NOW, all system apps incl. Chrome, and Dolphin are all wayyy too
