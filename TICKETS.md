@@ -673,7 +673,7 @@ no visible corruption in the band under the bar.
 > `/dev/uinput` — hover, PointingHandCursor, the click reaching the log, and
 > click-through still working off the PC workspace.
 >
-> **B. The keyboard grab blocks the mouse — OPEN, needs the user's call.**
+> **B. The keyboard grab blocked the mouse** — FIXED (`f9b5441`).
 > While `barWindow` holds `WlrKeyboardFocus.Exclusive`, Hyprland routes pointer
 > input to that surface, so no other layer surface gets mouse events. The bar
 > holds the grab in SELECTOR and GRID state and releases it in `app_running`.
@@ -687,17 +687,21 @@ no visible corruption in the band under the bar.
 > help** — tested, the capture is intrinsic to exclusive keyboard
 > interactivity on Hyprland 0.56.2.
 >
-> This is a design conflict, not a defect: the couch model wants a system-wide
-> arrow-key grab, and the PC workspace is the one place a mouse is expected.
-> Options weighed so far, none implemented:
-> 1. Drop to `OnDemand` on the PC workspace only — mouse works, but arrow-key
->    nav on that workspace goes to the focused window instead of the shell.
-> 2. Draw the dock inside `barWindow` itself, since the grab-holding surface
->    *does* get pointer events. Elegant, but `barWindow`'s geometry and
->    exclusive zone are load-bearing (pane flashing, the Kodi black screen) and
->    STATE.md warns against touching them.
-> 3. Move the exclusive grab to the dock surface on the PC workspace, and give
->    it the key handling. A real refactor.
+> **The fix**: the grab moved to `taskbarWindow` for EVERY workspace, and the
+> bar never takes it. Key handling is now `components/NavKeyCatcher.qml`, used
+> by both surfaces, so the RII-KEY-DETECTED diagnostic lives in one place.
+>
+> ⚠ **A per-workspace swap was tried first and does NOT work.** Bar owns the
+> grab normally, dock owns it on PC: walking off the PC workspace handed it
+> back, the bar reported Exclusive, and every real key was dropped from there
+> on. Re-asserting QML activeFocus on the handover did not recover it — the
+> failure is in the compositor's layer-focus handling, not in QML. **One
+> surface owns the grab, always. Do not reintroduce the swap.**
+>
+> Nothing is lost by the grab living on a 187px strip: it is not about
+> geometry. The only consequence is that the pointer is captured there rather
+> than by the bar in selector state — and in selector state nothing outside the
+> dock was ever clickable anyway, because the bar was capturing it.
 >
 > **C. Restore refused itself for every minimized window** — FIXED (`0fb1cf7`).
 > Independent of A and B: `window-manager.sh restore` focused the window before
@@ -707,9 +711,25 @@ no visible corruption in the band under the bar.
 > header note — verified by control test. Round trip now verified: minimize
 > parks on ws99 with the view held on ws4, restore brings it back.
 >
-> **Still to do**: B, plus the two behaviour changes the user asked for that are
-> not bugs — Home should minimise everything, and open windows should tile to
-> fit. Neither is started.
+> **Verified end to end** with a virtual keyboard and pointer over
+> `/dev/uinput`, so events take the real libinput path (`nav key` IPC bypasses
+> the Wayland grab and proves nothing here). The user's own sequence — click
+> LAUNCH APP, real Escape out of rofi, click the dock — works, where it was
+> dead after rofi before. Minimise/restore round trips from the mouse. Seven
+> consecutive real arrow presses walked ws4 -> 1 -> 5 across the PC boundary
+> both ways, and the grab still releases in `app_running` (a key with Chrome
+> focused goes to Chrome), which is what the Kodi black-screen fix depends on.
+>
+> ⚠ The qslog **dedupes identical lines**, so counting RII-KEY-DETECTED is not
+> a reliable "did this key arrive" test for repeated presses. Use the effect.
+>
+> **Still to do**: the two behaviour changes the user asked for, which are not
+> bugs — Home should minimise everything, and open windows should tile to fit.
+> Neither is started.
+>
+> **Not verified, needs UAT**: launching a real app (Kodi especially). The grab
+> release condition is unchanged and was shown to work, but only Chrome was
+> exercised — no fullscreen negotiation was tested.
 >
 > ⚠ `barWindow` and `gridWindow` use the same `cond ? someRegion : null` mask
 > shape that caused A. Neither has ever wanted pointer input so neither shows a
@@ -807,7 +827,18 @@ elsewhere; every one lands on the PC workspace.
 
 ---
 
-### [ ] T-055: The bar doesn't take control back after rofi exits
+### [U] T-055: The bar doesn't take control back after rofi exits
+
+> **Probably fixed as a side effect of T-053 (`f9b5441`) — needs your remote to
+> confirm.** The keyboard was dead after rofi exited while the grab lived on
+> `barWindow`; with the grab moved to `taskbarWindow` it comes back on its own.
+> Measured with a virtual keyboard on the real libinput path: click LAUNCH APP,
+> real Escape, then arrows move the shell again with no click in between.
+>
+> Left at `[U]` rather than closed because the original report is about the
+> physical remote, and the only proof of that is RII-KEY-DETECTED from a real
+> keypress — see the warning below, which still stands.
+
 
 "needing to click on waybar to control it again after exiting rofi."
 
