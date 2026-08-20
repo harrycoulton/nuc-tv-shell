@@ -295,6 +295,28 @@ been played.
 
 ---
 
+### [ ] T-071: The util category column ignores the stagger cap
+
+Split out of T-069 when that closed, so it is not lost with it. **Not a live
+complaint** — the user reported the util page as slow on 2026-08-20 and did not
+after T-066's move to 1080p, so this is a latent mismatch rather than something
+anyone can feel.
+
+`NavigationController` caps its reveal stagger queue at `revealSlots: 4`, with a
+comment explaining why: a held arrow fires a workspace change every ~150ms, so a
+queue longer than the budget never finishes and reads as a stutter rather than
+an animation. `UtilWorkspace`'s category cards do not honour that cap — they
+pass `index: catCard.index`, the real index, against a **14-entry** list, so the
+last card starts at `13 x 26 = 338ms` and lands at 618ms after the page swap.
+
+**Fix if it ever resurfaces**: `Math.min(index, Theme.revealSlots)`, or compress
+the stagger once the queue is longer than the budget. Do NOT shorten
+`revealStagger`/`revealIn` globally — they are shared with the bar, the tiles
+and every grid page, all of which are inside budget. The fault is one page
+ignoring the cap, not the constants.
+
+---
+
 ## Separate Project: Music Sorter (crate-dig)
 
 **This is a separate repo: `~/crate-dig`**
