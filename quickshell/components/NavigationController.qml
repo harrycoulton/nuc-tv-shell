@@ -234,7 +234,11 @@ Item {
 
     function saveConfig() {
         try {
-            configFile.setText(JSON.stringify(nav.config, null, 2))
+            // Trailing newline on purpose. JSON.stringify does not add one, so
+            // every settings change from the util menu rewrote the file without
+            // it and showed up in `git diff` as "\ No newline at end of file"
+            // on top of whatever the user actually changed.
+            configFile.setText(JSON.stringify(nav.config, null, 2) + "\n")
         } catch (e) {
             console.warn("Failed to save config.json:", e)
         }
