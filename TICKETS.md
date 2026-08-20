@@ -661,7 +661,34 @@ something it cannot observe.
 
 ---
 
-### [~] T-066: Everything that isn't the shell renders too small on the TV
+### [U] T-066: Everything that isn't the shell renders too small on the TV
+
+> ## The user's verdict, 2026-08-20: *"Dolphin emu and Dolphin files are fine.
+> ## GeForce and Chrome need scaling up more."*
+>
+> **The global fix landed.** 1080p was enough for the system apps and for both
+> Dolphins, which is the majority of what was reported. The two that still need
+> more are **not** a failure of the mode change — they are the two that draw
+> their own UI rather than taking the toolkit's, and they are **T-067**, which
+> is now built and waiting on the same remote.
+>
+> Left at `[U]` rather than closed for ONE unverified consequence, below.
+>
+> ### ⚠ The kiosk launchers were already scaled for a screen that no longer exists
+>
+> `launch-youtube.sh`, `launch-mubi.sh` and `launch-channel4.sh` all pass
+> **`--force-device-scale-factor=2`**, and `launch-youtube.sh`'s comment says
+> why in as many words: *"The leanback UI targets a 1920x1080 TV; rendered 1:1
+> on a 3840x2160 screen every element is half the intended physical size."*
+> That reasoning was written for **4K**. The box left 4K on 2026-08-14 and left
+> 1440p today, so those three now lay out at **960x540 logical** where the flag
+> was chosen to produce 1920x1080.
+>
+> Nobody has looked at them since the mode change, and the user did not name
+> them in either report. **Check YouTube, Mubi and Channel 4 before closing
+> this.** If they are now too big, the fix is one number in each file — but do
+> not pre-emptively change it, because a leanback UI at 960x540 may well be
+> exactly right on a 43" panel at 2.5m, and that is the user's eye to judge.
 
 > ## Step 1 is LIVE and committed — 2026-08-20: the display now runs 1920x1080
 >
@@ -757,11 +784,37 @@ what makes a page look unpolished.
 
 ---
 
-### [ ] T-067: Per-app scaling for the apps a global scale can't reach
+### [U] T-067: Per-app scaling for the apps a global scale can't reach
 
-> Split from **T-066**. Do T-066 first: it may fix all of these at once, and
-> anything done here before that decision is made will have to be redone
-> against it.
+> ## BUILT 2026-08-20 — needs your remote
+>
+> T-066 went first, as this ticket said it should, and it settled the question:
+> the user's verdict was *"Dolphin emu and Dolphin files are fine, GeForce and
+> Chrome need scaling up more"*. So **Dolphin is dropped from this ticket
+> entirely** — the ambiguity about which of the two programs was meant is moot,
+> because both are fine at 1080p. What shipped is the other two:
+>
+> - **Chrome** — `system/chrome-flags.conf`, symlinked to
+>   `~/.config/chrome-flags.conf`, carrying `--force-device-scale-factor=1.5`.
+>   It is a config file rather than a launcher because **nothing in this repo
+>   launches Chrome**: it comes off rofi's drun list, which runs the system
+>   .desktop entry, which execs `/usr/bin/google-chrome-stable` — a wrapper
+>   script that greps exactly this file and splices the result into the real
+>   binary's argv. **Verified**: the wrapper reads the symlink and the flag
+>   comes back out of it.
+> - **GeForce NOW** — `--force-device-scale-factor=1.5` appended to the
+>   `flatpak run` line in `apps/launch-geforcenow.sh`. The client is **CEF**
+>   (there is a `cef/` tree in the flatpak), so Chromium switches are the right
+>   family, and args after the app id go to the app rather than to flatpak.
+>
+> **What has NOT been proven, and is the actual test**: whether NVIDIA's host
+> forwards that switch to CEF instead of filtering its argv, and whether 1.5 is
+> enough for either app. **Launch both from their tiles** — GeForce NOW in
+> particular must go through the tile, because that is the only path that runs
+> the VPN exception around it.
+>
+> **The knob is one number in each file**, and they are cross-referenced to each
+> other. 1.5 -> 1.75 -> 2. Say which way and it is a one-line change.
 
 **Description**: Three of the apps the user named are sandboxed or draw their
 own UI, so a compositor scale or a toolkit env var may not reach them. Each
