@@ -62,9 +62,16 @@ Item {
     // ---- Pane geometry ----
     //
     // Live from Hyprland via nav (see NavigationController.terminalPaneRects).
-    // The fallback below is only reached on the first visit to a terminal
-    // workspace after a shell start, before the window list has been fetched
-    // once.
+    //
+    // ⚠ The comment here used to say the fallback below "is only reached on the
+    // first visit to a terminal workspace after a shell start". That was wrong,
+    // and it hid T-052: instrumenting this binding showed FALLBACK on EVERY
+    // arrival, one tick before LIVE lands. The fallback's geometry does not
+    // match the real panes either — measured on ws5, it produced
+    // x21 y165 w719 h661 against a real x21 y265 w1246 h564, because it mixes
+    // this item's coordinate space with raw-output-pixel gaps. So every switch
+    // into a terminal workspace cut its holes in the wrong places for a frame
+    // and then snapped. That is the tear the user reported.
     //
     // Hyprland's gaps and rounding, in RAW OUTPUT PIXELS — see Theme. Never
     // put these through sf(); Hyprland knows nothing about the skin's scale.
@@ -113,9 +120,33 @@ Item {
         ]
     }
 
+    readonly property var liveRects: nav ? nav.terminalPaneRects(workspaceId) : []
+    readonly property bool haveLive: !!(liveRects && liveRects.length > 0)
+
+    // Predicting pane geometry is the mistake. terminal-layout.sh already
+    // learned this the hard way and now ASSERTS its shape instead of guessing
+    // it; the same applies here. So we do not lead with a guess — we hold the
+    // cover fully closed until the real rects arrive, which is one tick, and
+    // the reveal then runs against geometry that is actually true.
+    //
+    // The watchdog is the fail-OPEN: if the rects never arrive at all (the
+    // shell-out died, say), uncovering late with a guessed shape still beats
+    // leaving the user's terminals hidden behind an opaque cover forever.
+    // Prediction is the last resort here, not the first frame.
+    property bool gaveUpWaiting: false
+    onHaveLiveChanged: if (haveLive) gaveUpWaiting = false
+
+    Timer {
+        id: liveRectWatchdog
+        interval: 800
+        running: root.visible && !root.haveLive
+        onTriggered: root.gaveUpWaiting = true
+    }
+
     readonly property var paneRects: {
-        const live = nav ? nav.terminalPaneRects(workspaceId) : []
-        return (live && live.length > 0) ? live : fallbackRects
+        if (haveLive) return liveRects
+        if (gaveUpWaiting) return fallbackRects
+        return []
     }
 
     // ---- The droplets ----
@@ -129,7 +160,10 @@ Item {
         id: paneReveal
         anchors.fill: parent
         rects: root.paneRects
-        revealed: root.revealed
+        // Nothing to reveal until we know where the panes are. With no rects
+        // the mask is empty and ContentGrid's inverse keeps the cover whole,
+        // which is exactly the state this should sit in while it waits.
+        revealed: root.revealed && (root.haveLive || root.gaveUpWaiting)
         rounding: root.hyprRounding
     }
 }
