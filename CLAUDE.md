@@ -146,4 +146,14 @@ driven by `config.json`'s `workspaces[].tiles`; the per-workspace files under
 - `pgrep quickshell` is **not** a health check — a live pid with no layer
   surfaces renders nothing. Check `hyprctl layers | grep nuc-tv-shell-bar`.
 - `grim` takes ~250ms, too slow to catch a 500ms transition reliably. Burst 5–6
-  captures, or stretch the duration while testing.
+  captures, or stretch the duration while testing. `grim -c` includes the
+  cursor, which is how you confirm where a pointer test actually landed.
+- **To test input for real, use `system/testing/vinput.py`** (virtual mouse and
+  keyboard over `/dev/uinput`, no sudo — the user has an ACL). `nav key` IPC
+  bypasses the Wayland input path and passes even when nothing reaches the
+  shell; vinput goes through libinput like the Rii does. It found three bugs
+  under T-053 that all looked like one. Read its docstring — it already handles
+  pointer acceleration and the ~2s device enumeration delay.
+- **The qslog dedupes identical lines.** Counting `RII-KEY-DETECTED` is not a
+  reliable "did this key arrive" test for repeated presses of the same key —
+  five Lefts log once. Assert on the effect, not the count.
