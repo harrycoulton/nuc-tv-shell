@@ -288,6 +288,49 @@ never the limit here.
 `EECycleRate` can go back to 0 now that the display is lighter — an underclock
 that is no longer needed is just an accuracy loss.
 
+---
+
+## The two things that are probably worth more than any PCSX2 setting
+
+Measured 2026-08-21 while answering the user's question about what could make
+PS2 gaming better. Both are about the CPU keeping its clocks, which is what
+PCSX2 actually runs on — the EE and VU recompilers are single-thread bound and
+this is a 2-core / 4-thread i5-7260U, soldered BGA, so there is no upgrade path.
+Everything below is about getting the most out of the chip that is there.
+
+**1. The governor is `powersave`, and nobody has checked that GameMode changes it.**
+
+    cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor   -> powersave
+
+`apps/launch-pcsx2.sh` (and the Dolphin and GeForce NOW launchers) pass
+`LD_PRELOAD=libgamemodeauto.so`, and `gamemoderun` is supposed to switch the
+governor to `performance` for the duration. **That has never been verified on
+this box.** If `gamemoded` is not running, or lacks the permission to set the
+governor, then every emulation session so far has run on the power-saving
+profile. Check `gamemoded -s` and read the governor again *while a game is
+actually up*, not before or after.
+
+**2. The package idles at 73°C, on a 15W part.**
+
+    sensors -> Package id 0: +73.0°C  (high = +100.0°C)
+
+That is warm for an idle NUC, and it matters more here than it would almost
+anywhere else: PCSX2 lives on **sustained turbo** (3.4GHz on this chip), and a
+part already at 73°C doing nothing will fall out of turbo quickly under load.
+On a NUC7i5BNK that reading usually means a dust-clogged blower and eight-year-
+old thermal paste. **Cleaning the fan and repasting is the one hardware fix
+available on this machine, it is cheap and well documented, and it could
+plausibly be worth more than every software setting in this ticket combined.**
+
+⚠ This is a physical job on the user's own hardware — hand it to them, do not
+try to work around it in software.
+
+**Also settled while looking**: peripherals are not a gap. Two DualShock-style
+controllers are already paired (`90:FB:A6:BD:C6:02`, `7A:E4:9D:05:06:07`) and
+the PS2's layout *is* the DualShock layout. The only upgrade worth considering
+is running one over USB, which removes Bluetooth latency and sidesteps T-065's
+idle-disconnect logic entirely.
+
 ⚠ **Correction to the record**: `docs/TICKETS-ARCHIVE.md` (T-017) says PCSX2's
 "BIOS not configured — first real launch will hit PCSX2's setup wizard". That is
 **stale**. The BIOS dumps are in place (dated July 2024) and PCSX2 has really
