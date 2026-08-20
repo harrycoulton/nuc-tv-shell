@@ -2859,3 +2859,74 @@ with all of them open and find them all minimised and restorable.
 
 ---
 
+### [x] T-056: HDMI is not offered as an audio output
+> **CLOSED 2026-08-20 — the user's UAT: "56 works fine."** Sound reaches the
+> TV. The open design question (should HDMI be the boot default?) was not
+> pursued — analog remains the card default and the user picks from the menu.
+
+
+> **BUILT 2026-08-20 — UAT is your ears.** `settings.sh`'s audio section now
+> lists the card's other available output profiles alongside the sinks, so
+> "Digital Stereo (HDMI)" appears in the Audio Output list and picking it
+> switches the card profile. Verified live in both directions: analog -> HDMI
+> swaps the sink and moves the default and any playing streams onto it, the
+> microphone survives (the `+input:` variant is preferred for exactly that
+> reason), and HDMI -> analog restores the starting state. The box was left on
+> analog, where you had it.
+>
+> **What is NOT verified is that sound comes out of the TV** — that needs ears.
+> Everything up to the speaker is confirmed.
+>
+> Still open as a design question: **should HDMI be the boot default?** Right
+> now analog wins because that is the card's default profile.
+
+
+"I have a 3.5mm audio cable plugged in — why is it that I can't change the
+output to hdmi? Why aren't those devices available?"
+
+**Root cause found 2026-08-20, and it is not a UI bug.**
+
+The box has exactly one sound card, `alsa_card.pci-0000_00_1f.3`, and its
+**active profile is `output:analog-stereo+input:analog-stereo`**. On this card a
+profile exposes one output at a time, so while the analog profile is active
+**there is no HDMI sink in PipeWire at all** — `pactl list short sinks` returns
+only the analog output and the WiiM. The util menu's Audio Output list
+enumerates *sinks*, so it structurally cannot show HDMI. Nothing is wrong in the
+QML; the device genuinely isn't there to list.
+
+The hardware is fine and the TV is present:
+
+- `aplay -l` shows `card 0: PCH, device 3: HDMI 0 [SAMSUNG]` — the TV is on HDMI 0.
+- `pactl list cards` reports port `hdmi-output-0: HDMI / DisplayPort` as
+  **available**, and profiles `output:hdmi-stereo` and
+  `output:hdmi-stereo+input:analog-stereo` as **available: yes**.
+- HDMI 2 and 3 report "not available" — nothing plugged into them, as expected.
+
+**The switch that actually works** (no privilege needed):
+
+```bash
+pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-stereo+input:analog-stereo
+```
+
+Use the `+input:analog-stereo` form so the microphone input survives the switch.
+
+**What to do**:
+- Teach `settings.sh`'s audio section to offer **card profiles alongside sinks**
+  in the Audio Output list, so "HDMI (TV)" and "Headphones (3.5mm)" both appear
+  and choosing one sets the *profile* rather than the default sink.
+- Resolve the card **by name, never by index**. ⚠ T-050 found this device's node
+  ID changes when it suspends; the same discipline applies here.
+- Keep the WiiM working through the existing sink path — this adds a second kind
+  of entry to the same list, it does not replace it.
+- The user's actual goal is TV sound. Worth asking whether **HDMI should be the
+  boot default** with analog as the deliberate choice, rather than the reverse.
+
+**Acceptance**: with the 3.5mm cable still plugged in, pick HDMI from the util
+menu and hear audio from the TV; pick Headphones and hear it from the jack.
+
+**Dependencies**: shares the Audio Output list with T-050.
+
+---
+
+---
+
