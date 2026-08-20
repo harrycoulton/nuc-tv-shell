@@ -81,6 +81,65 @@ if not any(s['active'] for s in sinks):
     for s in sinks:
         s['active'] = True
         break
+
+# ---- Outputs that exist in HARDWARE but not as a sink (T-056) ----------------
+# A PipeWire card exposes ONE output at a time, whichever profile is active. So
+# with the analog profile on, this box has no HDMI sink at all and the TV simply
+# cannot be listed — the user asked why HDMI was missing and this is the whole
+# answer. It is not a UI bug; the device is not there to list.
+#
+# Switching output therefore means switching the CARD PROFILE, not the default
+# sink. These rows carry a 'profile:<card>/<profile>' name; do_audio routes
+# on that prefix. The QML needs no change - it hands 'name' straight back.
+import subprocess
+try:
+    cards = subprocess.check_output(['pactl', 'list', 'cards'], text=True)
+except Exception:
+    cards = ''
+
+card = active_profile = None
+profiles = {}          # card -> {profile_name: (description, available)}
+for line in cards.splitlines():
+    st = line.strip()
+    m = re.match(r'^Name: (.+)$', st)
+    if m and st.startswith('Name: alsa_card'):
+        card = m.group(1); profiles[card] = {}; continue
+    m = re.match(r'^Active Profile: (.+)$', st)
+    if m and card:
+        active_profile = (card, m.group(1)); continue
+    m = re.match(r'^(output:\S+): (.+?) \(sinks: .*available: (yes|no)\)$', st)
+    if m and card:
+        profiles[card][m.group(1)] = (m.group(2), m.group(3) == 'yes')
+
+def keep(name):
+    # Stereo only. The surround and extra1/2 variants are noise on a TV, and
+    # the extras are reported unavailable anyway (nothing plugged into them).
+    return 'stereo' in name and 'surround' not in name and 'extra' not in name
+
+for card, plist in profiles.items():
+    # Prefer the variant that KEEPS THE MICROPHONE — output-only profiles drop
+    # the analog input entirely.
+    best = {}
+    for name, (desc, avail) in plist.items():
+        if not avail or not keep(name):
+            continue
+        key = name.split('+')[0]
+        if key not in best or '+input:' in name:
+            best[key] = (name, desc)
+    # Trim the label for a 10-foot UI: the '+ Analog Stereo Input' half is an
+    # implementation detail (it is there so switching output does not silently
+    # drop the microphone) and 'Output' is redundant in a list of outputs.
+    def tidy(d):
+        d = re.sub(r' \+ .*? Input$', '', d)
+        d = re.sub(r' (Output|Duplex)$', '', d)
+        return d.strip()
+
+    for _, (name, desc) in sorted(best.items()):
+        if active_profile and active_profile[0] == card and active_profile[1] == name:
+            continue          # already active — its sink is in the list above
+        sinks.append({'name': 'profile:%s/%s' % (card, name),
+                      'label': tidy(desc), 'active': False, 'kind': 'profile'})
+
 print(json.dumps({'sinks': sinks}))
 " "$default"
 }
@@ -89,6 +148,41 @@ do_audio() {
     case "$ACTION" in
         set)
             [ -z "$VALUE" ] && return
+            # A `profile:<card>/<profile>` row switches the CARD PROFILE rather
+            # than the default sink — that is how HDMI gets exposed at all, see
+            # get_audio. Resolve the card BY NAME, never by index: T-050 found
+            # these ids move when a device suspends.
+            case "$VALUE" in
+                profile:*)
+                    _pv="${VALUE#profile:}"
+                    pactl set-card-profile "${_pv%%/*}" "${_pv#*/}" 2>/dev/null
+                    # The new sink appears asynchronously. Wait for it, then
+                    # make it the default, otherwise the profile flips and the
+                    # audio keeps coming out of the old output.
+                    for _ in 1 2 3 4 5 6 7 8 9 10; do
+                        # output:hdmi-stereo+input:analog-stereo -> hdmi-stereo,
+                        # which is the suffix PipeWire gives the new sink
+                        # (alsa_output.pci-0000_00_1f.3.hdmi-stereo). Match it
+                        # literally: an earlier version turned the hyphen into a
+                        # dot and only worked because '.' is a regex wildcard.
+                        _sfx="$(printf '%s' "${_pv#*/}" | sed 's/^output://; s/+.*//')"
+                        _new="$(pactl list short sinks 2>/dev/null | awk '{print $2}' \
+                                | grep -m1 -F -- "$_sfx" || true)"
+                        [ -n "$_new" ] && break
+                        sleep 0.2
+                    done
+                    if [ -n "$_new" ]; then
+                        wpctl set-default "$(pactl list short sinks 2>/dev/null \
+                            | awk -v n="$_new" '$2==n{print $1; exit}')" 2>/dev/null || true
+                        pactl set-default-sink "$_new" 2>/dev/null || true
+                        pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r id; do
+                            pactl move-sink-input "$id" "$_new" 2>/dev/null || true
+                        done
+                    fi
+                    get_audio
+                    return
+                    ;;
+            esac
             # Set via both layers so WirePlumber (Quickshell / volume keys)
             # and PulseAudio clients agree on the default.
             wpctl set-default "$(pactl list short sinks 2>/dev/null \
