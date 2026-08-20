@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # window-manager.sh — robust window management for nuc-tv-shell.
 # Commands:
-#   list [ws|all|minimized]   — output JSON list of windows (default workspace 6)
+#   list [ws|all|minimized]   — output JSON list of windows (default: the PC workspace)
 #   focus <address>           — focus window by address
 #   close <address> [pid]     — close window gracefully via Hyprland + SIGTERM fallback
-#   minimize <address>        — park the window on the special:minimized workspace
+#   minimize <address>        — park the window on the shelf (workspace 99)
 #   restore <address> [ws]    — bring a minimized window back (default: active workspace)
 #   toggle <address>          — toggle the window's floating state
 #
@@ -12,10 +12,23 @@
 # Three hardware-verified facts about this Hyprland build shape all of this
 # (2026-08-14). Do not "simplify" any of it without re-testing them.
 #
-# 1. `hl.dsp.window.*` IGNORES any target argument and acts on the FOCUSED
-#    window. `hl.dsp.window.move` has no window/address argument at all — it
-#    accepts only direction, x+y(+relative), workspace, into_group, out_of_group
-#    (+ silent). So moving a *specific* window means focus-it-then-move-it.
+# 1. ⚠ CORRECTED 2026-08-20. This used to read: "`hl.dsp.window.move` has no
+#    window/address argument at all ... so moving a *specific* window means
+#    focus-it-then-move-it." **That is not true on Hyprland 0.56.2.**
+#    `hl.dsp.window.move({ workspace = N, window = 'address:0x...' })` honours
+#    the selector. Verified by control test, not by reading docs: a window that
+#    was neither focused nor on a visible workspace moved on command while
+#    `hyprctl activewindow` stayed on an unrelated terminal throughout.
+#
+#    The focus-then-move dance built on the old belief is what BROKE RESTORE
+#    (T-053): it focused the window first, and a window parked on the invisible
+#    shelf cannot be focused, so `hl.get_active_window()` never matched and
+#    every restore refused itself. Minimize survived only because the window
+#    happened to be on a visible workspace at the time.
+#
+#    `hl.dsp.window.close` is a DIFFERENT dispatcher and genuinely does ignore
+#    its address — see the `close` action, which kills by PID for that reason.
+#    Do not generalise from one to the other in either direction.
 #
 # 2. DO NOT PARK WINDOWS ON A SPECIAL WORKSPACE. A window on `special:*` cannot
 #    be focused again: `hl.dsp.focus({window = 'address:...'})` silently refuses
@@ -29,15 +42,17 @@
 #    ate a live terminal session. We park on a normal workspace (99) instead,
 #    which stays addressable.
 #
-# 3. Focus and move MUST happen inside ONE `hyprctl dispatch` call. Between two
-#    separate calls, focus can snap back to whatever the compositor prefers —
-#    that is exactly how the ate-a-terminal bug moved the wrong window. hyprctl
-#    dispatch evaluates Lua, so we send a single self-contained function that
-#    focuses, re-reads `hl.get_active_window()`, and refuses to move at all
-#    unless the focused window is the one we asked for.
+# 3. The ate-a-terminal bug (UX-004) came from focus and move being two
+#    separate dispatches: focus snapped back between them and the WRONG window
+#    moved. Addressing the move directly removes that race at the source —
+#    there is no window-identity window to lose when the address travels with
+#    the dispatch — so the guarded focus-then-check helper is gone.
 #
-# The `silent = true` on the move keeps the TV from following the window, and
-# the trailing focus dispatch puts the view back where the user left it.
+# `silent = true` keeps the TV from following the window, so no trailing focus
+# dispatch is needed to put the view back either.
+#
+# Every move is still CONFIRMED by re-reading `hyprctl clients`, never by the
+# dispatcher's "ok" — CLAUDE.md rule 3.
 
 ACTION="${1:-list}"
 TARGET="${2:-}"
@@ -53,19 +68,26 @@ normalize_addr() {
     printf '%s' "$a"
 }
 
-# Move one specific window to a workspace, atomically and guarded.
-#   move_window_guarded <address> <target-ws> <ws-to-leave-the-view-on>
-# Prints nothing on success; exits non-zero if the guard refused.
-move_window_guarded() {
+# Move one specific window to a workspace, by address.
+#   move_window_addressed <address> <target-ws> [workspace-to-leave-the-view-on]
+# Prints nothing on success; exits non-zero if the window did not actually move.
+#
+# ⚠ `silent = true` does NOT keep the view put when the window being moved is
+# the focused one — measured 2026-08-20: minimizing the only window on the PC
+# workspace took the TV to the shelf (ws99) with the user's page gone. Pass
+# view_ws to park the view, and keep it in the SAME dispatch so nothing can
+# land between the move and the re-focus.
+move_window_addressed() {
     local addr="$1" target_ws="$2" view_ws="$3"
     local out
-    out=$(hyprctl dispatch "(function()
-        hl.dispatch(hl.dsp.focus({ window = 'address:$addr' }))
-        local w = hl.get_active_window()
-        if not (w and w.address == '$addr') then return hl.dsp.no_op() end
-        hl.dispatch(hl.dsp.window.move({ workspace = $target_ws, silent = true }))
-        return hl.dsp.focus({ workspace = $view_ws })
-    end)()" 2>&1)
+    if [ -n "$view_ws" ]; then
+        out=$(hyprctl dispatch "(function()
+            hl.dispatch(hl.dsp.window.move({ workspace = $target_ws, window = 'address:$addr', silent = true }))
+            return hl.dsp.focus({ workspace = $view_ws })
+        end)()" 2>&1)
+    else
+        out=$(hyprctl dispatch "hl.dsp.window.move({ workspace = $target_ws, window = 'address:$addr', silent = true })" 2>&1)
+    fi
     case "$out" in
         *error*) echo "window-manager: dispatch failed: $out" >&2; return 1 ;;
     esac
@@ -93,7 +115,12 @@ current_ws() {
 
 case "$ACTION" in
     list)
-        WS="${TARGET:-6}"
+        # 4 == PC. This was 6, which meant PC before the 2026-08-15 reorder
+        # and means UTIL after it. Every in-shell caller passes an explicit
+        # workspace, so this is the CLI fallback only — but a stale default
+        # that silently lists the wrong workspace is exactly the hazard
+        # STATE.md's "Ticket-number hazard" section warns about for numbers.
+        WS="${TARGET:-4}"
         python3 -c "
 import json, subprocess, sys
 ws_target = sys.argv[1]
@@ -192,7 +219,7 @@ except Exception:
             ADDR="$(normalize_addr "$TARGET")"
             HERE="$(current_ws)"
             # Leave the view exactly where it is — minimizing must not navigate.
-            if ! move_window_guarded "$ADDR" "$MINIMIZED_WS" "$HERE"; then
+            if ! move_window_addressed "$ADDR" "$MINIMIZED_WS" "$HERE"; then
                 echo "minimize: refused — could not confirm $ADDR moved to the shelf" >&2
                 exit 1
             fi
@@ -210,7 +237,9 @@ except Exception:
             case "$WS" in
                 "$MINIMIZED_WS"|-*|special*|"") WS=4 ;;
             esac
-            if ! move_window_guarded "$ADDR" "$WS" "$WS"; then
+            # Restore lands the view ON the target — that IS where the user
+            # asked to go, unlike minimize.
+            if ! move_window_addressed "$ADDR" "$WS" "$WS"; then
                 echo "restore: refused — could not confirm $ADDR moved to workspace $WS" >&2
                 exit 1
             fi
