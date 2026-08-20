@@ -622,7 +622,40 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 
 ---
 
-### [ ] T-052: Terminal workspaces corrupt the upper quarter on arrival
+### [~] T-052: Terminal workspaces corrupt the upper quarter on arrival
+
+> **Worked 2026-08-20. One real cause found and fixed; a second artifact
+> survives and is NOT explained.** The user confirmed the complaint is the
+> flicker/tear on arrival, not the settled layout.
+>
+> **FIXED (`ae950bc`) — the reveal was leading with a predicted shape.**
+> `paneRects` fell back to `fallbackRects` whenever the live rect list was
+> momentarily empty, and the comment claiming that only happened on the first
+> visit after a shell start was wrong. Instrumenting the binding logged
+> FALLBACK on EVERY arrival, one tick before LIVE. The prediction is also badly
+> off — `x21 y165 w719 h661` against a real `x21 y265 w1246 h564`, roughly 0.6
+> scale, because it mixes the item's coordinate space with raw-output-pixel
+> gaps. Now the cover is held closed until real rects arrive, with an 800ms
+> watchdog that fails open.
+>
+> **STILL OPEN — the second artifact.** Mid-transition the right pane's content
+> shows through TWO separate regions with cover between them. Photographed at
+> 1:1 with the reveal stretched to 2500ms (`Theme.revealIn`), which is the way
+> to see any of this.
+>
+> Ruled out, each by measurement rather than reasoning:
+> - **stale rect cache** — `nav dump`'s `panes` matches `hyprctl clients` exactly;
+> - **the app-window reveal** — `reveal.rects` is empty and `reveal.on` false
+>   throughout a pane transition; it is a different WindowReveal instance;
+> - **a droplet seed** — `seedX`/`seedY` default to -1 and TerminalWorkspace
+>   never sets them, so droplets grow from each rect's own centre.
+>
+> **Best hypothesis, untested**: the cover does not span the full output width,
+> so the pane is simply UNCOVERED past its right edge and the "second hole" is
+> the cover's own rounded corner rather than a droplet. That is the same class
+> as the backdrop-composed-for-a-shorter-screen bug in STATE.md. Check
+> ContentGrid's backdrop width against the real output before anything else.
+
 
 **The user's words**: "terminal issues when switching to terminal workspaces.
 They consistently bug out graphically in the upper quarter (below the bar)."
@@ -656,6 +689,35 @@ those. Don't re-apply either old fix blind — in particular **do not add an
 
 **Acceptance**: switch into and out of both terminal workspaces ten times with
 no visible corruption in the band under the bar.
+
+---
+
+### [ ] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
+
+> Split out of T-052 on 2026-08-20. The user's call: this is NOT what they were
+> reporting ("the layout is fine once settled"), so it is filed separately
+> rather than folded in. It is still objectively wrong.
+
+`terminal-layout.sh`'s own contract is that the main pane is the **full-height
+left half**, with the other two stacked on the right. Right now workspace 5
+violates it: the main pane is 564px tall at x=21 against a 1154px sibling that
+also starts at x=21. `check_layout` exists precisely to catch this and would
+have logged "WARNING: layout is MIRRORED or otherwise wrong."
+
+**Nobody has ever seen that warning.** `log()` echoed to stdout and the script
+runs from Hyprland's autostart through `hl.dsp.exec_cmd`, whose stdout is
+discarded — fixed in `fd7c399`, which sends diagnostics to
+`/tmp/terminal-layout.log` as well. That is very likely why this has been
+"fixed" three times without sticking: there was never any evidence to work from.
+
+**What to do**: rebuild ws5 (`./system/terminal-layout.sh` — it only touches
+workspace 5, but it restarts whatever is in those panes) and read the new log.
+Either the corrective togglesplit never ran, or it ran and did not take. Do NOT
+retune `dwindle.split_width_multiplier` — STATE.md records that lever being
+tried at 0.75, 1.0 and 1.1 with identical wrong results.
+
+**Related**: this is also why T-052 was so visible. A wrong layout makes the
+predicted fallback shape wrong in an obvious way.
 
 ---
 
