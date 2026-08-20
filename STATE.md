@@ -138,17 +138,39 @@ pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-stereo+input:analo
 
 Full detail and the design question (should HDMI be the boot default?) in T-056.
 
-### Where the code lives — mind the branch
+### Where the code lives
 
-**The working tree is clean**, and everything described above is committed. The
-section that used to sit here listing uncommitted T-051/T-058/background work is
-gone because all of it landed on 2026-08-20.
+**The working tree is clean and `master` is current** as of 2026-08-20. The
+chain of ticket branches that had accumulated since Phase 5 was fast-forwarded
+into `master` that evening (112 commits, no merge commit needed — every branch
+was contained in the next). The one branch deliberately left outside is
+`agy-dissolve-shelved`.
 
-⚠ **Nothing has been merged to `master` since Phase 5.** Work has run down a
-chain of ticket branches, and `master` is **112 commits behind** the current
-`t-064-workspace-reorder`, which contains every other ticket branch. It is a
-clean fast-forward whenever someone wants it. The one branch NOT contained in
-that chain is `agy-dissolve-shelved` (shelved deliberately, 37 commits).
+Work continues on `t-066-display-scale`.
+
+### The TV runs 1080p now — 2026-08-20 (T-066)
+
+`hyprland/config/monitors.lua` drives DP-1 at **1920x1080@60**, down from
+1440p. This is not a performance change, though it is one: every app that is
+**not** the shell was too small to read from the couch, because nothing on this
+box has ever had a scale factor set and foreign apps therefore draw at 1:1
+logical pixels. The shell alone looked right, since it derives from screen
+height — that asymmetry is what identifies the cause.
+
+Two things were learned doing it, both verified rather than assumed:
+
+- **The shell really does rescale itself.** That was a claim in `monitors.lua`
+  and had never been tested at a non-default mode. The bar's reserved strip
+  moved 244px -> 173px in the same beat and held its physical size.
+- **`hyprctl keyword monitor` does not work on this box** — *"keyword can't work
+  with non-legacy parsers. Use eval."* The config is native Lua. Use
+  `hyprctl eval 'hl.monitor({ ... })'`. Second time this project has been caught
+  assuming Hyprlang syntax.
+
+⚠ **Not accepted yet.** T-066 sits at `[~]` until the user says 1.33x was
+enough. If it wasn't, the next lever is a compositor `scale`, not toolkit env
+vars — and T-067 (the Flatpak'd GeForce NOW, Chrome flags, Dolphin) is still
+untouched.
 
 ### GeForce NOW and Mubi now launch VPN-free (T-051 — closed 2026-08-20)
 
