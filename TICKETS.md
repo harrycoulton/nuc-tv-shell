@@ -661,127 +661,6 @@ something it cannot observe.
 
 ---
 
-### [U] T-066: Everything that isn't the shell renders too small on the TV
-
-> ## Accepted, except for one thing nobody has looked at
->
-> 2026-08-20, on the mode change: *"Dolphin emu and Dolphin files are fine."*
-> 2026-08-21, on the per-app follow-up: *"Chrome is great now as is GeForce."*
-> **T-067 is closed.** Between the two, every app the user named is readable.
->
-> Left at `[U]` for ONE unverified consequence, below — it is the only thing
-> standing between this ticket and the archive.
->
-> ### ⚠ The kiosk launchers were already scaled for a screen that no longer exists
->
-> `launch-youtube.sh`, `launch-mubi.sh` and `launch-channel4.sh` all pass
-> **`--force-device-scale-factor=2`**, and `launch-youtube.sh`'s comment says
-> why in as many words: *"The leanback UI targets a 1920x1080 TV; rendered 1:1
-> on a 3840x2160 screen every element is half the intended physical size."*
-> That reasoning was written for **4K**. The box left 4K on 2026-08-14 and left
-> 1440p today, so those three now lay out at **960x540 logical** where the flag
-> was chosen to produce 1920x1080.
->
-> Nobody has looked at them since the mode change, and the user did not name
-> them in either report. **Check YouTube, Mubi and Channel 4 before closing
-> this.** If they are now too big, the fix is one number in each file — but do
-> not pre-emptively change it, because a leanback UI at 960x540 may well be
-> exactly right on a 43" panel at 2.5m, and that is the user's eye to judge.
-
-> ## Step 1 is LIVE and committed — 2026-08-20: the display now runs 1920x1080
->
-> `hyprland/config/monitors.lua` is on `1920x1080@60` instead of `2560x1440`.
-> Every foreign app is 1.33x bigger, and the Iris Plus 640 is pushing 2.07M
-> pixels/frame instead of 3.69M — another 44% off, 4x lighter than native 4K.
->
-> **Verified on hardware, not just edited**: the mode is committed
-> (`hyprctl monitors` reads 1920x1080@60.00000), `hyprctl configerrors` is
-> clean, the config survives a `hyprctl reload`, Quickshell stayed up, and all
-> six layer surfaces remapped at the new size.
->
-> **The shell rescaled itself** — which until now was only a claim in
-> `monitors.lua`'s comments and had never been tested at a non-default mode.
-> The bar's reserved strip moved 244px -> 173px in the same beat, holding its
-> physical size on the TV. ⚠ Immediately after a reload the reserved zone reads
-> `0 0 0 0` for a moment while the compositor re-arranges layers; it settles
-> back. Don't chase that.
->
-> **⚠ `hyprctl keyword monitor` does not work on this box.** It answers
-> *"keyword can't work with non-legacy parsers. Use eval."* — the config is
-> native Lua. The live-change incantation is
-> `hyprctl eval 'hl.monitor({ output = "DP-1", mode = "...", position = "auto",
-> scale = "auto" })'`. This is the second time this project has been bitten by
-> assuming Hyprlang syntax on a Lua config.
->
-> **Still open — this is why the ticket is `[~]` and not `[x]`:**
-> 1. **The user has not judged it yet.** 1.33x may not be enough for "wayyy too
->    small". Only their eyes close this.
-> 2. If it is not enough, the next lever is a compositor **`scale`** (1.25 gives
->    a 1536x864 logical space) — with the XWayland-blur caveat below. Do NOT
->    reach for toolkit env vars first.
-> 3. **T-067 is untouched.** The Flatpak'd GeForce NOW may not follow the mode
->    change the way a native client does.
-
-> **Raised by the user 2026-08-20**, in the same pass that closed T-064/57/58:
-> *"GeForce NOW, all system apps incl. Chrome, and Dolphin are all wayyy too
-> small."*
-
-**Description**: This is a 10-foot UI, and every foreign app on the box is
-drawing a 2-foot one. The shell itself is not affected and that is the clue to
-the cause, not a coincidence: per `hyprland/config/monitors.lua`, the Quickshell
-interface derives its sizes from a fraction of screen height against a 2160px
-reference, so it keeps its physical size on the TV at any mode. Nothing else on
-the box does — Chrome, GTK/Qt apps, Dolphin and the GeForce NOW client all
-render at 1:1 logical pixels.
-
-**Measured on the box, 2026-08-20** (not derived from docs):
-
-- `hyprctl monitors`: **DP-1 at 2560x1440@59.95, `scale: 1`**, EDID physical
-  size 950x540mm — a 43" panel, viewed from roughly 2.5m.
-- **There is no scaling environment anywhere in the Hyprland config.** No
-  `GDK_SCALE`, no `QT_SCALE_FACTOR`, no `--force-device-scale-factor`, in any of
-  `hyprland/config/*.lua` or the launchers. Nothing has ever been set.
-
-So at 1440p with scale 1 a 16px UI font is ~16 physical px on a 43" panel at
-2.5m. It is not a per-app bug; it is one missing global decision.
-
-**What to do** — cheapest experiment first, and it is already written down:
-
-1. **Drop the mode to 1920x1080.** `monitors.lua`'s own comment flags this as a
-   one-line experiment worth running: everything grows 1.33x, 1080p→2160p is
-   clean integer scaling where 1440p is not (so it may look *sharper*), and it
-   costs the Iris Plus 640 2.25x fewer pixels per frame. If this alone is
-   enough, the ticket is one line and the GPU wins too.
-2. If it isn't enough, **set a compositor scale** (`scale = 1.25` / `1.5` in the
-   same `hl.monitor` call). Wayland-native clients re-render crisp at the new
-   scale; this is the correct fix rather than a toolkit hack.
-   ⚠ **Fractional scale blurs XWayland clients** unless `xwayland:force_zero_scaling`
-   is set — and Steam, the emulators and possibly the GFN client are the likely
-   XWayland tenants. Check `hyprctl clients` for `xwayland: 1` per app before
-   assuming, and re-check each one after the change.
-3. **Toolkit env vars are the fallback, not the plan** — they only reach GTK/Qt
-   and they miss Chromium and anything Flatpak'd. If they are needed, note that
-   this box runs **native Lua Hyprland config (0.56.2), not Hyprlang**, so the
-   env API must be checked against the live build — and per CLAUDE.md rule 7, an
-   unknown key fails **silently** here, so verify with `hyprctl getoption` /
-   the app's own reported scale rather than assuming it took.
-
-⚠ **Check the shell after any of these.** The claim that Quickshell rescales
-automatically is a comment in `monitors.lua`, not something anyone has tested at
-a non-default mode or a non-1 scale. If the bar or the tiles change physical
-size, that is a regression this ticket caused.
-
-**Acceptance**: from the couch at the normal viewing distance, the user can read
-Chrome's UI and a file listing without leaning in — the user's eye is the test,
-not a px measurement. The shell's own bar and tiles are unchanged in physical
-size. No app that worked before is now blurry.
-
-**Dependencies**: none. **Spawns T-067** for whatever the global fix cannot
-reach. Related to T-060 (polish) — do this first, since "too small" is most of
-what makes a page look unpolished.
-
----
-
 ### [ ] T-068: The PC dock eats clicks across the whole bottom strip
 
 > **Raised by the user 2026-08-20**: *"I can't click on apps where the UI is
@@ -841,7 +720,17 @@ the same surface and the same class of bug.
 
 ### [~] T-069: The Terminal and Util pages take ~200ms longer to settle than the budget allows
 
-> ## 2026-08-21: the user re-felt it at 1080p — *"terminal feels a touch delayed"*
+> ## 2026-08-21, after the jq fix: *"terminal slightly delayed but better"*
+>
+> **Better, not done.** The 40ms that came out of the shell-out is felt; the
+> remaining ~75ms stall still is too. The two levers left are written up at the
+> bottom of this ticket and neither was taken unilaterally: shortening the 60ms
+> settle timer needs eyes on the screen because it is T-052's exact region, and
+> caching the last known-good rects removes the stall completely but breaks the
+> "never reveal against geometry you have not just measured" rule that closed
+> T-052. **The cache is the user's call to accept.**
+
+> ## Earlier that day, on re-feeling it at 1080p — *"terminal feels a touch delayed"*
 >
 > **Util is no longer reported as slow.** T-066's mode change took 44% off the
 > GPU's pixel load and that appears to have been most of it, which is exactly

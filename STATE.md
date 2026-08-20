@@ -167,10 +167,24 @@ Two things were learned doing it, both verified rather than assumed:
   `hyprctl eval 'hl.monitor({ ... })'`. Second time this project has been caught
   assuming Hyprlang syntax.
 
-⚠ **Not accepted yet.** T-066 sits at `[~]` until the user says 1.33x was
-enough. If it wasn't, the next lever is a compositor `scale`, not toolkit env
-vars — and T-067 (the Flatpak'd GeForce NOW, Chrome flags, Dolphin) is still
-untouched.
+**T-066 and T-067 are both closed** (2026-08-21). The full shape of it:
+
+- **1080p fixed the system apps and both Dolphins.** That was the majority.
+- **Chrome and GeForce NOW needed a per-app factor on top** —
+  `--force-device-scale-factor=1.5`. Chrome's lives in
+  `system/chrome-flags.conf` (symlinked to `~/.config/`) because nothing in
+  this repo launches Chrome: it comes off rofi's drun list via the system
+  .desktop, which execs a wrapper that greps exactly that file. GeForce NOW's
+  is on its `flatpak run` line; the client is CEF and forwards the switch.
+- **The three TV kiosks needed theirs taken DOWN to 1.** YouTube, Mubi and
+  Channel 4 had been carrying `=2` since the box drove the panel at 4K, and
+  were laying out at 960x540 once it didn't.
+
+⚠ **`--force-device-scale-factor` here is a function of the display mode, not a
+preference.** Five places carry one: the four launchers above plus
+`chrome-flags.conf`. **A mode change invalidates all five at once** — each says
+so in place, and this is the trap the kiosks fell into for two mode changes
+running.
 
 ### GeForce NOW and Mubi now launch VPN-free (T-051 — closed 2026-08-20)
 

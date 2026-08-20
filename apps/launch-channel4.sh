@@ -5,7 +5,13 @@ exec chromium \
   --no-first-run \
   --no-default-browser-check \
   --password-store=basic \
-  --force-device-scale-factor=2 \
+  # 1, not 2. The 2 was chosen when this box drove the panel at 3840x2160,
+  # to stop a 1080p-targeted TV UI rendering at half its intended physical
+  # size. T-066 moved the display to 1920x1080, so 1:1 IS the intended size
+  # now and the old factor made everything twice too big — the user's call,
+  # 2026-08-21. If the display mode ever changes again, this number and
+  # launch-youtube.sh's have to change with it.
+  --force-device-scale-factor=1 \
   --enable-features=VaapiVideoDecoder,VaapiVideoEncoder,VaapiIgnoreDriverChecks,CanvasOopRasterization \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
