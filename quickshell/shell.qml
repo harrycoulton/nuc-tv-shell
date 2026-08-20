@@ -75,6 +75,17 @@ Scope {
             return "ok: state=" + nav.state
         }
 
+        // Fire the glass toast with arbitrary text. Here so the notice can be
+        // looked at without having to produce the EVENT that raises it — the
+        // VPN one needs a tunnel to drop, and the bluetooth one needs a real
+        // device, which on this box means physically waking a controller that
+        // has gone to sleep. Checking a wrap or a margin should not cost a trip
+        // to the sofa.
+        function notice(text: string): string {
+            nav.vpnNotice(String(text))
+            return "ok: notice"
+        }
+
         function dump(): string {
             return JSON.stringify({
                 state: nav.state,
@@ -597,7 +608,14 @@ Scope {
         // Bar's real height plus room for the pill and a margin below it —
         // NOT Theme.barSurfaceHeight itself, which stays untouched so
         // contentTopPx() and every consumer of it are unaffected.
-        implicitHeight: Theme.s(Theme.barSurfaceHeight) + Theme.sf(240)
+        //
+        // Raised from sf(240) on 2026-08-20: the notice WRAPS now and sizes to
+        // its text, so a three-line message is roughly sf(420) tall on its own.
+        // At the old height it was silently CLIPPED at the window edge — this
+        // surface has exclusiveZone 0 and is click-through, so making it taller
+        // costs nothing but a slightly larger blur plate, and nothing tiles
+        // around it or shifts because of it.
+        implicitHeight: Theme.s(Theme.barSurfaceHeight) + Theme.sf(560)
 
         color: "transparent"
 
@@ -651,10 +669,20 @@ Scope {
         // bluetooth notice to speak the same language as the VPN one, and the
         // surest way to do that is for it to be the same object. A second
         // Notice here would also be able to overlap the first.
+        // Top-right CORNER, over everything including the selector bar — the
+        // user's call, 2026-08-20. `Theme.sf(140)` is the clock/VPN block's own
+        // right margin in ContentGrid, matched so the toast lands in the same
+        // right-hand column rather than near it.
+        //
+        // Drawing over the bar needs nothing extra: this window is already on
+        // WlrLayer.Overlay, above every surface the shell owns. It used to be
+        // pushed down past `barSurfaceHeight` to avoid the pill; that gap is
+        // what is being given up here, deliberately.
         Notice {
             id: shellNotice
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Theme.s(Theme.barSurfaceHeight) + Theme.sf(28)
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.sf(140)
+            y: Theme.sf(40)
             backdropSource: noticeGlass.output
             rootWidth: noticeWindow.width
             rootHeight: noticeWindow.height

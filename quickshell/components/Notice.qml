@@ -4,7 +4,25 @@
 // dematerialises the same way.
 //
 // Built for T-051 (VPN exception notices) but generic — anything that needs a
-// one-line "something changed" notice can call show(text).
+// "something changed" notice can call show(text). Bluetooth is the second
+// caller (T-057); there is one instance of this and everything routes to it.
+//
+// ---- Top right, and big (2026-08-20) ----
+// It sat centred under the bar and the user called it too small for the third
+// time. The size was a real defect, not taste: the pill had been grown twice
+// (60 -> 84 -> 120) while the TEXT went 18 -> 26, and Theme declares
+// `fsMinOnScreen: 32` as the smallest thing that should ever be put on this
+// screen. The toast was below the shell's own floor. It now uses fsHeadline
+// and WRAPS rather than eliding, so a longer device name stays readable
+// instead of being cut.
+//
+// It is right-aligned to the same `Theme.sf(140)` margin as the clock/VPN
+// block in ContentGrid, so the two read as one right-hand column. It sits in
+// the top-right CORNER and draws OVER the selector bar rather than below it —
+// the user's call, 2026-08-20. That is free: noticeWindow is already on
+// `WlrLayer.Overlay`, above every other surface this shell owns, so the only
+// thing needed was to stop reserving a gap for the bar. Overlapping the bar
+// pill by a few px on a wide message is expected, not a bug.
 //
 // ---- Why this lives in BarWindow, not ContentGrid ----
 // BarWindow is the one window that stays mapped in every nav state, including
@@ -36,12 +54,36 @@ Item {
     property bool shown: false
     property int holdMs: 3200
 
-    // Sized up TWICE on 2026-08-18 — first pass (60px/18px) read as too
-    // small from the couch, and the second pass (84px/26px) still wasn't
-    // enough ("BIGGER", verbatim). Pill, font and hold-clear-of-the-edge
-    // corner radius all scale together.
-    readonly property real fullWidth: Math.min(rootWidth * 0.78, Theme.sf(980))
-    readonly property real fullHeight: Theme.sf(120)
+    // ONE dial for how big the whole toast is. Every dimension below —
+    // width, padding, font, the one-line floor, the corner radius — is
+    // multiplied by it, so the thing scales as a unit and cannot drift into
+    // the state it was found in (a pill grown twice while its text stayed put).
+    //
+    // Landed at 0.65 on 2026-08-20: full size was legible but dominated the
+    // screen, and the toast now sits over the bar rather than below it, where
+    // anything larger reads as a takeover rather than as a notice.
+    readonly property real sizeScale: 0.65
+
+    // Padding is a property rather than a literal because `fullHeight` is
+    // derived from the text's own wrapped height and has to add the same
+    // number back.
+    readonly property real padH: Theme.sf(72) * sizeScale
+    readonly property real padV: Theme.sf(44) * sizeScale
+
+    // A corner block, not a banner across the screen. Narrow enough to sit in
+    // the right-hand column; wide enough that two or three words per line is
+    // the worst case rather than one.
+    readonly property real fullWidth:
+        Math.min(rootWidth * 0.42, Theme.sf(1260) * sizeScale)
+
+    // Grows with the message. The floor keeps a short notice reading as a
+    // deliberate pill rather than as text in a box.
+    readonly property real fullHeight:
+        Math.max(Theme.sf(150) * sizeScale, label.implicitHeight + 2 * padV)
+
+    // Shared by the glass and its no-backdrop fallback so the two cannot
+    // disagree about the shape.
+    readonly property real maxCorner: Theme.sf(76) * sizeScale
 
     width: fullWidth
     height: fullHeight
@@ -56,7 +98,8 @@ Item {
     // The pill's REAL width sweeps out from a small seed as it materialises —
     // this sweep across the LiquidGlass rim is the effect. See GlassReveal.qml.
     readonly property real pillWidth:
-        Math.max(Theme.sf(36), Math.round(notice.fullWidth * (0.18 + 0.82 * reveal.progress)))
+        Math.max(Theme.sf(36) * sizeScale,
+                 Math.round(notice.fullWidth * (0.18 + 0.82 * reveal.progress)))
 
     opacity: Math.min(1.0, reveal.progress * 3.0)
     visible: opacity > 0.01
@@ -81,7 +124,10 @@ Item {
             rootWidth: notice.rootWidth
             rootHeight: notice.rootHeight
             glassPreset: "bubble"
-            cornerRadius: height / 2
+            // height/2 is a pill while the notice is one line. Once it wraps,
+            // half of a tall box is a lozenge with nothing straight in it — so
+            // the radius stops growing and it becomes a rounded card.
+            cornerRadius: Math.min(height / 2, notice.maxCorner)
             roundingPower: 2.4
             glassOpacity: Math.min(1.0, reveal.progress * 1.4)
             // Same elevated-then-settling lift Tile uses while expanding.
@@ -92,21 +138,33 @@ Item {
         Rectangle {
             anchors.fill: parent
             visible: notice.backdropSource === null
-            radius: height / 2
+            radius: Math.min(height / 2, notice.maxCorner)
             color: Qt.rgba(0.831, 0.773, 0.663, 0.18)
         }
 
-        Text {
-            anchors.centerIn: parent
-            text: notice.message
-            color: Theme.bone
-            font.family: Theme.fontPopups
-            font.pixelSize: Theme.sf(26)
-            opacity: reveal.lateProgress
-            elide: Text.ElideRight
-            width: Math.max(0, pill.width - Theme.sf(40))
-            horizontalAlignment: Text.AlignHCenter
-        }
+    }
+
+    // OUTSIDE the pill, and positioned on the notice's FINAL geometry rather
+    // than the animating one. Bound to `pill.width` it would re-wrap on every
+    // frame of the materialise, so a two-line message visibly reflows as it
+    // arrives — the same trap UtilWorkspace's category labels document at
+    // length. `lateProgress` is what keeps it invisible until the pill it
+    // belongs in has nearly finished sweeping out.
+    Text {
+        id: label
+        x: notice.padH
+        y: notice.padV
+        width: Math.max(0, notice.fullWidth - 2 * notice.padH)
+        text: notice.message
+        color: Theme.bone
+        font.family: Theme.fontPopups
+        font.pixelSize: Theme.sf(Theme.fsHeadline) * notice.sizeScale
+        opacity: reveal.lateProgress
+        // Wrap, never elide. A cut-off device name is worse than a second line
+        // — the whole point of the notice is which device it is talking about.
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+        lineHeight: 0.95
     }
 
     Timer {
