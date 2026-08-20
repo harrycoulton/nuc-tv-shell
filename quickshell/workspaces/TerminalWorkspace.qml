@@ -120,7 +120,10 @@ Item {
         ]
     }
 
-    readonly property var liveRects: nav ? nav.terminalPaneRects(workspaceId) : []
+    // hyprctl rects are PHYSICAL pixels and this scene is LOGICAL — see
+    // NavigationController.toLogicalRects, which owns the conversion and
+    // explains why (T-052).
+    readonly property var liveRects: nav ? nav.toLogicalRects(nav.terminalPaneRects(workspaceId)) : []
     readonly property bool haveLive: !!(liveRects && liveRects.length > 0)
 
     // Predicting pane geometry is the mistake. terminal-layout.sh already
@@ -164,6 +167,7 @@ Item {
         // the mask is empty and ContentGrid's inverse keeps the cover whole,
         // which is exactly the state this should sit in while it waits.
         revealed: root.revealed && (root.haveLive || root.gaveUpWaiting)
-        rounding: root.hyprRounding
+        // Hyprland's rounding is a PHYSICAL pixel count too — same conversion.
+        rounding: root.hyprRounding * (nav ? nav.physToLogical : 1)
     }
 }

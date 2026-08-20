@@ -628,17 +628,16 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 > switching in renders "the bottom three quarters, but the top quarter doesn't
 > appear for a split second."
 >
-> **Cause: arithmetic, not a glitch.** `dropletFor` centred each hole on its
-> rect, so the hole's top edge is `rectCentreY - h*f/2` with f running
-> 0.12 -> 1.0. For ws5's left pane (265..829, centre 547) that is `547 - 282f`,
-> which only reaches the pane's own top edge at **f = 1.0** — the last instant
-> of the animation. The strip under the bar was mathematically the last thing
-> revealed, every time. The bottom edge was equally late but sits against the
-> screen edge where nothing draws the eye.
+> **Cause: Physical vs Logical pixel scale mismatch (DPR = 1.7).** `hyprctl`
+> reports window geometry in physical output pixels (e.g. 2560x1440), while the
+> Qt Quick scene renders in logical units (`Screen.devicePixelRatio` = 1.7,
+> resulting in a 1506x847 scene). Using `hyprctl` rects directly meant every
+> reveal hole was drawn 1.7x too large and shifted down, keeping the top band
+> under the bar covered during the entire reveal.
 >
-> **Fix (`a078c62`)**: `WindowReveal.growFrom`. Default `"centre"` is unchanged
-> so app windows and their seeded droplets are untouched; TerminalWorkspace opts
-> into `"top"`, pinning the hole's top edge to the pane's and opening downward.
+> **Fix**: `NavigationController.toLogicalRects()` converts `hyprctl` physical
+> rects and Hyprland rounding at the point of drawing (`TerminalWorkspace.qml`
+> and `ContentGrid.qml`).
 >
 > **Also fixed on the way (`ae950bc`)**: the reveal led with a PREDICTED pane
 > shape on every arrival, not just the first as its comment claimed. Logged

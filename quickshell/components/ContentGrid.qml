@@ -248,7 +248,11 @@ Item {
     readonly property var windowRevealRects: {
         if (!nav) return []
         if (nav.windowRevealFullscreen) return [{ x: 0, y: 0, w: width, h: height }]
-        return nav.appWindowRects || []
+        // PHYSICAL -> LOGICAL, same as the terminal panes. This path was masked
+        // until now because a fullscreen launch takes the branch above, which
+        // was already in logical units — so only NON-fullscreen windows ever
+        // showed the offset. See NavigationController.toLogicalRects (T-052).
+        return nav.toLogicalRects(nav.appWindowRects)
     }
 
     // Hyprland does not round a fullscreen window, so neither may the hole. Any
@@ -257,8 +261,11 @@ Item {
     // the common case here — Kodi and every Chromium kiosk.
     readonly property int windowRevealRounding: {
         const r = windowRevealRects
+        // Both sides logical now; this used to compare a PHYSICAL rect width
+        // against a LOGICAL one, so any window wider than 1505 physical px read
+        // as fullscreen and lost its rounding.
         if (r.length === 1 && r[0].w >= width - 1 && r[0].h >= height - 1) return 0
-        return Theme.hyprRounding
+        return Theme.hyprRounding * (nav ? nav.physToLogical : 1)
     }
 
     // The droplet is born at the tile that was pressed — the same point the

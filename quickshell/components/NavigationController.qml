@@ -4,6 +4,7 @@
 // and ContentGrid read this controller's properties to render.
 
 import QtQuick
+import QtQuick.Window
 import Quickshell.Io
 import Quickshell.Hyprland
 import "root:/"
@@ -1193,6 +1194,32 @@ Item {
     // Cached per workspace because the list arrives asynchronously: a page
     // transition needs the rects on the frame it starts, and the panes on a
     // terminal workspace do not move between visits.
+    // ---- PHYSICAL -> LOGICAL pixels. Read before using any hyprctl geometry ----
+    //
+    // hyprctl reports windows in PHYSICAL output pixels. The Qt scene is
+    // LOGICAL: `Screen.devicePixelRatio` is 1.7 on this box, so a 2560x1440
+    // output is a 1506x847 scene. They are different units and mixing them is
+    // T-052 — the pane reveal used hyprctl rects verbatim, so every hole was
+    // drawn 1.7x too big and 1.7x too far down, and the strip under the bar
+    // stayed covered for the whole animation.
+    //
+    // The caches below stay in PHYSICAL pixels on purpose, so `nav dump` can be
+    // compared directly against `hyprctl clients` when debugging. Convert at the
+    // point of DRAWING, through this one helper, so the two consumers
+    // (TerminalWorkspace's panes and ContentGrid's app windows) cannot drift.
+    readonly property real physToLogical: 1 / Screen.devicePixelRatio
+
+    function toLogicalRects(list) {
+        const out = []
+        if (!list) return out
+        const f = nav.physToLogical
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i]
+            out.push({ x: r.x * f, y: r.y * f, w: r.w * f, h: r.h * f })
+        }
+        return out
+    }
+
     property var paneRectCache: ({})
 
     function cachePaneRects(wsId, list) {
