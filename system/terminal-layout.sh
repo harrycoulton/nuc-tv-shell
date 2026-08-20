@@ -26,7 +26,18 @@
 # reliably target a specific quadrant through auto-tiling alone.
 
 set -euo pipefail
-log() { echo "[terminal-layout.sh] $*"; }
+# Diagnostics go to a FILE as well as stderr. This script runs from Hyprland's
+# autostart through `hl.dsp.exec_cmd`, whose stdout is discarded — so
+# check_layout's "WARNING: layout is MIRRORED" has been reporting into a void
+# since it was written, and a wrong layout at boot left no trace anywhere.
+# Found while working T-052: ws5 came up wrong and there was nothing to read.
+# stderr rather than stdout because several helpers here capture stdout with
+# command substitution.
+LAYOUT_LOG="/tmp/terminal-layout.log"
+log() {
+    printf '[terminal-layout.sh] %s\n' "$*" >&2
+    printf '%s [terminal-layout.sh] %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LAYOUT_LOG" 2>/dev/null || true
+}
 
 WS=5
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
