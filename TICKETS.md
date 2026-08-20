@@ -764,7 +764,46 @@ with no click in between, confirmed by `RII-KEY-DETECTED`.
 
 ---
 
-### [ ] T-057: The bluetooth connection popup is hard to dismiss and off-style
+### [U] T-057: The bluetooth connection popup is hard to dismiss and off-style
+
+> **BUILT 2026-08-20.** The ticket's first instruction — "find out what draws it
+> first" — was the whole ticket. **It was not ours.**
+>
+> `blueman-applet` (from `/etc/xdg/autostart/blueman.desktop`) loads a
+> `ConnectionNotifier` plugin. That plugin calls blueman's `Notification()`
+> helper, which asks `org.freedesktop.Notifications` for its capabilities —
+> and **nothing on this box owns that name**. No mako, no dunst, no swaync; the
+> TV shell is the desktop and never needed one. Getting no capabilities back,
+> blueman falls back to `_NotificationDialog`, which is a plain
+> `Gtk.MessageDialog`. That class accepts a `_timeout` argument and **ignores
+> it** — the leading underscore is load-bearing.
+>
+> So: an unstyled GTK dialog that never dismisses itself. "Hard to remove" and
+> "off-style" were one cause, not two, and styling it was never possible — it
+> is another process's window.
+>
+> **Suppressed, not killed.** `system/bluetooth-notify.sh` disables that one
+> plugin via `gsettings set org.blueman.general plugin-list "['!ConnectionNotifier']"`.
+> blueman-applet keeps running deliberately, because it is also this box's
+> bluetooth **AuthAgent** — the thing that answers a PIN prompt during pairing.
+> Killing the applet to stop a toast would quietly remove the only pairing
+> agent on the machine (see this ticket's dependency, T-048's closing note).
+> gsettings is per-user and needs no sudo, unlike the root-owned .desktop file.
+>
+> **Ours is `components/BluetoothNotifier.qml`**, raising text through the
+> SAME `Notice` instance the VPN uses (`shellNotice` in `shell.qml`, renamed
+> from `vpnNotice` now that it has two callers). No polling and no
+> `bluetoothctl`: `Quickshell.Bluetooth` is a live DBus view of BlueZ.
+>
+> ⚠ **The gotcha worth keeping.** A disconnect fires `onConnectedChanged`; a
+> RECONNECT fired nothing at all. The device genuinely reconnected and no
+> handler ran — most likely BlueZ replaces the device object, the Instantiator
+> rebuilds the delegate, and the new one is born already connected so there is
+> no change to signal. "Most likely" because **the qslog dedupes identical
+> lines**, so the rebuild's trace was byte-identical to startup's and left no
+> new line to see. The component now announces on the change AND on
+> arrival-already-connected, with a 1.5s per-address debounce so the two paths
+> cannot double-toast.
 
 "When a bluetooth device is connected, there's a popup which is hard to remove.
 This should a) disappear after a few seconds, and b) match the liquid glass
@@ -783,6 +822,19 @@ input. Reuse it rather than writing a second toast.
 **Acceptance**: connect a bluetooth device; a glass toast appears in the same
 language as the VPN notice and is gone on its own within a few seconds, with no
 keypress needed.
+
+- [x] The blueman dialog no longer appears — verified by absence of any new
+      window in `hyprctl clients` across a disconnect and a connect, not by
+      trusting the gsettings write
+- [x] Disconnect raises the glass toast ("Wireless Controller — disconnected"),
+      screenshotted below the bar in the VPN notice's own style
+- [x] It clears itself — gone at +4.5s with no keypress
+- [x] Connect raises it too — **confirmed by the user on the TV** ("llloks like
+      it works tbh") after waking the controller with its PS button
+- [ ] A second look at whether the toast is big enough from the couch. It is
+      the same `Notice` the VPN uses, which the user twice asked to be made
+      BIGGER; it was not resized here, and this ticket is not the place to
+      change a surface they already signed off.
 
 **Dependencies**: T-048.
 

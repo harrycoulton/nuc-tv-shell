@@ -23,6 +23,13 @@ Scope {
         nav: nav
     }
 
+    // T-057. A Scope citizen rather than a child of any window: it watches
+    // BlueZ over DBus and must keep doing so in app_running, when GridWindow
+    // is unmapped. It raises text; it draws nothing.
+    BluetoothNotifier {
+        id: btNotifier
+    }
+
     NavigationController {
         id: nav
         soundMgr: soundMgr
@@ -639,8 +646,13 @@ Scope {
             refreshInterval: 66
         }
 
+        // ONE toast, not one per source. Renamed from `vpnNotice` under T-057
+        // when bluetooth became the second caller: the ticket asked for the
+        // bluetooth notice to speak the same language as the VPN one, and the
+        // surest way to do that is for it to be the same object. A second
+        // Notice here would also be able to overlap the first.
         Notice {
-            id: vpnNotice
+            id: shellNotice
             anchors.horizontalCenter: parent.horizontalCenter
             y: Theme.s(Theme.barSurfaceHeight) + Theme.sf(28)
             backdropSource: noticeGlass.output
@@ -650,7 +662,12 @@ Scope {
 
         Connections {
             target: nav
-            function onVpnNotice(text) { vpnNotice.show(text) }
+            function onVpnNotice(text) { shellNotice.show(text) }
+        }
+
+        Connections {
+            target: btNotifier
+            function onNotice(text) { shellNotice.show(text) }
         }
     }
 
