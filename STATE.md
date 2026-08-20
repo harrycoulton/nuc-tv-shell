@@ -148,6 +148,33 @@ was contained in the next). The one branch deliberately left outside is
 
 Work continues on `t-066-display-scale`.
 
+### The transitions got faster, and the diagnosis was wrong twice — 2026-08-21 (T-069)
+
+The user reported the Terminal and Util pages as slow. Util stopped being slow
+on its own once T-066 halved the GPU's pixel load. Terminal needed a real change
+and got two:
+
+- **`window-manager.sh list` is jq, not python3** — 55ms to 15ms. Only 6ms of
+  that 55 was `hyprctl clients -j`; the rest was interpreter startup. It backs
+  the first terminal visit after a shell start, every app-window reveal, and
+  every PC dock refresh.
+- **`Theme.revealInTerminal` is 180ms** against the shared 280ms, and nothing
+  else moved. A grid page is a row of small tiles landing in their own places; a
+  terminal page is ONE full-screen cover opening over the panes, and the same
+  curve reads as deliberate on the first and as a wait on the second.
+
+⚠ **There is a hard ceiling on that number**, documented in `Theme.qml`:
+`ContentGrid`'s backdrop only exists while `nav.transitioning` is true, so the
+droplets must finish inside the 578ms transition or the cover vanishes mid-reveal
+and the panes pop.
+
+**The part worth remembering** is how the diagnosis went wrong, twice, before it
+went right — once blaming a timer that never runs for terminal workspaces, once
+proposing a cache that had been implemented all along. Both wrong turns came
+from **trusting a comment instead of reading the code**, including one comment
+claiming a fetch fires at the start of a transition when it fires 60ms after the
+swap. The full arc is in `docs/TICKETS-ARCHIVE.md` under T-069.
+
 ### The TV runs 1080p now — 2026-08-20 (T-066)
 
 `hyprland/config/monitors.lua` drives DP-1 at **1920x1080@60**, down from
