@@ -160,6 +160,10 @@ Item {
         id: paneReveal
         anchors.fill: parent
         rects: root.paneRects
+        // Open downward from each pane's top edge, not outward from its centre.
+        // See growFrom in WindowReveal: centre-out left the strip under the bar
+        // until the final instant of every arrival (T-052).
+        growFrom: "top"
         // Nothing to reveal until we know where the panes are. With no rects
         // the mask is empty and ContentGrid's inverse keeps the cover whole,
         // which is exactly the state this should sit in while it waits.
