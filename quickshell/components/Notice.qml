@@ -100,7 +100,7 @@ Item {
             anchors.centerIn: parent
             text: notice.message
             color: Theme.bone
-            font.family: Theme.fontMono
+            font.family: Theme.fontPopups
             font.pixelSize: Theme.sf(26)
             opacity: reveal.lateProgress
             elide: Text.ElideRight

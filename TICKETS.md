@@ -869,3 +869,21 @@ record. Ask before adding; polishing what is there is the safer read of this
 request.
 
 **Dependencies**: T-053, T-048, T-057.
+
+---
+
+### [x] T-061: Caer typography integration & dynamic font selector
+
+User: *"i just doenloaded a font called caer. i want to use itforall popups=and the time and vpn on workspaces, as well as the uil please. Letssssss trial it out and add a util allowing to select font for these things in util menu please. font is zipped in downloads"*
+
+**Work Done**:
+1. Extracted and installed Caer OTF files (`Caer-SpreadStyle-None.otf`, `Caer-SpreadStyle-025.otf`, `Caer-SpreadStyle-050.otf`) into `~/.local/share/fonts/caer/` and `quickshell/fonts/`, ran `fc-cache -f`.
+2. Loaded fonts via `FontLoader` in `shell.qml` and wired reactive font family properties (`fontPrimary`, `fontPopups`, `fontClock`, `fontVpn`, `fontUtil`, `fontMono`) in `Theme.qml` and `NavigationController.qml`.
+3. Applied Caer font across:
+   - All popups: `VolumePopup.qml`, `Notice.qml`
+   - Time and Date display: `ContentGrid.qml` (clock, timezone, date), `PCTaskbar.qml`
+   - VPN indicators: `VpnStatusIndicator.qml`, `ContentGrid.qml`
+   - Util menu: `UtilWorkspace.qml` category cards, headers, control rows, notices, and values.
+4. Added **Typography** section to Util menu (`UtilWorkspace.qml`) allowing instant on-screen cycling / selection of fonts for "All UI Typography", "Popups & OSD", "Clock & Date", "VPN Indicator", "Util Menu", and "Primary / Labels".
+5. Extended `system/settings.sh` with `get_typography` and `do_typography` for CLI and automated control.
+6. Verified live rendering with screenshots.

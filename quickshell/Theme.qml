@@ -57,8 +57,12 @@ Singleton {
     readonly property real  refraction: 0.26
 
     // ---- Type ----
-    readonly property string fontPrimary: "Space Grotesk"   // target: Caer, once purchased
-    readonly property string fontMono:    "IBM Plex Mono"
+    property string fontPrimary: "Caer"
+    property string fontMono:    "IBM Plex Mono"
+    property string fontPopups:  "Caer"
+    property string fontClock:   "Caer"
+    property string fontVpn:     "Caer"
+    property string fontUtil:    "Caer"
 
     // Authored sizes; pass through s() at the point of use.
     readonly property int fsClock:    250

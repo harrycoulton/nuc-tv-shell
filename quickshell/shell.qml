@@ -172,11 +172,21 @@ Scope {
     // Note the handoff doc's "the NUC outputs 1920x1080, halve every number"
     // is wrong for this machine — DP-1 is 2560x1440. Deriving the factor
     // instead of hardcoding it means neither figure can go stale.
+    // Caer font family loaders
+    FontLoader { id: fontCaerNone; source: "file:///home/camelandpigeon/nuc-tv-shell/quickshell/fonts/Caer-SpreadStyle-None.otf" }
+    FontLoader { id: fontCaer025;  source: "file:///home/camelandpigeon/nuc-tv-shell/quickshell/fonts/Caer-SpreadStyle-025.otf" }
+    FontLoader { id: fontCaer050;  source: "file:///home/camelandpigeon/nuc-tv-shell/quickshell/fonts/Caer-SpreadStyle-050.otf" }
+
     Binding {
         target: Theme
         property: "screenHeight"
         value: barWindow.screen ? barWindow.screen.height : 2160
     }
+    Binding { target: Theme; property: "fontPrimary"; value: nav ? nav.fontPrimary : "Caer" }
+    Binding { target: Theme; property: "fontPopups";  value: nav ? nav.fontPopups : "Caer" }
+    Binding { target: Theme; property: "fontClock";   value: nav ? nav.fontClock : "Caer" }
+    Binding { target: Theme; property: "fontVpn";     value: nav ? nav.fontVpn : "Caer" }
+    Binding { target: Theme; property: "fontUtil";    value: nav ? nav.fontUtil : "Caer" }
 
     GlobalShortcut {
         name: "focusbar"

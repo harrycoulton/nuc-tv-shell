@@ -82,6 +82,7 @@ Item {
         { key: "display",   label: "Display" },
         { key: "__hShell",  label: "Shell",        header: true },
         { key: "wallpaper", label: "Wallpaper" },
+        { key: "typography", label: "Typography" },
         { key: "vpn",       label: "VPN" },
         { key: "system",    label: "System" },
         { key: "power",     label: "Power" }
@@ -160,10 +161,10 @@ Item {
     property var sectionCache: ({})
 
     // Sections whose rows come from the backend rather than from live QML
-    // state. `volume` is native Pipewire and `wallpaper` reads nav directly,
-    // so both are correct on the first frame.
+    // state. `volume` is native Pipewire and `wallpaper`/`typography` reads nav directly,
+    // so all are correct on the first frame.
     readonly property bool sectionNeedsBackend:
-        section !== "volume" && section !== "wallpaper"
+        section !== "volume" && section !== "wallpaper" && section !== "typography"
 
     // ---- Audio: native, live ----
     PwObjectTracker {
@@ -379,6 +380,41 @@ Item {
         return list[(idx < 0 ? 0 : idx + 1) % list.length]
     }
 
+    readonly property var fontFamilies: [
+        "Caer",
+        "Space Grotesk",
+        "IBM Plex Mono",
+        "Caer SpreadStyle-025",
+        "Caer SpreadStyle-050"
+    ]
+
+    function applyTypographyAction(action) {
+        if (!nav) return
+        switch (action) {
+        case "cycle-all": {
+            const next = nextInList(fontFamilies, nav.fontPrimary)
+            nav.setFont({
+                primary: next,
+                popups: next,
+                clock: next,
+                vpn: next,
+                util: next
+            })
+            break
+        }
+        case "cycle-popups":
+            nav.setFont({ popups: nextInList(fontFamilies, nav.fontPopups) }); break
+        case "cycle-clock":
+            nav.setFont({ clock: nextInList(fontFamilies, nav.fontClock) }); break
+        case "cycle-vpn":
+            nav.setFont({ vpn: nextInList(fontFamilies, nav.fontVpn) }); break
+        case "cycle-util":
+            nav.setFont({ util: nextInList(fontFamilies, nav.fontUtil) }); break
+        case "cycle-primary":
+            nav.setFont({ primary: nextInList(fontFamilies, nav.fontPrimary) }); break
+        }
+    }
+
     function applyWallpaperAction(action) {
         switch (action) {
         case "toggle-type":
@@ -401,18 +437,13 @@ Item {
     function act(action, value, value2) {
         notice = ""
 
-        // ---- The wallpaper section is QML-owned, and only QML-owned ----
-        // It used to do BOTH: cycle the value here AND run
-        // `settings.sh do wallpaper <action>`, whose python cycles the same
-        // value again and rewrites config.json. So one press of "Plate /
-        // Pattern" advanced two steps, and `saveConfig()` and the script both
-        // wrote a file that FileView is watching for changes.
-        // The QML path is the live one — it drives the shader uniforms the
-        // instant the key lands, where the backend round trip is a reload —
-        // so it is the single writer now. `do_wallpaper` stays in settings.sh
-        // for command-line use and is no longer reachable from this page.
+        // ---- The wallpaper and typography sections are QML-owned ----
         if (section === "wallpaper") {
             if (nav) { applyWallpaperAction(action); nav.saveConfig() }
+            return
+        }
+        if (section === "typography") {
+            if (nav) { applyTypographyAction(action); nav.saveConfig() }
             return
         }
 
@@ -584,6 +615,22 @@ Item {
                 out.push({ label: "Image file", value: "dunes.jpg", action: "" })
             }
             return out
+        }
+        case "typography": {
+            const p = n ? n.fontPrimary : (d.primary || "Caer")
+            const pop = n ? n.fontPopups : (d.popups || "Caer")
+            const clk = n ? n.fontClock : (d.clock || "Caer")
+            const vpn = n ? n.fontVpn : (d.vpn || "Caer")
+            const utl = n ? n.fontUtil : (d.util || "Caer")
+
+            return [
+                { label: "All UI Typography", value: p, action: "cycle-all" },
+                { label: "Popups & OSD", value: pop, action: "cycle-popups" },
+                { label: "Clock & Date", value: clk, action: "cycle-clock" },
+                { label: "VPN Indicator", value: vpn, action: "cycle-vpn" },
+                { label: "Util Menu", value: utl, action: "cycle-util" },
+                { label: "Primary / Labels", value: p, action: "cycle-primary" }
+            ]
         }
         case "network": {
             if (!d.wifiEnabled) {
@@ -1366,7 +1413,7 @@ Item {
                             elide: Text.ElideRight
                             text: root.categories[catCard.index].label
                             color: catCard.isHeader ? Theme.khakiLight : Theme.bone
-                            font.family: catCard.isHeader ? Theme.fontMono : Theme.fontPrimary
+                            font.family: Theme.fontUtil
                             font.pixelSize: catCard.isHeader ? Theme.sf(30) : Theme.sf(50)
                             font.weight: catCard.current ? Font.Bold : Font.Medium
                             font.letterSpacing: catCard.isHeader ? Theme.sf(3) : 0
@@ -1565,7 +1612,7 @@ Item {
                 visible: root.notice.length > 0
                 text: root.notice
                 color: Theme.khakiLight
-                font.family: Theme.fontMono
+                font.family: Theme.fontUtil
                 font.pixelSize: Theme.sf(34)
                 opacity: root.pageRevealed ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
@@ -1663,7 +1710,7 @@ Item {
                             }
                             color: rowCard.isHeader ? Theme.khakiLight
                                  : rowCard.inert ? Theme.boneDim : Theme.bone
-                            font.family: rowCard.isHeader ? Theme.fontMono : Theme.fontPrimary
+                            font.family: Theme.fontUtil
                             font.pixelSize: rowCard.isHeader ? Theme.sf(30) : Theme.sf(44)
                             font.weight: rowCard.focused ? Font.Bold : Font.Normal
                             font.letterSpacing: rowCard.isHeader ? Theme.sf(3) : 0
@@ -1706,7 +1753,7 @@ Item {
                                 : (rowCard.row && rowCard.row.value === "locked")
                                     ? Theme.boneDim
                                     : Theme.khakiLight
-                            font.family: Theme.fontMono
+                            font.family: Theme.fontUtil
                             font.pixelSize: Theme.sf(38)
                         }
 
@@ -1740,7 +1787,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.muted ? "muted" : root.volumePct + "%"
                                 color: Theme.khakiLight
-                                font.family: Theme.fontMono
+                                font.family: Theme.fontUtil
                                 font.pixelSize: Theme.sf(38)
                             }
                         }

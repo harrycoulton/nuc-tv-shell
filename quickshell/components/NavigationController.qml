@@ -181,6 +181,14 @@ Item {
     property real bgBrightness: (config && config.background && config.background.brightness !== undefined) ? config.background.brightness : 0.9
     property real bgWarp: (config && config.background && config.background.warp !== undefined) ? config.background.warp : 0.16
 
+    // Discrete reactive font properties
+    property string fontPrimary: (config && config.fonts && config.fonts.primary) ? config.fonts.primary : "Caer"
+    property string fontPopups:  (config && config.fonts && config.fonts.popups)  ? config.fonts.popups  : "Caer"
+    property string fontClock:   (config && config.fonts && config.fonts.clock)   ? config.fonts.clock   : "Caer"
+    property string fontVpn:     (config && config.fonts && config.fonts.vpn)     ? config.fonts.vpn     : "Caer"
+    property string fontUtil:    (config && config.fonts && config.fonts.util)    ? config.fonts.util    : "Caer"
+    property string fontMono:    (config && config.fonts && config.fonts.mono)    ? config.fonts.mono    : "IBM Plex Mono"
+
     function reloadConfig() {
         try {
             const raw = configFile.text()
@@ -198,6 +206,15 @@ Item {
                     if (bg.brightness !== undefined) bgBrightness = Number(bg.brightness)
                     if (bg.warp !== undefined) bgWarp = Number(bg.warp)
                 }
+                if (parsed.fonts) {
+                    const fn = parsed.fonts
+                    if (fn.primary !== undefined) fontPrimary = fn.primary
+                    if (fn.popups !== undefined) fontPopups = fn.popups
+                    if (fn.clock !== undefined) fontClock = fn.clock
+                    if (fn.vpn !== undefined) fontVpn = fn.vpn
+                    if (fn.util !== undefined) fontUtil = fn.util
+                    if (fn.mono !== undefined) fontMono = fn.mono
+                }
             }
         } catch (e) {
             console.warn("Failed to parse config.json:", e)
@@ -210,6 +227,25 @@ Item {
         } catch (e) {
             console.warn("Failed to save config.json:", e)
         }
+    }
+
+    function setFont(opts) {
+        if (!opts) return
+        if (opts.primary !== undefined) fontPrimary = opts.primary
+        if (opts.popups !== undefined) fontPopups = opts.popups
+        if (opts.clock !== undefined) fontClock = opts.clock
+        if (opts.vpn !== undefined) fontVpn = opts.vpn
+        if (opts.util !== undefined) fontUtil = opts.util
+        if (opts.mono !== undefined) fontMono = opts.mono
+
+        let cur = Object.assign({}, (nav.config && nav.config.fonts) ? nav.config.fonts : {})
+        const allowed = ["primary", "popups", "clock", "vpn", "util", "mono"]
+        for (let k in opts) {
+            if (allowed.indexOf(k) !== -1 && opts[k] !== undefined) {
+                cur[k] = opts[k]
+            }
+        }
+        nav.config = Object.assign({}, nav.config, { fonts: cur })
     }
 
     function setBackground(opts) {

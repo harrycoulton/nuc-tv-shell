@@ -506,7 +506,7 @@ Item {
             Text {
                 text: statusBlock.currentTime
                 color: Theme.bone
-                font.family: Theme.fontPrimary
+                font.family: Theme.fontClock
                 font.weight: Font.Light
                 font.pixelSize: Theme.s(Theme.fsClock)
             }
@@ -516,7 +516,7 @@ Item {
                 anchors.bottomMargin: Theme.sf(34)
                 text: statusBlock.currentZone
                 color: Qt.rgba(0.831, 0.773, 0.663, 0.55)
-                font.family: Theme.fontMono
+                font.family: Theme.fontClock
                 font.pixelSize: Theme.s(Theme.fsMeta)
                 font.letterSpacing: Theme.sf(6)
             }
@@ -526,7 +526,7 @@ Item {
             anchors.right: parent.right
             text: statusBlock.currentDate
             color: Qt.rgba(0.831, 0.773, 0.663, 0.65)
-            font.family: Theme.fontMono
+            font.family: Theme.fontClock
             font.pixelSize: Theme.s(Theme.fsMeta)
             font.letterSpacing: Theme.sf(8)
         }

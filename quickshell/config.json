@@ -3,14 +3,23 @@
   "background": {
     "type": "animated",
     "variant": "Moiré",
-    "ink": "Mono",
-    "pitch": 2,
+    "ink": "Duotone",
+    "pitch": 1.5,
     "speed": 0.25,
-    "grain": 0,
+    "grain": 1,
     "brightness": 0.5,
     "warp": 0.16,
     "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",
     "fadeMs": 3500
+  },
+  "//fonts": "Active font families for UI components. Options: Caer, Space Grotesk, IBM Plex Mono, Caer SpreadStyle-025, Caer SpreadStyle-050",
+  "fonts": {
+    "primary": "Caer",
+    "popups": "Caer",
+    "clock": "Caer",
+    "vpn": "Caer",
+    "util": "Caer",
+    "mono": "IBM Plex Mono"
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
   "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",

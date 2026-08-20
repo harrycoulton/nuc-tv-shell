@@ -149,7 +149,7 @@ Item {
             color: indicator.vpnConnected
                 ? Qt.rgba(0.831, 0.773, 0.663, 0.65)
                 : Theme.amber
-            font.family: Theme.fontMono
+            font.family: Theme.fontVpn
             font.pixelSize: Theme.s(Theme.fsMeta)
             font.letterSpacing: Theme.sf(6)
 

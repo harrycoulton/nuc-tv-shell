@@ -745,18 +745,94 @@ do_power() {
     get_power
 }
 
+# ---------------------------------------------------------------- typography ---
+
+get_typography() {
+    python3 -c "
+import json, sys
+cfg_path = sys.argv[1]
+try:
+    with open(cfg_path, 'r') as f:
+        data = json.load(f)
+except Exception:
+    data = {}
+fn = data.get('fonts', {})
+print(json.dumps({
+    'primary': fn.get('primary', 'Caer'),
+    'popups': fn.get('popups', 'Caer'),
+    'clock': fn.get('clock', 'Caer'),
+    'vpn': fn.get('vpn', 'Caer'),
+    'util': fn.get('util', 'Caer'),
+    'mono': fn.get('mono', 'IBM Plex Mono'),
+    'families': ['Caer', 'Space Grotesk', 'IBM Plex Mono', 'Caer SpreadStyle-025', 'Caer SpreadStyle-050']
+}))
+" "$CONFIG_FILE"
+}
+
+do_typography() {
+    python3 -c "
+import json, sys, os
+cfg_path = sys.argv[1]
+action = sys.argv[2]
+val = sys.argv[3] if len(sys.argv) > 3 else ''
+
+FAMILIES = ['Caer', 'Space Grotesk', 'IBM Plex Mono', 'Caer SpreadStyle-025', 'Caer SpreadStyle-050']
+
+try:
+    with open(cfg_path, 'r') as f:
+        data = json.load(f)
+except Exception:
+    data = {}
+
+fn = data.setdefault('fonts', {})
+
+def next_in_list(lst, cur):
+    idx = lst.index(cur) if cur in lst else 0
+    return lst[(idx + 1) % len(lst)]
+
+if action == 'cycle-all':
+    nxt = next_in_list(FAMILIES, fn.get('primary', 'Caer'))
+    fn['primary'] = nxt
+    fn['popups'] = nxt
+    fn['clock'] = nxt
+    fn['vpn'] = nxt
+    fn['util'] = nxt
+elif action == 'cycle-popups':
+    fn['popups'] = next_in_list(FAMILIES, fn.get('popups', 'Caer'))
+elif action == 'cycle-clock':
+    fn['clock'] = next_in_list(FAMILIES, fn.get('clock', 'Caer'))
+elif action == 'cycle-vpn':
+    fn['vpn'] = next_in_list(FAMILIES, fn.get('vpn', 'Caer'))
+elif action == 'cycle-util':
+    fn['util'] = next_in_list(FAMILIES, fn.get('util', 'Caer'))
+elif action == 'cycle-primary':
+    fn['primary'] = next_in_list(FAMILIES, fn.get('primary', 'Caer'))
+elif action == 'set':
+    field = sys.argv[4] if len(sys.argv) > 4 else 'primary'
+    if val in FAMILIES:
+        fn[field] = val
+
+tmp_path = cfg_path + '.tmp'
+with open(tmp_path, 'w') as f:
+    json.dump(data, f, indent=2)
+os.replace(tmp_path, cfg_path)
+" "$CONFIG_FILE" "$ACTION" "$VALUE" "${5:-}" 2>/dev/null || true
+
+    get_typography
+}
+
 # -------------------------------------------------------------------- main ---
 
 case "${1:-}" in
     get)
         case "$SECTION" in
-            audio|network|bluetooth|vpn|display|system|power|wallpaper) "get_$SECTION" ;;
+            audio|network|bluetooth|vpn|display|system|power|wallpaper|typography) "get_$SECTION" ;;
             *) echo '{"error":"unknown section"}'; exit 1 ;;
         esac
         ;;
     do)
         case "$SECTION" in
-            audio|network|bluetooth|vpn|display|system|power|wallpaper) "do_$SECTION" ;;
+            audio|network|bluetooth|vpn|display|system|power|wallpaper|typography) "do_$SECTION" ;;
             *) echo '{"error":"unknown section"}'; exit 1 ;;
         esac
         ;;

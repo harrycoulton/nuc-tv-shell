@@ -141,7 +141,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text:  root.muted ? "M" : root.volumePct + ""
             color: root.muted ? Theme.amber : Theme.bone
-            font.family:        Theme.fontMono
+            font.family:        Theme.fontPopups
             font.pixelSize:     Theme.sf(Theme.fsMetaSmall)
             font.weight:        Font.Bold
             font.letterSpacing: Theme.sf(1)
