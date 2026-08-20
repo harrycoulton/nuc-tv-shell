@@ -776,6 +776,40 @@ the same surface and the same class of bug.
 > "App", a floating window, a parked window, a window on another workspace, and
 > two windows sharing an x so the sort tiebreaks on y. Identical in every case.
 >
+> ### ⚠ SECOND CORRECTION, 2026-08-21: the 115ms stall is FIRST-VISIT ONLY
+>
+> The table above is right about the cost and wrong about how often it is paid.
+> **`NavigationController.paneRectCache` already exists and never clears.**
+> `cachePaneRects` writes measured rects per workspace and returns early on an
+> empty list, so from the SECOND arrival at a terminal workspace onward
+> `terminalPaneRects()` hands back real geometry on the same frame,
+> `TerminalWorkspace.haveLive` is true immediately, and the droplets start at
+> the page swap with no wait at all.
+>
+> So the stall is paid **once per Quickshell start**, not on every arrival.
+>
+> **This invalidates "cache the last known-good rects" as a proposed fix — it is
+> already the implemented behaviour**, and it was proposed to the user as the
+> next lever. It also means the remaining "slightly delayed" is NOT a stall: it
+> is the shared 194ms out + 280ms in curve, which the terminal page shows more
+> plainly than any other because the whole screen is one cover closing and
+> reopening over the panes rather than a row of small tiles.
+>
+> What misled two passes of this diagnosis was a comment on `paneGeomProcess`
+> claiming the fetch fires "at the START of the transition so its ~54ms lands
+> during the exit animation". It does not — `paneGeomSettleTimer` fires it 60ms
+> after the swap. That comment has been corrected in place.
+>
+> **The jq work was still worth doing**, just not for the reason recorded: it
+> speeds the first visit after a shell start, every app-window reveal (T-025
+> fetches per launch and does NOT use this cache), and every PC dock refresh.
+>
+> ### If the terminal is to feel snappier, the lever is the curve
+>
+> Not the fetch, and not a cache. Terminal-specific `revealIn`/`revealOut`
+> values, or a faster easing for the droplets only. That is a visual change and
+> wants the user's eye on it, not another round of reasoning.
+
 > ### What is left, and why it was not done
 >
 > - **The 60ms `paneGeomSettleTimer`** is the rest of the stall. It exists so the
@@ -784,12 +818,13 @@ the same surface and the same class of bug.
 >   full-screen size. 60ms is ~3.6 frames; two frames may be enough. **Not
 >   changed without being able to watch the screen** — this is T-052's exact
 >   region.
-> - **Caching the last known-good rects** would remove the stall entirely on
->   every visit after the first. It is the obvious fix and it is deliberately NOT
->   taken: it means revealing against geometry that was true a minute ago, and
->   "do not lead with a guess" is the invariant that closed T-052. If the
->   remaining 75ms still reads as delayed, this is the next lever and it is the
->   user's call to accept the risk.
+> - ~~**Caching the last known-good rects**~~ — **already implemented**, see the
+>   correction above. `paneRectCache` has done this all along. Nothing to do.
+>
+> And note what the existing cache means for the T-052 invariant: the shell DOES
+> already reveal against geometry measured on a previous visit. It gets away
+> with it because those rects were measured, not predicted — which is the real
+> distinction that ticket drew, sharper than "always re-measure first".
 >
 
 > **Raised by the user 2026-08-20**: *"check animation on terminal and utils,

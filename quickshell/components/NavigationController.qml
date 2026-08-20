@@ -1311,9 +1311,19 @@ Item {
     }
 
     // The one remaining shell-out on the navigation path, and it is deliberately
-    // narrow: terminal workspaces only, fired at the START of the transition so
-    // its ~54ms lands during the exit animation rather than during the reveal
-    // it feeds. Grid workspaces never run it.
+    // narrow: terminal workspaces only. Grid workspaces never run it.
+    //
+    // ⚠ This comment used to claim the fetch is "fired at the START of the
+    // transition so its ~54ms lands during the exit animation". It is NOT —
+    // paneGeomSettleTimer fires it 60ms AFTER the page swap, because it has to
+    // wait for the new exclusive zone (see that timer). The stale claim cost a
+    // session's worth of wrong diagnosis on T-069; the cost it describes is
+    // real but it lands in the wrong place.
+    //
+    // It is also not on the critical path for a REPEAT visit: cachePaneRects
+    // never clears, so from the second arrival onward TerminalWorkspace already
+    // has measured rects and reveals immediately. This fetch is the first
+    // visit after a shell start, plus keeping the cache honest afterwards.
     //
     // It has to be hyprctl and not Hyprland.toplevels — see the openApps
     // comment above for why that model's geometry is stale.
