@@ -3302,3 +3302,74 @@ User: *"i just doenloaded a font called caer. i want to use itforall popups=and 
 ---
 
 ---
+
+### [x] T-067: Per-app scaling for the apps a global scale can't reach
+
+> **CLOSED 2026-08-21 — the user's UAT: *"Chrome is great now as is GeForce."***
+>
+> `--force-device-scale-factor=1.5` was the right factor first time for both,
+> and NVIDIA's CEF host **does** forward the switch rather than filtering its
+> argv — which was the one genuinely unverified thing in this ticket.
+
+> ## BUILT 2026-08-20 — needs your remote
+>
+> T-066 went first, as this ticket said it should, and it settled the question:
+> the user's verdict was *"Dolphin emu and Dolphin files are fine, GeForce and
+> Chrome need scaling up more"*. So **Dolphin is dropped from this ticket
+> entirely** — the ambiguity about which of the two programs was meant is moot,
+> because both are fine at 1080p. What shipped is the other two:
+>
+> - **Chrome** — `system/chrome-flags.conf`, symlinked to
+>   `~/.config/chrome-flags.conf`, carrying `--force-device-scale-factor=1.5`.
+>   It is a config file rather than a launcher because **nothing in this repo
+>   launches Chrome**: it comes off rofi's drun list, which runs the system
+>   .desktop entry, which execs `/usr/bin/google-chrome-stable` — a wrapper
+>   script that greps exactly this file and splices the result into the real
+>   binary's argv. **Verified**: the wrapper reads the symlink and the flag
+>   comes back out of it.
+> - **GeForce NOW** — `--force-device-scale-factor=1.5` appended to the
+>   `flatpak run` line in `apps/launch-geforcenow.sh`. The client is **CEF**
+>   (there is a `cef/` tree in the flatpak), so Chromium switches are the right
+>   family, and args after the app id go to the app rather than to flatpak.
+>
+> **What has NOT been proven, and is the actual test**: whether NVIDIA's host
+> forwards that switch to CEF instead of filtering its argv, and whether 1.5 is
+> enough for either app. **Launch both from their tiles** — GeForce NOW in
+> particular must go through the tile, because that is the only path that runs
+> the VPN exception around it.
+>
+> **The knob is one number in each file**, and they are cross-referenced to each
+> other. 1.5 -> 1.75 -> 2. Say which way and it is a one-line change.
+
+**Description**: Three of the apps the user named are sandboxed or draw their
+own UI, so a compositor scale or a toolkit env var may not reach them. Each
+needs its own mechanism, and each launcher in `apps/` is where it goes.
+
+**Per app**:
+
+- **GeForce NOW** — it is **not Chrome any more**; `apps/launch-geforcenow.sh`
+  runs the Flatpak `com.nvidia.geforcenow`. A Flatpak does not inherit the
+  session's environment, so scaling env has to be passed explicitly with
+  `flatpak run --env=…`. **The precedent is already in that file** — it passes
+  `--env=LD_PRELOAD=/usr/lib/libgamemodeauto.so` the same way.
+- **Chrome / Chromium tiles** — `--force-device-scale-factor=N` on the command
+  line. `apps/launch-channel4.sh` already shows the `--app=` + `--user-data-dir`
+  launcher shape these follow, so the flag goes in the same place for each.
+- **Dolphin** — ⚠ **resolve which Dolphin the user means before building.** Both
+  are installed: KDE's *file manager* (`dolphin`) and the *GC/Wii emulator*
+  (`dolphin-emu`). The tile in `config.json` launches the **emulator** via
+  `apps/launch-dolphin.sh`, but the user listed it among "system apps", which
+  points at the file manager. The emulator takes `-C` settings keys (the
+  launcher already uses `-C Dolphin.Display.Fullscreen=True`, itself marked
+  UNVERIFIED there); the file manager is a plain Qt app and takes
+  `QT_SCALE_FACTOR`.
+
+**Acceptance**: each named app is readable from the couch, launched from its own
+tile — not from a terminal, since the launcher is the thing being changed.
+Nothing here regresses fullscreen behaviour or GameMode.
+
+**Dependencies**: T-066.
+
+---
+
+---

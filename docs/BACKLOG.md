@@ -262,6 +262,39 @@ pactl list short sinks | grep -i raop     # a sink appeared
 
 ---
 
+### [ ] T-070: PCSX2 has GPU headroom it isn't using
+
+Raised 2026-08-21, after the user reported Need for Speed "ran the best it ever
+did" following T-066's move to 1080p — the first hard evidence of what this box
+can do with PS2 emulation.
+
+**Read from the live `PCSX2.ini`** (`~/.var/app/net.pcsx2.PCSX2/config/PCSX2/inis/`):
+
+- `upscale_multiplier = 1` — rendering at the PS2's own native 512x448 and
+  letting the display stretch it. The GPU is doing almost nothing.
+- `Renderer = 14` — Vulkan, i.e. the hardware renderer, so upscaling is
+  available and cheap.
+- `EECycleRate = -1` — the EE is underclocked one notch. That is a speedhack:
+  it buys speed in some games and breaks timing in others.
+
+**Why this is worth doing**: PCSX2's bottleneck on an i5-7260U is the CPU (the
+EE and VU recompilers, on 2 physical cores), and internal upscaling is **GPU**
+work. So raising `upscale_multiplier` to 2x or 3x should cost almost nothing in
+frame rate while making everything dramatically sharper — 3x is 1536x1344,
+which suits a 1080p output well. The Iris Plus 640 has 64MB of eDRAM and was
+never the limit here.
+
+**What to do**: raise it a notch at a time with the same game, and check whether
+`EECycleRate` can go back to 0 now that the display is lighter — an underclock
+that is no longer needed is just an accuracy loss.
+
+⚠ **Correction to the record**: `docs/TICKETS-ARCHIVE.md` (T-017) says PCSX2's
+"BIOS not configured — first real launch will hit PCSX2's setup wizard". That is
+**stale**. The BIOS dumps are in place (dated July 2024) and PCSX2 has really
+been played.
+
+---
+
 ## Separate Project: Music Sorter (crate-dig)
 
 **This is a separate repo: `~/crate-dig`**
