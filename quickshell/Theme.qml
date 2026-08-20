@@ -310,6 +310,32 @@ Singleton {
     readonly property int  revealOut:       130
     readonly property int  durDissolve:   340
 
+    // ---- Terminal pages arrive faster than grid pages (T-069) ----
+    //
+    // The user reported the terminal transition as "slightly delayed" when no
+    // other page drew the same complaint, and the reason is what the page is
+    // made of rather than what it costs: a grid page materialises as a row of
+    // small tiles, each finishing in its own place, while a terminal page is
+    // ONE full-screen cover opening over the panes. The same 280ms curve reads
+    // as deliberate on the first and as a wait on the second.
+    //
+    // So only the pane droplets run shorter. Nothing else moves — the bar, the
+    // tiles and every grid page keep `revealIn`, which they are inside budget
+    // on and which the user has never complained about.
+    //
+    // ⚠ THE CEILING IS NOT ARBITRARY. `ContentGrid`'s backdrop only EXISTS while
+    // `nav.transitioning` is true, and the droplet mask is only enabled then.
+    // The transition runs 194ms (out) + 384ms (in) = 578ms, and the droplets
+    // start at the swap 194ms in — so they must finish before 578ms or the
+    // cover would vanish mid-reveal and the panes would pop. At 180 they finish
+    // at 374ms, leaving ~204ms of slack. Raising this past ~380 starts eating
+    // that slack; raising it past 384 breaks the reveal outright.
+    //
+    // The out phase is deliberately NOT shortened here. Closing the droplets
+    // faster than the page transition's own out pause just means staring at a
+    // fully closed cover for the remainder, which is slower, not faster.
+    readonly property int  revealInTerminal: 180
+
     // ---- Icon mapping ----
     // The skin ships six selector icons named for the mockup's workspace keys;
     // this project's live config.json uses its own keys and its own workspace

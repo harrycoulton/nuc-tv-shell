@@ -169,5 +169,8 @@ Item {
         revealed: root.revealed && (root.haveLive || root.gaveUpWaiting)
         // Hyprland's rounding is a PHYSICAL pixel count too — same conversion.
         rounding: root.hyprRounding * (nav ? nav.physToLogical : 1)
+        // Faster in than a grid page, and only in. See Theme.revealInTerminal
+        // for why this one page differs and what the ceiling on it is.
+        inDuration: Theme.revealInTerminal
     }
 }

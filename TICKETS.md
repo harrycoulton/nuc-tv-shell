@@ -804,11 +804,34 @@ the same surface and the same class of bug.
 > speeds the first visit after a shell start, every app-window reveal (T-025
 > fetches per launch and does NOT use this cache), and every PC dock refresh.
 >
-> ### If the terminal is to feel snappier, the lever is the curve
+> ### DONE 2026-08-21: the terminal droplets now open in 180ms, not 280ms
 >
-> Not the fetch, and not a cache. Terminal-specific `revealIn`/`revealOut`
-> values, or a faster easing for the droplets only. That is a visual change and
-> wants the user's eye on it, not another round of reasoning.
+> `Theme.revealInTerminal` (180) is the terminal page's own in-duration, wired
+> to `TerminalWorkspace`'s `WindowReveal`. **Nothing else moved** — the bar, the
+> tiles and every grid page keep `revealIn` at 280, which they are inside budget
+> on and which nobody has complained about.
+>
+> The reason only this page differs is what it is made of, not what it costs: a
+> grid page materialises as a row of small tiles each finishing in its own
+> place, while a terminal page is ONE full-screen cover opening over the panes.
+> The same curve reads as deliberate on the first and as a wait on the second.
+>
+> **The ceiling is real and is written into `Theme.qml` in place.**
+> `ContentGrid`'s backdrop only EXISTS while `nav.transitioning` is true, and
+> the droplet mask is only enabled then. The transition is 194ms out + 384ms in
+> = 578ms, and the droplets start at the swap 194ms in — so they must finish
+> before 578ms or the cover vanishes mid-reveal and the panes pop. 180 finishes
+> at 374ms with ~204ms of slack; past ~380 it starts eating that slack and past
+> 384 it breaks outright.
+>
+> The out phase was deliberately left alone: closing the droplets faster than
+> the transition's own out pause just means staring at a fully closed cover for
+> the remainder, which is slower, not faster.
+>
+> **Verified**: the shell restarted clean on it (`Configuration Loaded`, no
+> binding errors, six layer surfaces back, the terminals untouched as
+> `reload-shell.sh` promises). **NOT verified — and this is the whole point of
+> the change — whether it actually feels better.** That is the user's eye.
 
 > ### What is left, and why it was not done
 >
