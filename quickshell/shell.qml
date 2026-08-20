@@ -881,9 +881,74 @@ Scope {
         }
     }
 
+    // ---- Volume OSD: vertical pill at the left edge, over any window ----
+    //
+    // A permanently-mapped, fully click-through Overlay surface. Thin enough
+    // that it never covers useful content; tall enough to hold the pill at any
+    // vertical position. `exclusiveZone: 0` so nothing tiles around it.
+    // Always visible: same "never unmap, go transparent instead" rule as every
+    // other surface here — the OSD must appear over apps and media players too,
+    // which is exactly the app_running state where surfaces get unmapped.
+    //
+    // The glass plate is its own Backdrop (same quarter-scale recipe as
+    // noticeGlassPlate) because this window is left-anchored only, not
+    // top+left+right like noticeWindow, so the plate origins and sizes differ.
+    PanelWindow {
+        id: volumePopupWindow
+
+        visible: true
+        anchors { top: true; left: true; bottom: true }
+        // Wide enough to contain the pill plus its left margin (52 + 110 + gutter).
+        implicitWidth: Theme.sf(200)
+
+        color: "transparent"
+
+        Region { id: volumeClickThrough }
+        mask: volumeClickThrough
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-volume"
+        WlrLayershell.exclusiveZone: 0
+
+        // Blurred backdrop — same recipe as noticeGlassPlate.
+        Backdrop {
+            id: volumeGlassPlate
+            width:  Math.max(1, Math.round(volumePopupWindow.width  * barWindow.glassPlateScale))
+            height: Math.max(1, Math.round(volumePopupWindow.height * barWindow.glassPlateScale))
+            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            nav: nav
+            running: true
+            composeWidth:  (barWindow.screen ? barWindow.screen.width  : 3840) * barWindow.glassPlateScale
+            composeHeight: (barWindow.screen ? barWindow.screen.height : 2160) * barWindow.glassPlateScale
+            offsetX: 0
+            offsetY: 0
+        }
+
+        GlassBackdrop {
+            id: volumeGlass
+            width:  volumeGlassPlate.width
+            height: volumeGlassPlate.height
+            sourceItem: volumeGlassPlate
+            hideSource: true
+            active: true
+            downscale: 1
+            blurRadius: 5
+            refreshInterval: 66
+        }
+
+        VolumePopup {
+            id: volumePopup
+            backdropSource: volumeGlass.output
+            rootWidth:  volumePopupWindow.width
+            rootHeight: volumePopupWindow.height
+        }
+    }
+
     Component.onCompleted: {
         console.log("nuc-tv-shell: quickshell up (bar + grid surfaces), gridWindow:", gridWindow.width, "x", gridWindow.height)
     }
 
 }
+
 
