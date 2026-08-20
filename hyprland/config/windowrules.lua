@@ -37,7 +37,8 @@
 -- Maps apps to their designated workspaces per CLAUDE.md architecture:
 --   Workspace 1: Media (Kodi, Chromium kiosk YouTube/Channel 4/Mubi)
 --   Workspace 2: Audio (Mixxx, Nicotine+)
---   Workspace 3: Gaming (Steam, Steam Big Picture, games)
+--   Workspace 3: Gaming (Steam, Steam Big Picture, games, PCSX2, Dolphin,
+--                GeForce NOW)
 --   Workspace 4: PC (Apps & desktop mode, normal tiling/floating)
 --   Workspace 5: Terminal (handled via terminal-layout.sh)
 --   Workspace 6: Util (settings menu, no windows of its own)
@@ -141,6 +142,26 @@ local emulatorApps = "^(pcsx2-qt.*|dolphin-emu.*)$"
 
 hl.window_rule({
     match = { class = emulatorApps },
+    workspace = "3",
+})
+
+-- GeForce NOW (apps/launch-geforcenow.sh, NVIDIA's official Flatpak
+-- `com.nvidia.geforcenow`, a CEF/Chromium-Embedded-Framework app — not a
+-- browser kiosk). UNVERIFIED live, same as the emulatorApps note above:
+-- neither the Flatpak app id nor its binary name (`GeForceNOW`) is
+-- guaranteed to be the live window class Hyprland reports — Kodi's Flatpak
+-- reports plain "Kodi", PCSX2's reports "pcsx2-qt", not their Flatpak ids,
+-- so this is a best guess pending an actual `hyprctl clients` check. The
+-- title fallback below is the safety net if the class guess is wrong.
+local geforceNowApp = "^([Gg]e[Ff]orce[Nn][Oo][Ww].*)$"
+
+hl.window_rule({
+    match = { class = geforceNowApp },
+    workspace = "3",
+})
+
+hl.window_rule({
+    match = { title = "^(GeForce NOW.*)$" },
     workspace = "3",
 })
 

@@ -529,7 +529,6 @@ Scope {
             }
         }
 
-
         Connections {
             target: nav
             function onStateChanged() {
@@ -557,6 +556,92 @@ Scope {
             opacity: barWindow.steppedAside ? 0.0 : 0.5
             visible: opacity > 0.01
             Behavior on opacity { NumberAnimation { duration: 320 } }
+        }
+    }
+
+    // ---- Notice overlay: floats BELOW the bar, reserves no screen space ----
+    //
+    // T-051's VPN exception toast used to live inside barWindow, but the user
+    // asked for it below the bar instead — and barWindow's height is FIXED
+    // across states ON PURPOSE (see its own header): a changing exclusive
+    // zone resizes every tiled window by a frame, which is the exact bug
+    // class behind the Kodi black-screen incident. So this is a SEPARATE
+    // surface, `exclusiveZone: 0`, mirroring taskbarWindow below — it draws
+    // on top wherever it sits and nothing tiles around it or shifts because
+    // of it. Always click-through (unlike the taskbar, this never wants
+    // input) and always mapped, same "never unmap, go transparent instead"
+    // rule as every other surface here — it has to survive app_running,
+    // which is the one state the VPN exception actually fires in.
+    PanelWindow {
+        id: noticeWindow
+
+        visible: true
+        anchors { top: true; left: true; right: true }
+        implicitWidth: screen ? screen.width : 3840
+        // Bar's real height plus room for the pill and a margin below it —
+        // NOT Theme.barSurfaceHeight itself, which stays untouched so
+        // contentTopPx() and every consumer of it are unaffected.
+        implicitHeight: Theme.s(Theme.barSurfaceHeight) + Theme.sf(240)
+
+        color: "transparent"
+
+        Region { id: noticeClickThrough }
+        mask: noticeClickThrough
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-notice"
+        WlrLayershell.exclusiveZone: 0
+
+        // Own small blurred plate, same quarter-scale recipe as the bar's
+        // barGlassPlate/barGlass — barGlass's own texture only covers
+        // barWindow's own pixels (0..barSurfaceHeight), so it cannot be
+        // reused here without sampling outside its valid range.
+        //
+        // offsetX/offsetY stay 0, same as barGlassPlate's: this window is
+        // ALSO anchored top/left/right starting at real screen (0,0), just
+        // taller (it extends past the bar rather than starting below it —
+        // see the window's own header for why), so its plate's origin
+        // already lines up with the real screen origin with no shift needed.
+        Backdrop {
+            id: noticeGlassPlate
+            width: Math.max(1, Math.round(noticeWindow.width * barWindow.glassPlateScale))
+            height: Math.max(1, Math.round(noticeWindow.height * barWindow.glassPlateScale))
+            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
+            nav: nav
+            running: true
+            composeWidth: (barWindow.screen ? barWindow.screen.width : 3840)
+                          * barWindow.glassPlateScale
+            composeHeight: (barWindow.screen ? barWindow.screen.height : 2160)
+                           * barWindow.glassPlateScale
+            offsetX: 0
+            offsetY: 0
+        }
+
+        GlassBackdrop {
+            id: noticeGlass
+            width: noticeGlassPlate.width
+            height: noticeGlassPlate.height
+            sourceItem: noticeGlassPlate
+            hideSource: true
+            active: nav.state !== "app_running"
+            downscale: 1
+            blurRadius: 5
+            refreshInterval: 66
+        }
+
+        Notice {
+            id: vpnNotice
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Theme.s(Theme.barSurfaceHeight) + Theme.sf(28)
+            backdropSource: noticeGlass.output
+            rootWidth: noticeWindow.width
+            rootHeight: noticeWindow.height
+        }
+
+        Connections {
+            target: nav
+            function onVpnNotice(text) { vpnNotice.show(text) }
         }
     }
 

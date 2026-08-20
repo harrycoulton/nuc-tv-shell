@@ -131,6 +131,15 @@
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-dolphin.sh"
           }
+        },
+        {
+          "id": "geforcenow",
+          "label": "GeForce NOW",
+          "icon": "geforcenow",
+          "launch": {
+            "type": "app",
+            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-geforcenow.sh"
+          }
         }
       ]
     },

@@ -1274,12 +1274,31 @@ Item {
     property bool vpnKillswitch: true
     property int vpnLatency: 0
 
+    // Server/hostname only, not exposed in the readout — tracked purely to
+    // notice a RECONNECT that never dips through disconnected (nord-monitor.sh's
+    // BBC-block rotation: `nordvpn connect` while already connected, exit
+    // changes, `connected` stays true the whole time). vpnCity alone is not
+    // enough — a rotation can land on a different server in the same city.
+    property string vpnServer: ""
+
+    // T-051: has vpnConnected ever reflected a real poll? Guards the notice
+    // below from firing on the very first load, where default(false) ->
+    // real-value is not a transition, just the initial sync.
+    property bool vpnStatusEverLoaded: false
+
+    // Consumed by shell.qml's Notice in BarWindow — the one window that stays
+    // mapped in app_running, which is exactly when GeForce NOW/Mubi's VPN
+    // exception (vpn/vpn-exception.sh) fires this.
+    signal vpnNotice(string text)
+
     FileView {
         id: vpnStatusFile
         path: "/tmp/vpn-status.json"
         onLoaded: {
             try {
                 const data = JSON.parse(text())
+                const wasConnected = nav.vpnConnected
+                const wasServer = nav.vpnServer
                 nav.vpnConnected = !!data.connected
                 nav.vpnStatusText = data.status || (data.connected ? "Connected" : "Disconnected")
                 nav.vpnCountry = data.country || "United Kingdom"
@@ -1287,6 +1306,23 @@ Item {
                 nav.vpnProtocol = data.protocol || "NORDLYNX"
                 nav.vpnKillswitch = !!data.killswitch
                 nav.vpnLatency = data.latency_ms || 0
+                nav.vpnServer = data.server || ""
+
+                if (nav.vpnStatusEverLoaded) {
+                    if (wasConnected !== nav.vpnConnected) {
+                        nav.vpnNotice(nav.vpnConnected
+                            ? "VPN restored — " + (nav.vpnCity || nav.vpnCountry)
+                            : "VPN off — kill switch disabled")
+                    } else if (nav.vpnConnected && wasServer !== nav.vpnServer
+                               && wasServer !== "" && nav.vpnServer !== "") {
+                        // Reconnected without ever reporting disconnected — a
+                        // BBC-block rotation, most likely. Distinct message
+                        // from "restored" since the tunnel never actually
+                        // dropped, just moved exits.
+                        nav.vpnNotice("VPN reloaded — " + (nav.vpnCity || nav.vpnCountry))
+                    }
+                }
+                nav.vpnStatusEverLoaded = true
             } catch (e) {
                 // Partial write — keep what we had.
             }

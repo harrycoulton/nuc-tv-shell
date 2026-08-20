@@ -79,6 +79,23 @@ last_reconnect_attempt=0
 
 log() { printf '%s nord-monitor: %s\n' "$(date -Is)" "$*"; }
 
+# T-051: is a vpn/vpn-exception.sh hold genuinely live right now? Read-only —
+# checks PID liveness (kill -0) rather than mere file existence, and does NOT
+# delete stale files itself (vpn-exception.sh owns that directory's lifecycle
+# and prunes on its own start/end calls). A dead holder's orphaned PID file
+# must NOT count as "exception active", or this guard permanently disables
+# the one thing it exists for — reconnecting a dropped tunnel. Same fix,
+# same reasoning, as vpn-exception.sh's own live_holder_count().
+vpn_exception_live_holder_exists() {
+    local f pid
+    for f in /tmp/vpn-exception.d/*; do
+        [ -f "$f" ] || continue
+        pid=$(basename "$f")
+        kill -0 "$pid" 2>/dev/null && return 0
+    done
+    return 1
+}
+
 # ---------------------------------------------------------------------------
 # Kodi playback check — credentials read from whichever profile exists rather
 # than hardcoded, so no password lands in the repo.
@@ -224,10 +241,24 @@ EOF
     #
     # Its own short guard so a broken nordvpnd can't be spammed.
     local now; now=$(date +%s)
-    if [ "$is_connected" = false ] && [ $(( now - last_reconnect_attempt )) -ge "$RECONNECT_RETRY" ]; then
+    if [ "$is_connected" = false ] && vpn_exception_live_holder_exists; then
+        # vpn/vpn-exception.sh has a deliberate exception open (GeForce NOW or
+        # Mubi launched VPN-free) — this is an intentional disconnect, not a
+        # dropped tunnel. Do NOT reconnect out from under it; it restores VPN
+        # itself when the last holder exits.
+        :
+    elif [ "$is_connected" = false ] && [ $(( now - last_reconnect_attempt )) -ge "$RECONNECT_RETRY" ]; then
         last_reconnect_attempt=$now
         log "VPN DISCONNECTED — reconnecting to $VPN_COUNTRY (kill switch is holding traffic)"
         nordvpn connect "$VPN_COUNTRY" >/dev/null 2>&1
+        # T-051: this path now also fires when a vpn-exception holder died
+        # without reaching its own vpn_exception_end (crash, kill -9, or a
+        # one-shot test — caught live 2026-08-18: kill switch stayed OFF
+        # after this reconnected, because before vpn-exception.sh existed,
+        # NOTHING ever disabled it, so restoring it here was never needed.
+        # Re-arm it unconditionally on every reconnect from this path so a
+        # dead holder can never leave the box connected-but-unprotected.
+        nordvpn set killswitch on >/dev/null 2>&1
     fi
 }
 
