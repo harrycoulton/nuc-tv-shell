@@ -58,6 +58,16 @@ Scope {
             return "ok: " + name + " -> state=" + nav.state + " ws=" + nav.activeWorkspace
         }
 
+        function gotoWorkspace(id: int): string {
+            nav.switchWorkspace(id)
+            return "ok: workspace " + id
+        }
+
+        function returnToBar(): string {
+            nav.returnToBar()
+            return "ok: state=" + nav.state
+        }
+
         function dump(): string {
             return JSON.stringify({
                 state: nav.state,

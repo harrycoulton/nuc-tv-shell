@@ -24,9 +24,33 @@ Item {
     property var nav: null
 
     // Ambient audio configuration
-    readonly property string ambientSource: "file:///home/camelandpigeon/Projects/personal-life/kodisetup/longStrangeDreamBatu.mp3"
-    property real targetVolume: 0.20
-    property bool ambientEnabled: true
+    readonly property string ambientSource: nav
+        ? ("file:///home/camelandpigeon/nuc-tv-shell/audio/ambience/" + nav.ambientTrack)
+        : "file:///home/camelandpigeon/nuc-tv-shell/audio/ambience/Manami - Grounded 010.mp3"
+    readonly property real targetVolume: (nav && nav.ambientVolume !== undefined) ? nav.ambientVolume : 0.20
+    readonly property bool ambientEnabled: (nav && nav.ambientEnabled !== undefined) ? nav.ambientEnabled : true
+
+    onAmbientSourceChanged: {
+        console.log("[SoundManager] Ambient source changed to:", ambientSource)
+        initialSeekDone = false
+        if (ambientPlayer.playbackState === MediaPlayer.PlayingState) {
+            ambientPlayer.stop()
+        }
+        ambientPlayer.source = ambientSource
+        if (shouldAmbientPlay()) {
+            ambientPlayer.play()
+        }
+    }
+
+    onAmbientEnabledChanged: {
+        updateAmbientPlayback("enabled_changed")
+    }
+
+    onTargetVolumeChanged: {
+        if (isPlaying && !isFadingOut) {
+            ambientAudioOut.volume = targetVolume
+        }
+    }
 
     // Playback state
     readonly property bool isPlaying: ambientPlayer.playbackState === MediaPlayer.PlayingState

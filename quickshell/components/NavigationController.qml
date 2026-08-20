@@ -189,6 +189,11 @@ Item {
     property string fontUtil:    (config && config.fonts && config.fonts.util)    ? config.fonts.util    : "Caer"
     property string fontMono:    (config && config.fonts && config.fonts.mono)    ? config.fonts.mono    : "IBM Plex Mono"
 
+    // Background ambience configuration
+    property bool ambientEnabled: (config && config.ambience && config.ambience.enabled !== undefined) ? config.ambience.enabled : true
+    property string ambientTrack: (config && config.ambience && config.ambience.track) ? config.ambience.track : "Manami - Grounded 010.mp3"
+    property real ambientVolume:  (config && config.ambience && config.ambience.volume !== undefined) ? Number(config.ambience.volume) : 0.20
+
     function reloadConfig() {
         try {
             const raw = configFile.text()
@@ -215,6 +220,12 @@ Item {
                     if (fn.util !== undefined) fontUtil = fn.util
                     if (fn.mono !== undefined) fontMono = fn.mono
                 }
+                if (parsed.ambience) {
+                    const amb = parsed.ambience
+                    if (amb.enabled !== undefined) ambientEnabled = amb.enabled
+                    if (amb.track !== undefined) ambientTrack = amb.track
+                    if (amb.volume !== undefined) ambientVolume = Number(amb.volume)
+                }
             }
         } catch (e) {
             console.warn("Failed to parse config.json:", e)
@@ -227,6 +238,22 @@ Item {
         } catch (e) {
             console.warn("Failed to save config.json:", e)
         }
+    }
+
+    function setAmbience(opts) {
+        if (!opts) return
+        if (opts.enabled !== undefined) ambientEnabled = opts.enabled
+        if (opts.track !== undefined) ambientTrack = opts.track
+        if (opts.volume !== undefined) ambientVolume = Number(opts.volume)
+
+        let cur = Object.assign({}, (nav.config && nav.config.ambience) ? nav.config.ambience : {})
+        const allowed = ["enabled", "track", "volume"]
+        for (let k in opts) {
+            if (allowed.indexOf(k) !== -1 && opts[k] !== undefined) {
+                cur[k] = opts[k]
+            }
+        }
+        nav.config = Object.assign({}, nav.config, { ambience: cur })
     }
 
     function setFont(opts) {

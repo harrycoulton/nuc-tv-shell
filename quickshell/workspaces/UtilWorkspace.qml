@@ -76,6 +76,7 @@ Item {
         { key: "__hAudio",  label: "Audio",        header: true },
         { key: "volume",    label: "Volume" },
         { key: "audio",     label: "Audio Output" },
+        { key: "ambience",  label: "Ambience" },
         { key: "__hDev",    label: "Devices",      header: true },
         { key: "network",   label: "Network" },
         { key: "bluetooth", label: "Bluetooth" },
@@ -161,10 +162,10 @@ Item {
     property var sectionCache: ({})
 
     // Sections whose rows come from the backend rather than from live QML
-    // state. `volume` is native Pipewire and `wallpaper`/`typography` reads nav directly,
+    // state. `volume` is native Pipewire and `wallpaper`/`typography`/`ambience` reads nav directly,
     // so all are correct on the first frame.
     readonly property bool sectionNeedsBackend:
-        section !== "volume" && section !== "wallpaper" && section !== "typography"
+        section !== "volume" && section !== "wallpaper" && section !== "typography" && section !== "ambience"
 
     // ---- Audio: native, live ----
     PwObjectTracker {
@@ -388,6 +389,24 @@ Item {
         "Caer SpreadStyle-050"
     ]
 
+    readonly property var ambientTracks: [
+        "Manami - Grounded 010.mp3",
+        "Batu - Long Strange Dream.mp3"
+    ]
+    readonly property var ambientVolumes: [0.05, 0.10, 0.15, 0.20, 0.25, 0.35, 0.50]
+
+    function applyAmbienceAction(action) {
+        if (!nav) return
+        switch (action) {
+        case "toggle-enabled":
+            nav.setAmbience({ enabled: !nav.ambientEnabled }); break
+        case "cycle-track":
+            nav.setAmbience({ track: nextInList(ambientTracks, nav.ambientTrack) }); break
+        case "cycle-volume":
+            nav.setAmbience({ volume: nextInLadder(ambientVolumes, nav.ambientVolume) }); break
+        }
+    }
+
     function applyTypographyAction(action) {
         if (!nav) return
         switch (action) {
@@ -437,13 +456,17 @@ Item {
     function act(action, value, value2) {
         notice = ""
 
-        // ---- The wallpaper and typography sections are QML-owned ----
+        // ---- The wallpaper, typography, and ambience sections are QML-owned ----
         if (section === "wallpaper") {
             if (nav) { applyWallpaperAction(action); nav.saveConfig() }
             return
         }
         if (section === "typography") {
             if (nav) { applyTypographyAction(action); nav.saveConfig() }
+            return
+        }
+        if (section === "ambience") {
+            if (nav) { applyAmbienceAction(action); nav.saveConfig() }
             return
         }
 
@@ -486,14 +509,15 @@ Item {
     onVisibleChanged: if (visible) { refresh(); prefetchAll() }
     Component.onCompleted: { refresh(); publishCursor() }
 
-    // Keep slow-changing sections refreshed while open. Wallpaper is excluded
-    // because QML owns that state and a read would clobber an edit in progress;
+    // Keep slow-changing sections refreshed while open. Wallpaper, typography, and
+    // ambience are excluded because QML owns that state and a read would clobber an edit;
     // `busy` is in the guard so a poll can never restart over a live action.
     Timer {
         interval: 5000
         running: root.visible && root.busy === ""
                  && root.section !== "volume" && root.section !== "power"
-                 && root.section !== "wallpaper"
+                 && root.section !== "wallpaper" && root.section !== "typography"
+                 && root.section !== "ambience"
         repeat: true
         onTriggered: root.refresh()
     }
@@ -596,6 +620,18 @@ Item {
                 out.push({ label: "No audio outputs found", kind: "header", value: "", action: "" })
             }
             return out
+        }
+        case "ambience": {
+            const enabled = n ? n.ambientEnabled : true
+            const track = n ? n.ambientTrack : "Manami - Grounded 010.mp3"
+            const trackClean = track.replace(/\.mp3$/, "")
+            const vol = n ? Math.round(Number(n.ambientVolume) * 100) + "%" : "20%"
+
+            return [
+                { label: "Background music", value: enabled ? "on" : "off", action: "toggle-enabled", toggle: true },
+                { label: "Track", value: trackClean, action: "cycle-track" },
+                { label: "Ambience volume", value: vol, action: "cycle-volume" }
+            ]
         }
         case "wallpaper": {
             const isAnim = n ? (n.bgType === "animated") : ((d.type || "animated") === "animated")
@@ -1106,6 +1142,8 @@ Item {
             keyboardOpen = false
             disarm()
             resetPages()
+            column = 0
+            rowIndex = 0
         }
     }
 
@@ -1193,6 +1231,33 @@ Item {
         return (1.0 - p) * Theme.sf(40) * (root.dissolveDir >= 0 ? -1.0 : 1.0)
     }
 
+    // Smooth scrolling offset for categories column when total height exceeds visible area
+    readonly property real catScrollY: {
+        const viewH = contentArea.height
+        if (root.catExtent <= viewH || root.catSlots.length === 0) return 0
+        const maxScroll = Math.max(0, root.catExtent - viewH)
+        const slot = root.catSlots[root.catIndex]
+        if (!slot) return 0
+
+        const itemCenter = slot.y + slot.h / 2
+        const ideal = itemCenter - viewH / 2
+        return Math.max(0, Math.min(maxScroll, ideal))
+    }
+
+    // Smooth scrolling offset for controls rows when rows exceed panel height
+    readonly property real ctrlScrollY: {
+        const viewH = ctrlPanel.height - 2 * root.panelPad
+        if (root.rowsExtent <= viewH || root.rowSlots.length === 0) return 0
+        const maxScroll = Math.max(0, root.rowsExtent - viewH)
+        const slot = root.rowSlots[Math.min(root.rowIndex, Math.max(0, root.rowSlots.length - 1))]
+        if (!slot) return 0
+
+        const slotRelY = slot.y - root.panelPad
+        const itemCenter = slotRelY + slot.h / 2
+        const ideal = itemCenter - viewH / 2
+        return Math.max(0, Math.min(maxScroll, ideal))
+    }
+
     Item {
         id: contentArea
         anchors.fill: parent
@@ -1202,227 +1267,221 @@ Item {
         anchors.bottomMargin: Theme.sf(120)
 
         // ---- Category column ----
+        //
+        // A clipped viewport with a taller column scrolling inside it. Note
+        // where this closes: ctrlPanel below is a SIBLING of this, not a child.
+        // When the viewport was introduced its closing brace was left out and a
+        // stray one appended at the end of the file, so the file still parsed
+        // while ctrlPanel became a child of this 660px clipped column — its
+        // `anchors.right: parent.right` collapsed it and the clip hid the rest.
+        // The whole settings panel rendered as nothing, with no QML error.
         Item {
-            id: catColumn
+            id: catViewport
             width: root.colW
-            height: root.catExtent
             anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.left: parent.left
+            clip: true
 
-            // Measured, not derived — group headers are shorter. See catSlots.
-            function slotY(i) { return root.catSlots[i] ? root.catSlots[i].y : 0 }
-            function slotH(i) { return root.catSlots[i] ? root.catSlots[i].h : root.rowH }
-
-            // ---- The selection, as an even fill ----
-            //
-            // This was a `Mercury` — the same liquid metaball the tile grid
-            // uses. On the grid it reads beautifully; here it did not, and the
-            // user called it out by name on 2026-08-16 ("this weird bubble over
-            // selected items"). The reason is shape. Mercury is a lens: it
-            // domes, it is brightest through its middle and it tapers at the
-            // ends. Over a big round-ended TILE that reads as liquid; stretched
-            // across a 660x128 text row it reads as a smear sitting ON the row
-            // rather than as the row being selected, and its taper leaves the
-            // label's own ends dimmer than its middle.
-            //
-            // So: one flat, evenly-tinted body that slides between slots. It
-            // keeps the thing the mercury was actually for — selection FLOWS
-            // rather than jumping — and drops the lens distortion. The move is
-            // on the same OutQuint the rest of the shell uses.
-            //
-            // Do NOT put a LiquidGlass in here. Each category card already
-            // carries its own glass; a second glass layer over it is the
-            // "glass over glass reads as muddy" problem the controls panel
-            // documents, and it would be a tenth live ShaderEffect on a
-            // two-core box for no gain.
-            Rectangle {
-                id: catSelection
+            Item {
+                id: catColumn
                 width: root.colW
-                height: catColumn.slotH(root.catIndex)
-                x: 0
-                y: catColumn.slotY(root.catIndex)
-                radius: height / 2
+                height: root.catExtent
+                y: -root.catScrollY
 
-                // Quieter, not gone, once focus has stepped into the controls:
-                // it still says which category you are in without competing
-                // with the column that owns the keys.
-                readonly property real strength:
-                    !root.isNavActive ? 0.0 : root.column === 0 ? 1.0 : 0.55
+                Behavior on y {
+                    NumberAnimation { duration: 240; easing.type: Easing.OutQuint }
+                }
 
-                // The focused card hides its own glass (see the Repeater below),
-                // so this fill is what the user actually sees in that slot —
-                // it has to carry the body on its own.
-                color: Qt.rgba(0.741, 0.718, 0.420, 0.38 * strength)
-                opacity: root.pageRevealed ? 1.0 : 0.0
+                // Measured, not derived — group headers are shorter. See catSlots.
+                function slotY(i) { return root.catSlots[i] ? root.catSlots[i].y : 0 }
+                function slotH(i) { return root.catSlots[i] ? root.catSlots[i].h : root.rowH }
 
-                Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
-                Behavior on color { ColorAnimation { duration: Theme.durIcon } }
-                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
-            }
-
-            Repeater {
-                model: root.categories.length
-
-                delegate: Item {
-                    id: catCard
-                    required property int index
-
-                    readonly property bool isHeader: root.catIsHeader(index)
-                    readonly property bool current: root.catIndex === index && !isHeader
-                    readonly property bool focused: root.isNavActive && root.column === 0 && current
-
-                    x: 0
-                    y: catColumn.slotY(index)
+                // ---- The selection, as an even fill ----
+                Rectangle {
+                    id: catSelection
                     width: root.colW
-                    height: catColumn.slotH(index)
+                    height: catColumn.slotH(root.catIndex)
+                    x: 0
+                    y: catColumn.slotY(root.catIndex)
+                    radius: height / 2
 
-                    GlassReveal {
-                        id: catReveal
-                        revealed: root.pageRevealed
-                        index: catCard.index
-                        stagger: Theme.revealStagger
-                        inDuration: Theme.revealIn
-                        outStagger: Theme.revealOutStagger
-                        outDuration: Theme.revealOut
-                    }
+                    // Quieter, not gone, once focus has stepped into the controls:
+                    // it still says which category you are in without competing
+                    // with the column that owns the keys.
+                    readonly property real strength:
+                        !root.isNavActive ? 0.0 : root.column === 0 ? 1.0 : 0.55
 
-                    readonly property real f: root.dropletScale(catReveal.progress)
+                    // The focused card hides its own glass (see the Repeater below),
+                    // so this fill is what the user actually sees in that slot —
+                    // it has to carry the body on its own.
+                    color: Qt.rgba(0.741, 0.718, 0.420, 0.38 * strength)
+                    opacity: root.pageRevealed ? 1.0 : 0.0
 
-                    // Real width and height, not `scale`. The glass shader
-                    // recomputes its bezel from the element's actual size, so
-                    // an animated size is what makes the rim sweep across the
-                    // content behind it; a transform would only zoom a picture
-                    // of the rim. See docs/GLASS.md.
-                    Item {
-                        id: catPill
-                        width: Math.max(4, root.colW * catCard.f)
-                        height: Math.max(4, root.rowH * catCard.f)
-                        x: (parent.width - width) / 2 + root.driftFor(catReveal.progress)
-                        y: (parent.height - height) / 2
-                        opacity: Math.min(1.0, catReveal.progress * 3.0)
+                    Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
+                    Behavior on color { ColorAnimation { duration: Theme.durIcon } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
+                }
 
-                        readonly property real globalLeft: root.padX + x
-                        readonly property real globalTop: root.contentTop + catCard.y + y
+                Repeater {
+                    model: root.categories.length
 
-                        LiquidGlass {
-                            anchors.fill: parent
-                            // Gone when focused so the mercury behind becomes
-                            // this card's fill — the tiles' rule.
-                            visible: !catCard.isHeader && !catCard.current && root.backdropSource !== null
-                            source: root.backdropSource
-                            glassPreset: "tile"
-                            cornerRadius: height / 2
-                            roundingPower: 2.0
-                            adaptiveBoost: 0.16 + 0.16 * (1.0 - catReveal.progress)
-                            glassOpacity: Math.min(1.0, catReveal.progress * 1.4)
-                            globalX: catPill.globalLeft
-                            globalY: catPill.globalTop
-                            rootWidth: root.width
-                            rootHeight: root.height
+                    delegate: Item {
+                        id: catCard
+                        required property int index
+
+                        readonly property bool isHeader: root.catIsHeader(index)
+                        readonly property bool current: root.catIndex === index && !isHeader
+                        readonly property bool focused: root.isNavActive && root.column === 0 && current
+
+                        x: 0
+                        y: catColumn.slotY(index)
+                        width: root.colW
+                        height: catColumn.slotH(index)
+
+                        GlassReveal {
+                            id: catReveal
+                            revealed: root.pageRevealed
+                            index: catCard.index
+                            stagger: Theme.revealStagger
+                            inDuration: Theme.revealIn
+                            outStagger: Theme.revealOutStagger
+                            outDuration: Theme.revealOut
                         }
 
-                        // Fallback body for the case where the shared backdrop
-                        // has not been bound yet, so the card is never an
-                        // invisible hole.
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: !catCard.isHeader && !catCard.current && root.backdropSource === null
-                            radius: height / 2
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.14) }
-                                GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.55) }
+                        readonly property real f: root.dropletScale(catReveal.progress)
+
+                        Item {
+                            id: catPill
+                            width: Math.max(4, root.colW * catCard.f)
+                            height: Math.max(4, root.rowH * catCard.f)
+                            x: (parent.width - width) / 2 + root.driftFor(catReveal.progress)
+                            y: (parent.height - height) / 2
+                            opacity: Math.min(1.0, catReveal.progress * 3.0)
+
+                            readonly property real globalLeft: root.padX + x
+                            readonly property real globalTop: root.contentTop + catColumn.y + catCard.y + y
+
+                            LiquidGlass {
+                                anchors.fill: parent
+                                // Gone when focused so the mercury behind becomes
+                                // this card's fill — the tiles' rule.
+                                visible: !catCard.isHeader && !catCard.current && root.backdropSource !== null
+                                source: root.backdropSource
+                                glassPreset: "tile"
+                                cornerRadius: height / 2
+                                roundingPower: 2.0
+                                adaptiveBoost: 0.16 + 0.16 * (1.0 - catReveal.progress)
+                                glassOpacity: Math.min(1.0, catReveal.progress * 1.4)
+                                globalX: catPill.globalLeft
+                                globalY: catPill.globalTop
+                                rootWidth: root.width
+                                rootHeight: root.height
                             }
-                        }
 
-                        // Legibility scrim.
-                        //
-                        // The tiles get away with pure glass because they hold
-                        // a logo; these hold WORDS, and the animated background
-                        // behind them swings from near-black to near-bone
-                        // within the width of one pill. Bone text on unmodified
-                        // glass therefore reads fine on half the row and
-                        // vanishes on the other half — checked on the real
-                        // panel, not assumed. This floors the contrast without
-                        // touching the rim, which is where the glass actually
-                        // reads.
-                        //
-                        // Lighter under focus, because the mercury is providing
-                        // the body there and a scrim on top of it would mute
-                        // the one thing that says where you are.
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: !catCard.isHeader
-                            radius: height / 2
-                            color: Qt.rgba(0.027, 0.035, 0.031,
-                                           catCard.current ? 0.14 : 0.42)
-                            Behavior on color { ColorAnimation { duration: Theme.durIcon } }
-                        }
+                            // Fallback body for the case where the shared backdrop
+                            // has not been bound yet, so the card is never an
+                            // invisible hole.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: !catCard.isHeader && !catCard.current && root.backdropSource === null
+                                radius: height / 2
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.14) }
+                                    GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.55) }
+                                }
+                            }
 
-                        // Edge. Hairline throughout.
-                        //
-                        // The focused state used to wear a 3px rim at 0.95
-                        // alpha — a hard bright ring. With catSelection now
-                        // providing an even body, that ring was a SECOND
-                        // selection marker drawn on top of the first, which is
-                        // exactly the thing that was taken off the selector bar
-                        // (see STATE.md: "No focus ring... a hard khaki circle
-                        // is a second selection marker competing with the
-                        // droplet"). The fill says where you are; the edge just
-                        // says where the card ends.
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: !catCard.isHeader
-                            radius: height / 2
-                            color: "transparent"
-                            border.width: Math.max(1, Theme.sf(2))
-                            border.color: catCard.focused
-                                ? Qt.rgba(0.88, 0.84, 0.48, 0.42)
-                                : catCard.current ? Qt.rgba(0.831, 0.773, 0.663, 0.40)
-                                                  : Qt.rgba(0.925, 0.906, 0.863, 0.22)
-                            Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
-                        }
+                            // Legibility scrim.
+                            //
+                            // The tiles get away with pure glass because they hold
+                            // a logo; these hold WORDS, and the animated background
+                            // behind them swings from near-black to near-bone
+                            // within the width of one pill. Bone text on unmodified
+                            // glass therefore reads fine on half the row and
+                            // vanishes on the other half — checked on the real
+                            // panel, not assumed. This floors the contrast without
+                            // touching the rim, which is where the glass actually
+                            // reads.
+                            //
+                            // Lighter under focus, because the mercury is providing
+                            // the body there and a scrim on top of it would mute
+                            // the one thing that says where you are.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: !catCard.isHeader
+                                radius: height / 2
+                                color: Qt.rgba(0.027, 0.035, 0.031,
+                                               catCard.current ? 0.14 : 0.42)
+                                Behavior on color { ColorAnimation { duration: Theme.durIcon } }
+                            }
 
-                        // Organic blob marker, in place of an icon. The shell's
-                        // vocabulary is off-round blobs and each one differs —
-                        // the same rule the tiles follow, so the column reads as
-                        // part of the same family without inventing nine icons
-                        // that do not exist in quickshell/icons.
-                        Blob {
-                            visible: !catCard.isHeader
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: Theme.sf(46)
-                            width: Theme.sf(34)
-                            height: Theme.sf(34)
-                            shapeIndex: catCard.index * 3 + 1
-                            fillColor: catCard.focused ? Theme.bone
-                                     : catCard.current ? Theme.khakiLight
-                                                       : Qt.rgba(0.831, 0.773, 0.663, 0.38)
-                            opacity: catReveal.lateProgress
-                        }
+                            // Edge. Hairline throughout.
+                            //
+                            // The focused state used to wear a 3px rim at 0.95
+                            // alpha — a hard bright ring. With catSelection now
+                            // providing an even body, that ring was a SECOND
+                            // selection marker drawn on top of the first, which is
+                            // exactly the thing that was taken off the selector bar
+                            // (see STATE.md: "No focus ring... a hard khaki circle
+                            // is a second selection marker competing with the
+                            // droplet"). The fill says where you are; the edge just
+                            // says where the card ends.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: !catCard.isHeader
+                                radius: height / 2
+                                color: "transparent"
+                                border.width: Math.max(1, Theme.sf(2))
+                                border.color: catCard.focused
+                                    ? Qt.rgba(0.88, 0.84, 0.48, 0.42)
+                                    : catCard.current ? Qt.rgba(0.831, 0.773, 0.663, 0.40)
+                                                      : Qt.rgba(0.925, 0.906, 0.863, 0.22)
+                                Behavior on border.color { ColorAnimation { duration: Theme.durIcon } }
+                            }
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.leftMargin: catCard.isHeader ? Theme.sf(18) : Theme.sf(110)
-                            // Sized off the card's FINAL width, not the
-                            // animating pill's. Bound to the pill it re-elides
-                            // on every frame of the materialise, so a long
-                            // label visibly ticks through "Bluetoo…" as it
-                            // arrives.
-                            width: root.colW - Theme.sf(150)
-                            elide: Text.ElideRight
-                            text: root.categories[catCard.index].label
-                            color: catCard.isHeader ? Theme.khakiLight : Theme.bone
-                            font.family: Theme.fontUtil
-                            font.pixelSize: catCard.isHeader ? Theme.sf(30) : Theme.sf(50)
-                            font.weight: catCard.current ? Font.Bold : Font.Medium
-                            font.letterSpacing: catCard.isHeader ? Theme.sf(3) : 0
-                            font.capitalization: catCard.isHeader ? Font.AllUppercase
-                                                                  : Font.MixedCase
-                            // Resolves after the glass has formed, so the card
-                            // arrives as a body with a label inside it rather
-                            // than as one flat thing fading up.
-                            opacity: catReveal.lateProgress
+                            // Organic blob marker, in place of an icon. The shell's
+                            // vocabulary is off-round blobs and each one differs —
+                            // the same rule the tiles follow, so the column reads as
+                            // part of the same family without inventing nine icons
+                            // that do not exist in quickshell/icons.
+                            Blob {
+                                visible: !catCard.isHeader
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: Theme.sf(46)
+                                width: Theme.sf(34)
+                                height: Theme.sf(34)
+                                shapeIndex: catCard.index * 3 + 1
+                                fillColor: catCard.focused ? Theme.bone
+                                         : catCard.current ? Theme.khakiLight
+                                                           : Qt.rgba(0.831, 0.773, 0.663, 0.38)
+                                opacity: catReveal.lateProgress
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.leftMargin: catCard.isHeader ? Theme.sf(18) : Theme.sf(110)
+                                // Sized off the card's FINAL width, not the
+                                // animating pill's. Bound to the pill it re-elides
+                                // on every frame of the materialise, so a long
+                                // label visibly ticks through "Bluetoo…" as it
+                                // arrives.
+                                width: root.colW - Theme.sf(150)
+                                elide: Text.ElideRight
+                                text: root.categories[catCard.index].label
+                                color: catCard.isHeader ? Theme.khakiLight : Theme.bone
+                                font.family: Theme.fontUtil
+                                font.pixelSize: catCard.isHeader ? Theme.sf(30) : Theme.sf(50)
+                                font.weight: catCard.current ? Font.Bold : Font.Medium
+                                font.letterSpacing: catCard.isHeader ? Theme.sf(3) : 0
+                                font.capitalization: catCard.isHeader ? Font.AllUppercase
+                                                                      : Font.MixedCase
+                                // Resolves after the glass has formed, so the card
+                                // arrives as a body with a label inside it rather
+                                // than as one flat thing fading up.
+                                opacity: catReveal.lateProgress
+                            }
                         }
                     }
                 }
@@ -1438,7 +1497,7 @@ Item {
         Item {
             id: ctrlPanel
             anchors.top: parent.top
-            anchors.left: catColumn.right
+            anchors.left: catViewport.right
             anchors.leftMargin: root.panelGap
             anchors.right: parent.right
             height: Math.min(parent.height, root.rowsExtent + 2 * root.panelPad)
@@ -1501,8 +1560,7 @@ Item {
                     glassPreset: "surface"
                     cornerRadius: panelBody.dr
                     glassOpacity: Math.min(1.0, panelReveal.progress * 1.4)
-                    globalX: root.padX + root.colW + root.panelGap
-                             + (ctrlPanel.width - width) / 2
+                    globalX: root.padX + ctrlPanel.x + (ctrlPanel.width - width) / 2
                     globalY: root.contentTop + (ctrlPanel.height - height) / 2
                     rootWidth: root.width
                     rootHeight: root.height
@@ -1527,18 +1585,6 @@ Item {
                 }
 
                 // ---- The travelling rim ----
-                //
-                // This is the piece that makes the terminal panes read as
-                // LIQUID rather than as a box growing, and the util panel did
-                // not have it. Straight from TerminalWorkspace: a bright edge
-                // that rides the droplet's boundary as it expands, brightest
-                // mid-flight and absent at both ends, so it looks like surface
-                // tension travelling outward rather than a border fading in.
-                //
-                // sin(pi * p) is what gives that — 0 at p=0, 1 at p=0.5, 0 at
-                // p=1. Do not swap it for a linear fade; at p=1 the rim must be
-                // completely gone or it just becomes a second static border on
-                // top of the one above.
                 readonly property real rimAlpha:
                     Math.sin(Math.PI * Math.min(1, Math.max(0, panelReveal.progress)))
 
@@ -1564,231 +1610,200 @@ Item {
                 }
             }
 
-            // Selection body for the rows — an even fill that slides between
-            // slots, for the reason catSelection gives at length. These rows
-            // are 112px of text across most of the screen, which is the worst
-            // possible shape for a lens.
-            Rectangle {
-                id: rowSelection
-                x: root.panelPad
-                width: Math.max(0, parent.width - 2 * root.panelPad)
-                height: ctrlPanel.slotH(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
-                y: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
-                radius: height / 2
+            Item {
+                id: rowsViewport
+                anchors.fill: parent
+                clip: true
 
-                visible: root.rows.length > 0
-                // Hidden when the cursor is not on something you can act on.
-                // A page can be all headers — the scan page while it is still
-                // scanning is exactly that — and the fill would otherwise sit
-                // on a heading as if it were selectable.
-                opacity: (root.isNavActive && root.column === 1 && root.pageRevealed
-                          && root.isSelectable(root.rowIndex)) ? 1.0 : 0.0
+                Item {
+                    id: rowsContainer
+                    width: parent.width
+                    height: Math.max(parent.height, root.rowsExtent + 2 * root.panelPad)
+                    y: -root.ctrlScrollY
 
-                // Warmer and brighter while a row is ARMED, so a confirm is
-                // not carried by the label text alone — from the couch the
-                // "— press again" suffix is a lot of reading, and this is the
-                // only destructive state in the shell.
-                color: root.armed !== ""
-                    ? Qt.rgba(0.88, 0.62, 0.30, 0.34)
-                    : Qt.rgba(0.741, 0.718, 0.420, 0.28)
-
-                Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
-                Behavior on color { ColorAnimation { duration: Theme.durIcon } }
-                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
-            }
-
-            // Why an action did not happen. Most of what settings.sh drives
-            // (nmcli, bluetoothctl) exits 0 whether or not it did anything, so
-            // without this the only difference between "connected" and
-            // "silently refused" is that nothing on screen changes — which
-            // reads as the button being broken. Sits under the panel rather
-            // than in it, so it cannot change the panel's height mid-reveal.
-            Text {
-                anchors.top: parent.bottom
-                anchors.topMargin: Theme.sf(30)
-                anchors.left: parent.left
-                anchors.right: parent.right
-                wrapMode: Text.WordWrap
-                visible: root.notice.length > 0
-                text: root.notice
-                color: Theme.khakiLight
-                font.family: Theme.fontUtil
-                font.pixelSize: Theme.sf(34)
-                opacity: root.pageRevealed ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
-            }
-
-            Repeater {
-                model: root.rows.length
-
-                delegate: Item {
-                    id: rowCard
-                    required property int index
-
-                    readonly property var row: root.rows[index]
-                    readonly property bool isHeader: !!row && row.kind === "header"
-                    readonly property bool current: root.rowIndex === index && !isHeader
-                    readonly property bool focused: root.isNavActive && root.column === 1 && current
-                    readonly property bool inert: !row || !row.action
-
-                    x: root.panelPad
-                    y: ctrlPanel.slotY(index)
-                    width: Math.max(0, ctrlPanel.width - 2 * root.panelPad)
-                    height: ctrlPanel.slotH(index)
-
-                    // Rows materialise after the panel that holds them, so the
-                    // container arrives first and the contents resolve inside
-                    // it rather than everything appearing at once.
-                    GlassReveal {
-                        id: rowReveal
-                        revealed: root.pageRevealed
-                        index: 2 + rowCard.index
-                        stagger: Theme.revealStagger
-                        inDuration: Theme.revealIn
-                        outStagger: Theme.revealOutStagger
-                        outDuration: Theme.revealOut
-
-                        // Replay on a category change, staggered behind the
-                        // panel by `index` as usual, so the container arrives
-                        // first and the rows resolve inside it.
-                        //
-                        // Needed even though the Repeater recreates delegates
-                        // when the row COUNT changes: two sections with the
-                        // same number of rows reuse the delegates, and without
-                        // this those swaps would be the only ones that did not
-                        // animate — the most confusing possible subset.
-                        Connections {
-                            target: root
-                            function onSubmenuArrived() { rowReveal.replay() }
-                        }
+                    Behavior on y {
+                        NumberAnimation { duration: 240; easing.type: Easing.OutQuint }
                     }
 
-                    readonly property real f: root.dropletScale(rowReveal.progress)
+                    // Selection body for the rows — an even fill that slides between
+                    // slots, for the reason catSelection gives at length.
+                    Rectangle {
+                        id: rowSelection
+                        x: root.panelPad
+                        width: Math.max(0, parent.width - 2 * root.panelPad)
+                        height: ctrlPanel.slotH(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
+                        y: ctrlPanel.slotY(Math.min(root.rowIndex, Math.max(0, root.rows.length - 1)))
+                        radius: height / 2
 
-                    Item {
-                        id: rowPill
-                        width: Math.max(4, rowCard.width * rowCard.f)
-                        height: Math.max(4, rowCard.height * rowCard.f)
-                        x: (parent.width - width) / 2 + root.driftFor(rowReveal.progress)
-                        y: (parent.height - height) / 2
-                        opacity: Math.min(1.0, rowReveal.progress * 3.0)
+                        visible: root.rows.length > 0
+                        opacity: (root.isNavActive && root.column === 1 && root.pageRevealed
+                                  && root.isSelectable(root.rowIndex)) ? 1.0 : 0.0
 
-                        // A tint rather than its own glass — see the panel's
-                        // note. Transparent when focused so rowSelection
-                        // underneath is this row's fill.
-                        //
-                        // No border at all any more. It used to carry a 3px
-                        // 0.95-alpha rim on focus, on top of the selection body
-                        // — two markers for one selection, the thing the user
-                        // was seeing as a "bubble" with a ring round it.
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: height / 2
-                            color: (!rowCard.focused && rowCard.current)
-                                 ? Qt.rgba(0.831, 0.773, 0.663, 0.07)
-                                 : "transparent"
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
+                        color: root.armed !== ""
+                            ? Qt.rgba(0.88, 0.62, 0.30, 0.34)
+                            : Qt.rgba(0.741, 0.718, 0.420, 0.28)
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            // Group headers sit further left and smaller, so
-                            // the rows beneath them read as indented under a
-                            // heading rather than as more rows of the same rank.
-                            anchors.leftMargin: rowCard.isHeader ? Theme.sf(14) : Theme.sf(36)
-                            // Final width, not the animating pill's — see the
-                            // category label's note on re-eliding.
-                            width: rowCard.width * 0.60
-                            elide: Text.ElideRight
-                            opacity: rowReveal.lateProgress
-                            text: {
-                                const r = rowCard.row
-                                if (!r) return ""
-                                if (r.confirm && root.armed === r.action) return r.label + " — press again"
-                                return r.label
-                            }
-                            color: rowCard.isHeader ? Theme.khakiLight
-                                 : rowCard.inert ? Theme.boneDim : Theme.bone
-                            font.family: Theme.fontUtil
-                            font.pixelSize: rowCard.isHeader ? Theme.sf(30) : Theme.sf(44)
-                            font.weight: rowCard.focused ? Font.Bold : Font.Normal
-                            font.letterSpacing: rowCard.isHeader ? Theme.sf(3) : 0
-                            font.capitalization: rowCard.isHeader ? Font.AllUppercase
-                                                                  : Font.MixedCase
-                        }
+                        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
+                        Behavior on color { ColorAnimation { duration: Theme.durIcon } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
+                    }
 
-                        // Wi-Fi strength, as a shape rather than a percentage.
-                        // Sits inboard of the value text so "connected" and the
-                        // bars can both be present on the row you are on.
-                        SignalBars {
-                            visible: !!rowCard.row && rowCard.row.kind === "network"
-                            opacity: rowReveal.lateProgress
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            // Clear the value text when there is one. At a
-                            // fixed inset the bars sat straight on top of the
-                            // word "connected" on the row you are most likely
-                            // to be looking at.
-                            anchors.rightMargin: (rowCard.row && rowCard.row.value !== "")
-                                ? Theme.sf(330) : Theme.sf(60)
-                            strength: rowCard.row && rowCard.row.signal !== undefined
-                                      ? rowCard.row.signal : 0
-                            activeColor: rowCard.focused ? Theme.bone : Theme.khakiLight
-                        }
+                    // Why an action did not happen.
+                    Text {
+                        anchors.top: parent.bottom
+                        anchors.topMargin: Theme.sf(30)
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        wrapMode: Text.WordWrap
+                        visible: root.notice.length > 0
+                        text: root.notice
+                        color: Theme.khakiLight
+                        font.family: Theme.fontUtil
+                        font.pixelSize: Theme.sf(34)
+                        opacity: root.pageRevealed ? 1.0 : 0.0
+                        Behavior on opacity { NumberAnimation { duration: Theme.durIcon } }
+                    }
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.sf(36)
-                            opacity: rowReveal.lateProgress
-                            visible: !!rowCard.row && rowCard.row.value !== ""
-                                     && !rowCard.isHeader
-                                     && !(root.section === "volume" && rowCard.index === 0)
-                            text: rowCard.row ? rowCard.row.value : ""
-                            color: (rowCard.row && (rowCard.row.value === "active"
-                                                    || rowCard.row.value === "connected"
-                                                    || rowCard.row.value === "on"))
-                                ? Theme.green
-                                : (rowCard.row && rowCard.row.value === "locked")
-                                    ? Theme.boneDim
-                                    : Theme.khakiLight
-                            font.family: Theme.fontUtil
-                            font.pixelSize: Theme.sf(38)
-                        }
+                    Repeater {
+                        model: root.rows.length
 
-                        // Volume bar
-                        Item {
-                            visible: root.section === "volume" && rowCard.index === 0
-                            opacity: rowReveal.lateProgress
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.sf(36)
-                            width: parent.width * 0.34
-                            height: Theme.sf(18)
+                        delegate: Item {
+                            id: rowCard
+                            required property int index
 
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: height / 2
-                                color: Qt.rgba(0.831, 0.773, 0.663, 0.16)
+                            readonly property var row: root.rows[index]
+                            readonly property bool isHeader: !!row && row.kind === "header"
+                            readonly property bool current: root.rowIndex === index && !isHeader
+                            readonly property bool focused: root.isNavActive && root.column === 1 && current
+                            readonly property bool inert: !row || !row.action
+
+                            x: root.panelPad
+                            y: ctrlPanel.slotY(index)
+                            width: Math.max(0, ctrlPanel.width - 2 * root.panelPad)
+                            height: ctrlPanel.slotH(index)
+
+                            GlassReveal {
+                                id: rowReveal
+                                revealed: root.pageRevealed
+                                index: 2 + rowCard.index
+                                stagger: Theme.revealStagger
+                                inDuration: Theme.revealIn
+                                outStagger: Theme.revealOutStagger
+                                outDuration: Theme.revealOut
+
+                                Connections {
+                                    target: root
+                                    function onSubmenuArrived() { rowReveal.replay() }
+                                }
                             }
 
-                            Rectangle {
-                                height: parent.height
-                                width: parent.width * Math.max(0, Math.min(1, root.volumePct / 100))
-                                radius: height / 2
-                                color: root.muted ? Theme.boneDim : Theme.khakiLight
-                                Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
-                            }
+                            readonly property real f: root.dropletScale(rowReveal.progress)
 
-                            Text {
-                                anchors.right: parent.left
-                                anchors.rightMargin: Theme.sf(24)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.muted ? "muted" : root.volumePct + "%"
-                                color: Theme.khakiLight
-                                font.family: Theme.fontUtil
-                                font.pixelSize: Theme.sf(38)
+                            Item {
+                                id: rowPill
+                                width: Math.max(4, rowCard.width * rowCard.f)
+                                height: Math.max(4, rowCard.height * rowCard.f)
+                                x: (parent.width - width) / 2 + root.driftFor(rowReveal.progress)
+                                y: (parent.height - height) / 2
+                                opacity: Math.min(1.0, rowReveal.progress * 3.0)
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: height / 2
+                                    color: (!rowCard.focused && rowCard.current)
+                                         ? Qt.rgba(0.831, 0.773, 0.663, 0.07)
+                                         : "transparent"
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: rowCard.isHeader ? Theme.sf(14) : Theme.sf(36)
+                                    width: rowCard.width * 0.60
+                                    elide: Text.ElideRight
+                                    opacity: rowReveal.lateProgress
+                                    text: {
+                                        const r = rowCard.row
+                                        if (!r) return ""
+                                        if (r.confirm && root.armed === r.action) return r.label + " — press again"
+                                        return r.label
+                                    }
+                                    color: rowCard.isHeader ? Theme.khakiLight
+                                         : rowCard.inert ? Theme.boneDim : Theme.bone
+                                    font.family: Theme.fontUtil
+                                    font.pixelSize: rowCard.isHeader ? Theme.sf(30) : Theme.sf(44)
+                                    font.weight: rowCard.focused ? Font.Bold : Font.Normal
+                                    font.letterSpacing: rowCard.isHeader ? Theme.sf(3) : 0
+                                    font.capitalization: rowCard.isHeader ? Font.AllUppercase
+                                                                          : Font.MixedCase
+                                }
+
+                                SignalBars {
+                                    visible: !!rowCard.row && rowCard.row.kind === "network"
+                                    opacity: rowReveal.lateProgress
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: (rowCard.row && rowCard.row.value !== "")
+                                        ? Theme.sf(330) : Theme.sf(60)
+                                    strength: rowCard.row && rowCard.row.signal !== undefined
+                                              ? rowCard.row.signal : 0
+                                    activeColor: rowCard.focused ? Theme.bone : Theme.khakiLight
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.sf(36)
+                                    opacity: rowReveal.lateProgress
+                                    visible: !!rowCard.row && rowCard.row.value !== ""
+                                             && !rowCard.isHeader
+                                             && !(root.section === "volume" && rowCard.index === 0)
+                                    text: rowCard.row ? rowCard.row.value : ""
+                                    color: (rowCard.row && (rowCard.row.value === "active"
+                                                            || rowCard.row.value === "connected"
+                                                            || rowCard.row.value === "on"))
+                                        ? Theme.green
+                                        : (rowCard.row && rowCard.row.value === "locked")
+                                            ? Theme.boneDim
+                                            : Theme.khakiLight
+                                    font.family: Theme.fontUtil
+                                    font.pixelSize: Theme.sf(38)
+                                }
+
+                                Item {
+                                    visible: root.section === "volume" && rowCard.index === 0
+                                    opacity: rowReveal.lateProgress
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.sf(36)
+                                    width: parent.width * 0.34
+                                    height: Theme.sf(18)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: height / 2
+                                        color: Qt.rgba(0.831, 0.773, 0.663, 0.16)
+                                    }
+
+                                    Rectangle {
+                                        height: parent.height
+                                        width: parent.width * Math.max(0, Math.min(1, root.volumePct / 100))
+                                        radius: height / 2
+                                        color: root.muted ? Theme.boneDim : Theme.khakiLight
+                                        Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+                                    }
+
+                                    Text {
+                                        anchors.right: parent.left
+                                        anchors.rightMargin: Theme.sf(24)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.muted ? "muted" : root.volumePct + "%"
+                                        color: Theme.khakiLight
+                                        font.family: Theme.fontUtil
+                                        font.pixelSize: Theme.sf(38)
+                                    }
+                                }
                             }
                         }
                     }
