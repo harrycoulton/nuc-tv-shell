@@ -54,6 +54,30 @@ ASCII art on this box — match its approach rather than inventing a second one.
 **Note**: T-059 changes what the left terminal pane runs, and the splash appears
 in every pane. Do that first; this is cosmetic on top of it.
 
+
+### [ ] T-062: PC dock nice-to-haves — minimise-on-Home, tile-to-fit
+
+> Raised inside T-053 and **explicitly deprioritised by the user, 2026-08-20**:
+> "We can leave things open when going home tbh, it's fine as it is. Maybe
+> leave it as a ticket that's in the backlog and not essential."
+
+Two behaviour changes that were part of T-053's original wish list. Neither is
+a bug — the dock works, and these are refinements.
+
+- **Home minimises every window on the PC workspace**, rather than leaving them
+  open behind the bar. ⚠ Weigh this against **UX-001**, which deliberately
+  exempted the PC workspace from Home closing anything, on the grounds that its
+  taskbar exists to switch between apps that stay open. The user has now
+  independently landed on the same answer. If this is ever built, it should
+  minimise (park on the shelf), never close.
+- **Open windows tile to fit** — however many are open, they share the screen.
+  The PC workspace has no tiling policy today; windows land wherever Hyprland's
+  dwindle layout puts them.
+
+Both are cheap to attempt now that the dock's pointer path works and
+`window-manager.sh` can move a window by address without focusing it first
+(T-053) — that primitive is what a tiling pass would be built on.
+
 ---
 
 ## Separate Project: Music Sorter (crate-dig)

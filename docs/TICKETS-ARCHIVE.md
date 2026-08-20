@@ -2711,3 +2711,151 @@ normally and when force-closed.
 
 ---
 
+### [x] T-053: The PC dock's mouse controls don't work
+> **CLOSED 2026-08-20 — the user's UAT: "It works pretty much perfectly!!"**
+> Tested from the couch after the three fixes below.
+>
+> **Two asks from the original scope were dropped by the user, not built.**
+> "We can leave things open when going home tbh, it's fine as it is." Windows
+> staying open on the PC workspace is now the intended behaviour, which is also
+> what UX-001 decided for that workspace for its own reasons. The
+> minimise-on-Home and tile-to-fit ideas moved to `docs/BACKLOG.md` as **T-062**,
+> explicitly non-essential.
+
+
+> **Worked 2026-08-20. THREE separate bugs, two fixed, one needs a decision.**
+>
+> **A. The dock surface had never received a pointer event** — FIXED
+> (`dfe9205`). `mask: nav.isPCWorkspace ? null : taskbarClickThrough` looks
+> right and is not: Quickshell applies a mask's input region on creation and on
+> assignment of a Region, but assigning `null` afterwards does **not** clear a
+> region already applied. The shell starts on Media, so the empty region went on
+> at creation and stayed for the surface's whole life. Fixed by keeping one
+> Region and resizing it. Verified both ways with a virtual pointer over
+> `/dev/uinput` — hover, PointingHandCursor, the click reaching the log, and
+> click-through still working off the PC workspace.
+>
+> **B. The keyboard grab blocked the mouse** — FIXED (`f9b5441`).
+> While `barWindow` holds `WlrKeyboardFocus.Exclusive`, Hyprland routes pointer
+> input to that surface, so no other layer surface gets mouse events. The bar
+> holds the grab in SELECTOR and GRID state and releases it in `app_running`.
+> **So the dock is only mouse-live while an app is running and focused** — and
+> pressing Home, which is how you get to the dock, is exactly what puts the
+> shell back into selector state and kills the mouse again.
+>
+> Proven three ways on the same pixel of the same surface: dead in selector,
+> live in `app_running`, and live in selector once the grab is released by hand
+> via `quickshell:release`. **`misc:layers_hog_keyboard_focus = false` does not
+> help** — tested, the capture is intrinsic to exclusive keyboard
+> interactivity on Hyprland 0.56.2.
+>
+> **The fix**: the grab moved to `taskbarWindow` for EVERY workspace, and the
+> bar never takes it. Key handling is now `components/NavKeyCatcher.qml`, used
+> by both surfaces, so the RII-KEY-DETECTED diagnostic lives in one place.
+>
+> ⚠ **A per-workspace swap was tried first and does NOT work.** Bar owns the
+> grab normally, dock owns it on PC: walking off the PC workspace handed it
+> back, the bar reported Exclusive, and every real key was dropped from there
+> on. Re-asserting QML activeFocus on the handover did not recover it — the
+> failure is in the compositor's layer-focus handling, not in QML. **One
+> surface owns the grab, always. Do not reintroduce the swap.**
+>
+> Nothing is lost by the grab living on a 187px strip: it is not about
+> geometry. The only consequence is that the pointer is captured there rather
+> than by the bar in selector state — and in selector state nothing outside the
+> dock was ever clickable anyway, because the bar was capturing it.
+>
+> **C. Restore refused itself for every minimized window** — FIXED (`0fb1cf7`).
+> Independent of A and B: `window-manager.sh restore` focused the window before
+> moving it, and a window on the invisible shelf cannot be focused, so the guard
+> never matched. `hl.dsp.window.move` **does** honour an explicit
+> `window = 'address:...'` selector on this build, contrary to the script's own
+> header note — verified by control test. Round trip now verified: minimize
+> parks on ws99 with the view held on ws4, restore brings it back.
+>
+> **Verified end to end** with a virtual keyboard and pointer over
+> `/dev/uinput`, so events take the real libinput path (`nav key` IPC bypasses
+> the Wayland grab and proves nothing here). The user's own sequence — click
+> LAUNCH APP, real Escape out of rofi, click the dock — works, where it was
+> dead after rofi before. Minimise/restore round trips from the mouse. Seven
+> consecutive real arrow presses walked ws4 -> 1 -> 5 across the PC boundary
+> both ways, and the grab still releases in `app_running` (a key with Chrome
+> focused goes to Chrome), which is what the Kodi black-screen fix depends on.
+>
+> ⚠ The qslog **dedupes identical lines**, so counting RII-KEY-DETECTED is not
+> a reliable "did this key arrive" test for repeated presses. Use the effect.
+>
+> **Still to do**: the two behaviour changes the user asked for, which are not
+> bugs — Home should minimise everything, and open windows should tile to fit.
+> Neither is started.
+>
+> **Not verified, needs UAT**: launching a real app (Kodi especially). The grab
+> release condition is unchanged and was shown to work, but only Chrome was
+> exercised — no fullscreen negotiation was tested.
+>
+> ⚠ `barWindow` and `gridWindow` use the same `cond ? someRegion : null` mask
+> shape that caused A. Neither has ever wanted pointer input so neither shows a
+> bug today, but the trap is armed in both. Left alone deliberately.
+
+
+**Three reports from the user that are probably one bug**:
+
+- "minimising and reopening tabs in the pc area. I can't click on them to reopen
+  them, they seem to close."
+- "If I press home with chrome open, I struggle to reopen it."
+- "When I mouse over the open programs, the minimise and close buttons don't
+  work."
+
+**What the user wants the dock to be**, in their own terms:
+
+1. Click a program in the taskbar and it opens/focuses.
+2. However many are open, they resize to fit the window.
+3. Minimise minimises; clicking the minimised item reopens it.
+4. Close closes it.
+5. **Home minimises everything** rather than leaving windows stranded.
+
+**Read this before touching code — most of it is already built:**
+
+- **The handlers exist.** `PCTaskbar.qml` wires pill-click -> `nav.focusApp`,
+  minimise -> `nav.minimizeApp`, close -> `nav.closeApp`, and the minimised tray
+  has restore and close. Each button's `onClicked` sets `mouse.accepted = true`.
+  This is **not** a missing feature — something eats the clicks, or the wrong
+  action runs.
+- **Pointer input should be reaching the surface**: `shell.qml:867` sets the
+  taskbar window's mask to `null` on the PC workspace (interactive) and to a
+  click-through Region elsewhere. Confirm that at runtime rather than trusting
+  the binding.
+- ~~**Prime suspect — a layer above it eats the clicks.**~~ **Disproven
+  2026-08-20.** `hyprctl layers` puts the taskbar on **overlay** and the grid on
+  **top**, and overlay is the higher layer, so the grid was never over the dock.
+  The real causes are A/B/C above.
+- **Minimise/restore itself is sound.** `window-manager.sh` parks on
+  **workspace 99**, not `special:minimized` (UX-004 — special workspaces are a
+  one-way trip on this build), and every targeted move is a single Lua
+  expression that re-reads the active window and refuses to move the wrong one.
+  ⚠ **Two stale comments say otherwise and will mislead you**:
+  `system/window-manager.sh:7` and `PCTaskbar.qml:274` both still say
+  "special:minimized". Correct them while you are in there.
+- **"They seem to close" is worth taking literally.** Check whether a click on a
+  pill reaches `closeApp` instead of `focusApp` — a hit-test problem inside the
+  pill is a different bug from a dead surface.
+
+**Verify with the log, not by reasoning.** Every handler already `console.log`s
+("Dock: app pill clicked", "Dock: minimize/toggle clicked", "Dock: close
+clicked"). Read the qslog and see which fires, if any. That one observation
+splits "clicks never arrive" from "the wrong action runs".
+
+**Item 2 (windows resize to fit) is separate work** from the click bug and may
+deserve its own ticket once clicking works — the PC workspace has no tiling
+policy today.
+
+**Acceptance**: from the couch — open three apps, click each in the dock to
+raise it, minimise and restore each from the tray, close one, then press Home
+with all of them open and find them all minimised and restorable.
+
+**Blocks**: T-060.
+
+---
+
+---
+
