@@ -1965,3 +1965,749 @@ ps aux | grep steam | grep -v grep
 **Dependencies**: T-013
 
 ---
+
+## Closed 2026-08-20 (the week's UAT pass)
+
+### [-] T-002: CachyOS base install script
+
+> **DROPPED 2026-08-16, user's call.** The script is written but has never been
+> run end to end, and the only way to test it is to rebuild the box — which is
+> not going to happen for a machine that is now in daily use. Keeping it open as
+> "verify by reinstalling" was a task that would never be picked up. The script
+> stays in the repo as a record of how the box was built; it is just not a
+> tracked deliverable any more.
+
+**Description**: Write `system/setup.sh` — an idempotent install script that takes a fresh CachyOS install to a fully-packaged system ready for configuration. Must be safe to run multiple times (re-running doesn't break anything).
+
+**What to do**:
+- Read packages from `packages.txt`, install via `pacman -S --needed` (official) and `yay -S --needed` (AUR)
+- Enable systemd services: `pipewire.service`, `wireplumber.service`, `NetworkManager.service`, `nordvpnd.service`
+- Create symlinks from repo config dirs to `~/.config/` (hyprland, quickshell)
+- Set up autologin: override getty@tty1 to auto-login the current user
+- Set up `.zprofile` (or `.bash_profile`) to launch Hyprland when logging in on tty1
+- All operations idempotent (check before acting, use `--needed`, etc.)
+- Script logs each step to stdout
+
+**Acceptance criteria**:
+- [ ] Script runs without error on fresh CachyOS — **written, NOT yet run.** Claude Code doesn't have passwordless sudo in this session, so the script is authored and idempotent-by-design but unverified end-to-end. Run it yourself: `bash ~/nuc-tv-shell/system/setup.sh`.
+- [ ] All packages from `packages.txt` are installed
+- [ ] `systemctl is-enabled pipewire wireplumber NetworkManager nordvpnd` all show "enabled"
+- [ ] `~/.config/hyprland` symlinks to repo's `hyprland/` dir — **path corrected to `~/.config/hypr`**, the real path this Hyprland install reads (see T-001 note). The script also backs up any existing real config before symlinking rather than clobbering it, since `~/.config/hypr` currently holds live working config, not a placeholder.
+- [ ] `~/.config/quickshell` symlinks to repo's `quickshell/` dir
+- [ ] Autologin configured for tty1
+- [ ] `.zprofile` contains Hyprland launch on tty1
+- [ ] Running the script a second time produces no errors or changes
+
+**Status 2026-08-13**: script content complete at `system/setup.sh`, sourcing `system/packages.txt` and `system/autologin.conf`. Left at `[~]` until you've actually run it and the acceptance criteria above are re-checked.
+
+**Update, after you ran the raw commands by hand**: caught two real bugs by checking the live system —
+- `pipewire`/`wireplumber`/`pipewire-pulse` are **user** systemd services (`systemctl --user`), not system ones. `sudo systemctl enable pipewire` silently no-ops ("not-found"). Fixed in `setup.sh`.
+- `hyprglass` and `hyprfx` **are not AUR packages** — `yay -Ss` returns nothing for either. They're Hyprland plugins installed via `hyprpm add <git-url>`, Hyprland's own plugin manager. Removed from `packages.txt`, added `system/setup-hyprpm.sh`. `hyprpm list` needs a privileged first-run to create its state store — hasn't been tried yet (needs sudo).
+- `hyprglaze` and `hyprshade` *did* install fine from AUR as-is.
+- `nordvpnd` wasn't enabled and the user wasn't in the `nordvpn` group yet — expected, that's the manual login step from T-003.
+
+**Tests**:
+```bash
+# Run the script
+bash system/setup.sh
+
+# Check all packages installed
+while read pkg; do
+  pacman -Q "$pkg" 2>/dev/null || yay -Q "$pkg" 2>/dev/null || echo "MISSING: $pkg"
+done < system/packages.txt
+
+# Check services
+systemctl is-enabled pipewire wireplumber NetworkManager nordvpnd
+
+# Check symlinks (note: real path is ~/.config/hypr, not ~/.config/hyprland)
+ls -la ~/.config/hypr ~/.config/quickshell
+
+# Check autologin
+cat /etc/systemd/system/getty@tty1.service.d/autologin.conf
+
+# Check zprofile
+grep -q "Hyprland" ~/.zprofile && echo "OK" || echo "MISSING"
+
+# Idempotency: run again
+bash system/setup.sh
+echo "Exit code: $?"
+```
+
+**Dependencies**: T-001
+
+---
+
+
+
+## Phase 1: VPN & Network
+
+---
+
+### [x] T-004: VPN quality monitoring & auto-rotate daemon
+> **CLOSED 2026-08-20 — the user's UAT: "VPN monitor works."** The two sub-items
+> the ticket left genuinely absent (no systemd unit, started from Hyprland's
+> autostart instead; no latency-based rotation) were accepted as they are rather
+> than built. If either becomes a problem it is a new ticket.
+
+
+> **Marked for UAT 2026-08-16 — and specifically because its measurement was
+> rewritten today, so it needs a real-world look rather than my word for it.**
+>
+> Working: the daemon runs, the tunnel is up, the kill switch holds, BBC-blocked
+> exits rotate automatically (with the Kodi-playing and back-off rails), and the
+> latency reading is now correct — it had been reporting ~10x reality, which
+> pinned the meter at one bar. It now reports 31-36ms against a measured
+> 30.7-40.9ms.
+>
+> Two sub-items from the original ticket are still genuinely absent, and both
+> are judgement calls rather than bugs:
+> - **No systemd unit.** It is started from Hyprland's autostart, so it lives
+>   and dies with the graphical session. On an appliance that is only useful
+>   while the shell is up, that is arguably correct — but it does mean no VPN
+>   monitoring at a TTY.
+> - **No latency-based rotation.** Rotation is BBC-driven only. Nothing has
+>   asked for latency-driven rotation in practice.
+>
+> If both of those are fine as they are, this is DONE rather than UAT.
+
+**Description**: NordVPN doesn't auto-rotate when connection quality degrades. Build a lightweight monitoring daemon that checks latency/packet loss every 30s and triggers a server rotation if quality drops. Writes connection status to a JSON file that Quickshell reads for the UI.
+
+**What to do**:
+- Write `vpn/nord-monitor.sh`:
+  - Loop every 30s
+  - Ping a reliable target (e.g., `1.1.1.1`) 5 times, capture avg latency and packet loss
+  - If avg latency > 150ms OR packet loss > 5% for 3 consecutive checks: trigger rotation
+  - Rotation: `nordvpn disconnect && sleep 2 && nordvpn connect uk` (NordVPN picks best available)
+  - Parse `nordvpn status` output into structured data
+  - Write `/tmp/vpn-status.json` atomically (write to temp file, then `mv`)
+  - Log events to journald (via `logger` or stdout with systemd)
+- Write `vpn/nord-monitor.service` (systemd unit):
+  - `Type=simple`, `Restart=always`, `RestartSec=5`
+  - `After=nordvpnd.service`
+- Add service enablement to `system/setup.sh`
+
+**Status JSON format**:
+```json
+{
+  "connected": true,
+  "server": "uk1234.nordvpn.com",
+  "city": "London",
+  "ip": "185.x.x.x",
+  "technology": "NordLynx",
+  "latency_ms": 42,
+  "packet_loss_pct": 0,
+  "consecutive_failures": 0,
+  "last_rotate": null,
+  "timestamp": "2026-08-11T14:30:00Z"
+}
+```
+
+**Acceptance criteria**:
+- [ ] `nord-monitor.service` runs and stays running
+- [ ] `/tmp/vpn-status.json` exists, updates every ~30s, and is valid JSON
+- [ ] Status JSON correctly reflects `nordvpn status` output (server, city, IP match)
+- [ ] Latency measurement is accurate (within ~10ms of manual ping)
+- [ ] Rotation triggers when quality degrades (testable by throttling)
+- [ ] After rotation, status JSON updates with new server info
+- [ ] Service auto-restarts if killed
+
+**Tests**:
+```bash
+# Verify service running
+systemctl is-active nord-monitor
+
+# Verify JSON output
+cat /tmp/vpn-status.json | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+assert 'connected' in d, 'missing connected field'
+assert 'server' in d, 'missing server field'
+assert 'latency_ms' in d, 'missing latency_ms field'
+assert isinstance(d['latency_ms'], (int, float)), 'latency not a number'
+print('JSON schema OK')
+print(json.dumps(d, indent=2))
+"
+
+# Verify updates (watch for timestamp changes)
+watch -n5 'cat /tmp/vpn-status.json | python3 -m json.tool | head -3'
+
+# Verify latency accuracy
+MONITOR_LATENCY=$(python3 -c "import json; print(json.load(open('/tmp/vpn-status.json'))['latency_ms'])")
+ACTUAL_LATENCY=$(ping -c 5 1.1.1.1 | tail -1 | awk -F'/' '{print $5}')
+echo "Monitor: ${MONITOR_LATENCY}ms, Actual: ${ACTUAL_LATENCY}ms"
+
+# Test resilience
+sudo systemctl kill nord-monitor
+sleep 10
+systemctl is-active nord-monitor
+# Should show "active" (auto-restarted)
+
+# Test rotation (simulate by adding latency with tc, or just verify the logic)
+# Manual: nordvpn connect uk, note server name, then check after forced rotation
+```
+
+**Dependencies**: T-003
+
+---
+
+
+
+## Phase 2: Hyprland Base Config
+
+---
+
+### [x] T-021: Glass material via hyprglass + ambient background via hyprglaze
+> **CLOSED 2026-08-20 — hyprglass survives a reboot.** The one unproven claim on
+> this ticket is now proven. The user confirmed they did not load it by hand
+> ("I didn't touch hyprglass"), and it was independently checked on a box booted
+> at 12:30 that day: `hyprctl plugin list` reported hyprglass v1.0.0 some three
+> and a half hours later, with Quickshell started 12:31. `system/load-hyprglass.sh`
+> running from `hyprland.start` does its job.
+
+
+> **UAT: does hyprglass survive a reboot?** Everything else on this ticket is
+> settled — the plugin is loaded and tuned right now, `system/load-hyprglass.sh`
+> runs from `hyprland.start` to put it back, and the hyprglaze half is dropped.
+> The one unproven claim is persistence. After the next boot:
+> `hyprctl plugin list` must name hyprglass.
+
+> ## ⚠ It was live, and then it was not — read this first (2026-08-16)
+>
+> **hyprglass does not survive a Hyprland restart, and for several hours this
+> ticket said it was live while `hyprctl plugin list` reported "no plugins
+> loaded".** The install is real and `hyprpm`'s own state.toml still says
+> `enabled = true` — but nothing ACTS on that record at compositor start. The
+> plugin was only ever in the compositor because someone ran `hyprpm reload` in
+> that session, and a restart quietly took it away again.
+>
+> This is the same manager-says-yes / compositor-says-no failure this ticket was
+> already written about, in a new form. `hyprpm list` is not evidence.
+> **`hyprctl plugin list` is.**
+>
+> **Fixed** by `system/load-hyprglass.sh`, called from `hyprland.start` in
+> `config/autostart.lua`. It uses `hyprctl plugin load` on the .so hyprpm
+> already built — NOT `hyprpm`, which needs sudo and must never be run from an
+> agent session (CLAUDE.md hard rule 1). Then `hyprctl reload`, because
+> `hyprglass.lua` returns at its own nil-guard when the plugin is absent, so
+> without re-evaluating the config the plugin runs on its stock `clear` preset
+> and looks loaded while doing almost nothing.
+>
+> **Still to verify: that it actually comes back after a real restart.** Proving
+> that needs a Hyprland restart, which can kill a live Claude session on the
+> terminal workspace, so it was deliberately left to the user. The load path
+> itself IS verified — the plugin was loaded from an agent session this way, with
+> no sudo, and the tuned preset applied (`hyprctl configerrors` clean).
+>
+> **hyprglaze: dropped.** The other half of this ticket is not being done. The
+> ambient background it would provide has been a Quickshell shader
+> (`animated_background.frag`) the whole time and is already the shell's biggest
+> GPU cost — installing a second plugin to do a job that is already done, on an
+> Iris Plus 640, is a straight loss. See T-027.
+>
+> ---
+>
+> **hyprglass is LIVE as of 2026-08-16.** The user installed it by hand; the
+> compositor confirms it:
+>
+> ```
+> $ hyprctl plugin list
+> Plugin hyprglass by Hyprnux:
+>         Version: 1.0.0
+>         Description: Apple-style Liquid Glass effect
+> ```
+>
+> First impression from the user: the terminal panes "instantly looked better
+> and glassier". `hyprland/config/hyprglass.lua` needed no edit — it was already
+> written and guarded, and started applying the moment the plugin loaded.
+>
+> **What this ticket still owes**: hyprglaze (the ambient background) is not
+> installed and may not be needed at all — the animated background is a
+> Quickshell shader and has been the whole time. Decide whether to drop that
+> half of the ticket rather than installing a second plugin to do a job that is
+> already done. The performance criteria below are also unmeasured now that the
+> plugin is actually running; blur is the #1 cost lever on this iGPU.
+>
+> **Before this**: `hyprctl plugin list` returned "no plugins loaded" and
+> `~/.local/share/hyprpm` did not exist, so the whole of `hyprglass.lua` had
+> been returning at its own nil-guard since it was written on 2026-08-15 — the
+> guard doing its job, with nothing in the repo saying so. Every glass surface
+> on screen was, and inside the grid still is, Quickshell-side.
+
+**How it was installed — hyprpm needs sudo, so this is a user-run sequence**
+(verified against the plugin's README, <https://github.com/hyprnux/hyprglass>):
+
+```bash
+hyprpm update                                        # headers for the RUNNING Hyprland
+hyprpm add https://github.com/hyprnux/hyprglass
+hyprpm enable hyprglass
+hyprpm reload
+```
+
+**Then verify it actually loaded** — this is the whole point, and the step that
+was missed last time. Note the two different tools: `hyprpm` is the plugin
+*manager* and does the install, `hyprctl` asks the *running compositor* what it
+actually has. `hyprpm list` only reports the manager's own bookkeeping, and the
+two disagreeing is exactly the failure mode this ticket recorded:
+
+```bash
+hyprctl plugin list     # must name hyprglass; "no plugins loaded" means it did not
+```
+
+Notes, in the order they are likely to bite:
+
+- **Each hyprglass release targets one Hyprland API version.** This box is
+  **0.56.2**. If the build or load complains about a version/hash mismatch, the
+  documented escape is `HYPRGLASS_SKIP_VERSION_CHECK=1` — but it has to be in
+  **Hyprland's own environment**, not the shell you type in, so it goes in the
+  compositor's env, not in front of the command.
+- **`hyprland/config/hyprglass.lua` is already written and already guarded**
+  (`if not hl.plugin or not hl.plugin.hyprglass then return end`, which matches
+  the pattern the plugin's README asks for). Nothing needs editing — the moment
+  the plugin loads, that file starts applying. A `hyprctl reload` after is
+  enough.
+- **Wind the blur back if the shell drops frames.** That file sets
+  `blur_strength = 3.0` with `blur_iterations = 3`, above the plugin's own
+  2.0/3 defaults, on an Iris Plus 640 driving 1440p. The two multiply into the
+  real cost and blur is the #1 lever in CLAUDE.md's optimisation order.
+- **It will not glass the util menu's rows**, and that is not a fault to chase.
+  hyprglass works per SURFACE; the whole util page lives inside the single
+  `nuc-tv-shell-grid` layer surface, which `hyprglass.lua` deliberately
+  excludes (glassing it would frost the entire screen). What it *will* glass:
+  the selector bar's pill, the ws4 dock, Rofi, the terminal panes, and app
+  windows — which is what T-025 benefits from.
+
+**Description**: Install and configure the Hyprland plugin stack for the visual identity. The glass material is handled by **hyprglass** (compositor-level blur/refraction/diffraction on transparent windows) and the animated background by **hyprglaze**. This replaces custom QML shaders for these effects — the compositor handles it, Quickshell just needs transparent surfaces.
+
+**What to do**:
+- Install **hyprglass** (`https://github.com/hyprnux/hyprglass`):
+  - Follow repo install instructions (likely Hyprland plugin or AUR)
+  - Configure: blur radius, refraction strength, diffraction/ribbed effect
+  - Ensure it applies to Quickshell's layer-shell surfaces (tiles, selector bar)
+  - Quickshell surfaces must be transparent (semi-transparent backgrounds) so hyprglass can apply blur/refraction to what's behind them
+  - Tune for the aesthetic: dark tint, subtle ribbed distortion, soft edges
+- Install **hyprglaze** (`https://github.com/slastra/hyprglaze`):
+  - Write a simple ambient background shader: slow-drifting noise in dark khaki/green tones on near-black
+  - This replaces a static wallpaper — the background is alive with faint smoke/fog movement
+  - Configure live reload so you can tweak without restarting
+  - Keep the shader SIMPLE for performance (slow noise drift, no particles, no multi-pass)
+- Install **hypr-shader-preview** (`https://github.com/h-banii/hypr-shader-preview`):
+  - Use this to test shaders in a browser before deploying to the NUC
+- Update Quickshell surfaces:
+  - Tiles: semi-transparent dark background (rgba, not solid) so hyprglass blur shows through
+  - Selector bar: same treatment
+  - The "glass" look comes from hyprglass processing these transparent surfaces, not from QML shaders
+- Profile the combination: hyprglass + hyprglaze + Quickshell overlay running simultaneously
+
+**Acceptance criteria**:
+- [ ] Tiles have visible frosted glass effect (blur/refraction of background visible through them)
+- [ ] Ribbed/diffraction distortion is subtle but noticeable
+- [ ] Selector bar has the same glass treatment
+- [ ] Animated background shows slow-drifting dark smoke/fog
+- [ ] Glass effect tinted correctly with palette colors
+- [ ] All three layers (background + glass + Quickshell) running simultaneously at 60fps
+- [ ] Idle GPU usage with full stack: < 20%
+- [ ] hyprglass parameters (blur, refraction) are tunable without rebuild
+
+**Tests**:
+```bash
+# Verify plugins loaded
+hyprctl plugins list
+# Should show hyprglass
+
+# Verify glass effect (manual):
+# Quickshell tiles should show blurred/refracted background through them
+# Move content behind tiles — blur should be visible
+
+# Verify animated background
+# Background should show subtle slow movement (not static)
+
+# Performance — idle
+intel_gpu_top &
+sleep 30
+kill %1
+# GPU usage should be < 20%
+
+# Performance — navigation
+intel_gpu_top &
+# Navigate tiles rapidly for 30s
+kill %1
+# GPU usage should stay reasonable, no frame drops
+
+# Performance — all layers stacked
+# hyprglass + hyprglaze + Quickshell visible
+# Should maintain 60fps
+```
+
+**Dependencies**: T-012
+
+---
+
+---
+
+### [x] T-045: Util menu — make every action actually work
+> **CLOSED 2026-08-20 — the user's UAT: "UTIL reboot logout and poweroff all
+> work great."** That was the whole remainder: the three destructive actions only
+> the user could safely test. `logout` via `hl.dsp.exit()` is confirmed working
+> on hardware.
+
+
+> **UAT.** The known-broken things were fixed: every `settings.sh get` returns
+> live JSON, `hyprctl keyword` was replaced with `hyprctl eval` (the former
+> answers "keyword can't work with non-legacy parsers" and exits 0, so every
+> System and Display write had silently never applied), and the two-press
+> arm/confirm gate works — exercised directly on 2026-08-16. What is left is
+> the couch test: sit down and try each section.
+
+**Description**: Several util actions are dead or double-fire. Fix them, and
+prove each one from a terminal before believing the UI.
+
+**Built and hardware-verified 2026-08-16** (commit `3d10322`). All eight bugs
+below are fixed, plus a ninth found on the way that was bigger than any of
+them: **`hyprctl keyword` does not work on this build** — it answers "keyword
+can't work with non-legacy parsers. Use eval." and exits 0, so the entire
+System section and all of Display had never applied anything. Now
+`hyprctl eval 'hl.config({...})'`, each verified against `hyprctl getoption`.
+
+**Still open, and only the user can close it**: `reboot`, `poweroff` and
+`logout` are deliberately untested — the user is verifying those by hand.
+`logout` was corrected to `hl.dsp.exit()`; the `hyprctl dispatch exit` form
+provably does nothing (it evaluates as `hl.dispatch(nil)`).
+
+**The bugs, in severity order**:
+
+1. **The confirm gate can never be satisfied — the whole Power section is
+   dead.** `handleKey()` starts with `armed = ""` on *every* keypress, then
+   calls `activateRow()`, which arms on `armed !== r.action`. So the second
+   Enter clears the arm before re-checking it and just re-arms. Reboot, Shut
+   down and Log out can be pressed forever and never fire. Fix by clearing
+   `armed` on *navigation* keys only, never on the activate key, and give the
+   armed state a timeout so it does not stay hot indefinitely.
+
+2. **"Reload shell" is a documented no-op.** `do_system reload-shell` runs
+   `touch .../shell.qml`, and `CLAUDE.md` records that touch does **not** reload
+   Quickshell — it logs "Ignoring file change with unchanged content". Replace
+   it with the IPC call (`nav reload` was added to `shell.qml`'s IPC handler on
+   2026-08-16, currently uncommitted) or a real restart, and see T-046 which
+   needs the same primitive.
+
+3. **Wallpaper actions apply twice.** `act()` cycles the value in QML *and*
+   calls `nav.saveConfig()`, then falls through and runs
+   `settings.sh do wallpaper <action>`, whose python cycles the same value again
+   and rewrites `config.json`. The reply is then fed back through
+   `nav.setBackground()`. So one press of "Plate / Pattern" advances two steps,
+   and `saveConfig()` + the script both write the file while `FileView`
+   `watchChanges` is watching it. **Pick one owner.** The QML path is the live
+   one (it updates the shader instantly), so make the wallpaper section skip the
+   backend `do` entirely and let `saveConfig()` be the only writer.
+
+4. **One shared `Process` means a background refresh kills an in-flight
+   action.** `getProc` serves both `get` and `do`, and the 5-second refresh
+   `Timer` sets `getProc.running = false` to restart it. A bluetooth scan blocks
+   for 8s (`bluetoothctl --timeout 8 scan on`), so the timer reliably kills it
+   mid-scan and the row sits on "scanning…" until something else answers. Use a
+   separate `Process` for actions, and suspend the poll while one is in flight.
+
+5. **First press of "Corner rounding" jumps to 0.** Steps are `[0, 8, 16, 24]`
+   and the live value is `18` (from `decorations.lua`), so `indexOf` returns -1
+   and the cycle starts from the beginning. Snap to the nearest step first, the
+   way the wallpaper cycles already do.
+
+6. **"Window gaps" shows the raw hyprland css string** — `0 0 0 0`. Format it.
+
+7. **`logout` is unverified.** `do_power logout` was changed (uncommitted) from
+   `hyprctl dispatch "hl.dsp.exit()"` to `hyprctl dispatch exit`. `CLAUDE.md`
+   rule 7 says the string dispatch form silently no-ops on this Lua build, but
+   that was established for `workspace N`, not for `exit`. **Verify which form
+   actually exits, and do it last** — it kills the session, terminals included.
+
+8. **Wi-Fi cannot connect to an unsaved secured network.** `do_network connect`
+   falls through to `nmcli device wifi connect <ssid>` with no password, which
+   fails silently; `connect-with-password` exists but reads `${5:-}` while
+   `act()` only ever passes four arguments, so it is unreachable. Either wire up
+   an on-screen keyboard or make the row say plainly that the network must be
+   saved first — a button that silently does nothing is worse than an absent one.
+
+**Acceptance criteria**:
+- [ ] Every row in every section either performs its action or is visibly inert
+- [ ] Power: two presses of Reboot reboots; one press does not
+- [ ] "Reload shell" visibly reloads Quickshell (bar and grid re-materialise)
+- [ ] One press of any wallpaper cycle advances exactly **one** step
+- [ ] A bluetooth scan completes and lists devices; the 5s poll does not kill it
+- [ ] Corner rounding cycles 18 → 24 → 0 → 8 → 16, not 18 → 0
+- [ ] Window gaps renders as a number
+- [ ] `logout` is either confirmed working or removed, not left ambiguous
+- [ ] No `config.json` write races — the file is only ever written by one path
+
+**Tests**:
+```bash
+# Backend, from a terminal, before touching the UI:
+for s in audio network bluetooth vpn display system power wallpaper; do
+  echo "--- $s"; ./system/settings.sh get $s; done
+
+# Wallpaper single-step: read, act once, read again
+./system/settings.sh get wallpaper | python3 -c "import json,sys;print(json.load(sys.stdin)['variant'])"
+
+# Then drive the real page — arrow keys via IPC, per CLAUDE.md, and screenshot.
+# Do NOT trust the IPC alone: it bypasses the keyboard grab entirely, so a
+# passing IPC run does not prove the remote works. Ask the user to press a key.
+```
+
+**Dependencies**: none
+
+---
+
+---
+
+### [-] T-046: Util menu — Power / Reboot / Reload Quickshell action row
+
+> **NOT DOING — built 2026-08-16 and rejected on sight.** The user's words, on
+> seeing it running: "these buttons aren't cool i don't like them, remove and
+> continue". Reverted the same minute; nothing of it remains in the tree.
+>
+> It was built to the spec below and worked — three glass pills on the shared
+> reveal curve, `column = -1` as a third nav position, arrow navigation in and
+> back out to the bar, the two-press arm/confirm with the armed state changing
+> HUE rather than brightness, and the cursor published through `nav.utilCursor`
+> so a headless check could see which destructive row was focused. The
+> navigation was verified by IPC (arrows only, never an activate key). So the
+> objection is to the IDEA of a button strip up there, not to an implementation
+> detail — do not rebuild it in a different style hoping that lands better.
+>
+> **The Power section in the category list is unaffected** and is still the way
+> to reboot or shut down. `system/reload-shell.sh` already existed and is still
+> wired to the System section's "Reload shell" row; it was never part of this.
+>
+> Second UI element the user has rejected in one session (the T-024 VPN dot was
+> the other). Both were additions to a surface that was already finished. Worth
+> taking as a signal before adding a third.
+
+
+**Description**: The user's request, 2026-08-16: a row of **Power, Reboot and
+Reload Quickshell** buttons along the top of the util page. These are the three
+things wanted most often from the couch and they are currently buried nine rows
+down a category list (and Power is dead — T-045).
+
+**What to do**:
+- A horizontal row of three glass pills across the top of the util content area,
+  above the category column and the controls panel, on `Theme.contentTopPx()`.
+- Same material language as everything else: `LiquidGlass` pills over the shared
+  backdrop, `Mercury` as the selection body, `GlassReveal` droplet materialise
+  with the row staggered *before* the categories. Do not invent a new focus
+  treatment — a hard ring competing with the mercury is exactly what was removed
+  from the bar (see `STATE.md`).
+- Navigation: the row is a third column position. Up from the top of the
+  category column enters the action row; Up from the action row hands back to
+  the selector bar (currently that is what the category column does). Left/Right
+  move along the row.
+- **Every one of these is destructive**, so all three take the same
+  two-press arm/confirm as the Power section, and the arm must actually work —
+  land T-045 first or fix the arm here.
+- Reboot and Shut down reuse `settings.sh do power`. "Reload Quickshell" needs a
+  real reload, not `touch` — the `nav reload` IPC handler, or
+  `pkill -x quickshell; setsid quickshell &`. Note that a config reload does
+  **not** re-apply layer-surface creation properties; only a restart does.
+- The Power section in the category list stays. This is a shortcut, not a move.
+
+**Acceptance criteria**:
+- [ ] Three pills across the top, in the shell's glass language, materialising
+      on the shared reveal curve
+- [ ] Arrow navigation reaches them and hands back to the bar above
+- [ ] Each requires two presses and shows an armed state
+- [ ] Reboot reboots; Power shuts down; Reload Quickshell brings the shell back
+      with its layer surfaces mapped (`hyprctl layers | grep nuc-tv-shell-bar`)
+- [ ] They do not overlap the terminal panes' top edge on other workspaces
+- [ ] **Verified from the physical remote**, not only over IPC — grep the
+      quickshell log for `RII-KEY-DETECTED`
+
+**Dependencies**: T-045 (the arm/confirm fix)
+
+---
+
+---
+
+### [x] T-051: GeForce NOW & Mubi run VPN-free, everything else stays on VPN
+> **CLOSED 2026-08-20 — the user's UAT: "geforce is looking good."** The
+> remaining test was launching through the actual tile from the couch, and it
+> passes.
+>
+> ⚠ **The user spoke only about GeForce NOW.** The Mubi half of the split shares
+> `vpn/vpn-exception.sh` and the same launch pattern, but was not separately
+> confirmed. If Mubi misbehaves, raise it as a new ticket rather than reopening
+> this one — the exception mechanism itself is proven.
+
+
+> **UAT.** Now includes a visible notice (glass toast, GeForce NOW/Mubi tiles
+> unaffected otherwise) and two real bugs found and fixed by testing this live
+> rather than trusting the code on inspection — see "The notice, and what
+> testing it found" below. Still not launched through the actual tile from the
+> couch, which is the remaining real test.
+
+**Description**: The user wants NordVPN on for everything **except** GeForce
+NOW (latency-sensitive cloud streaming) and Mubi (regional catalogue) —
+raised 2026-08-18. A true IP-based split tunnel is not possible for either:
+NVIDIA does not publish fixed GeForce NOW server ranges (sessions land on
+dynamic data centers), and Mubi's CDN ranges aren't published either — both
+confirmed by search, not assumed. Landed instead as a per-launch VPN
+exception, scoped to exactly these two apps' launch scripts.
+
+**What was built**:
+- `vpn/vpn-exception.sh` — shared helper (`vpn_exception_start` /
+  `vpn_exception_end`), sourced by both launch scripts. Drops the tunnel
+  **and** the kill switch (kill switch alone blocks all traffic while
+  disconnected, so both have to go), restores both on exit via `trap`.
+  Reference-counted by PID under `/tmp/vpn-exception.d/` so GeForce NOW and
+  Mubi open at once don't reconnect the VPN out from under each other.
+  Refuses to drop the tunnel if Kodi is mid-stream (same hazard
+  `nord-monitor.sh`'s `kodi_is_playing` guard exists for — duplicated here
+  since that script is a daemon loop, not a library) — launches the app over
+  the tunnel instead and warns on stderr rather than blocking the launch.
+- `vpn/nord-monitor.sh` — the daemon reconnects any disconnect within ~30s by
+  design ("we always need to be on one"). Added a guard so it backs off
+  instead of fighting an active exception, checked via the same sentinel dir.
+- `apps/launch-geforcenow.sh`, `apps/launch-mubi.sh` — call
+  `vpn_exception_start` before launch, `vpn_exception_end` on exit (`trap`,
+  so a crash still restores VPN). `launch-mubi.sh` had to stop `exec`-ing
+  chromium — something has to stay alive after the app exits to put the VPN
+  back, same reasoning `launch-geforcenow.sh` already had for
+  `freeze-background.sh`.
+
+**Verified 2026-08-18, from a terminal** (not via own logging — real external
+state, per CLAUDE.md rule 3):
+- Started an exception → `nordvpn status` genuinely went to Disconnected,
+  `nordvpn settings` genuinely showed Kill Switch disabled.
+- Waited past the monitor's own ~30s reconnect window → still disconnected,
+  confirming the new guard actually holds it off, not just that the code
+  exists.
+- `curl ifconfig.me` returned a different exit IP during the exception than
+  outside it — real traffic left the box directly, not just a reported flag.
+- Ended the exception → reconnected to a UK server, kill switch re-armed,
+  confirmed via `nordvpn status` again.
+- The running `nord-monitor.sh` daemon (PID 942) was killed and restarted
+  from `vpn/nord-monitor.sh` directly, since editing the file on disk does
+  not change an already-running process's loop body.
+
+**The notice, and what testing it found (2026-08-18)**: the user asked for a
+visible signal — the existing bottom-right VPN status block
+(`VpnStatusIndicator.qml`) lives in `ContentGrid`, which **unmaps in
+`app_running`** — exactly the state GeForce NOW/Mubi are in the whole time
+they're open, so it was never actually visible for the one thing this ticket
+is about. Added `components/Notice.qml`, a glass toast on the same
+`GlassReveal` curve as everything else, living in `BarWindow` instead (the one
+window that stays mapped in every nav state). Driven off the existing
+`vpnConnected` poll in `NavigationController` — no new IPC surface, no new
+poller — via a new `vpnNotice(string)` signal fired on a real transition
+(guarded against firing on the initial load).
+
+Getting this VERIFIED, not just written, surfaced two real bugs — both found
+by actually triggering the exception live, not by reading the code:
+
+1. **The QML change didn't take effect on Quickshell's live hot-reload.**
+   Three attempts to trigger the notice (one blind 2s wait, one 12s wait, one
+   timing-corrected 2.6s wait synced to the poll) all showed nothing, even
+   though `/tmp/vpn-status.json` correctly reflected the disconnect each time
+   and the log showed no errors. A full restart (`pkill -x quickshell; setsid
+   quickshell &` — confirmed by CLAUDE.md as safe, does not touch terminals)
+   fixed it immediately. Root cause not fully diagnosed — logged so the next
+   person doesn't lose the same afternoon: **a live-reloaded signal added to
+   an existing component may not wire up its `Connections` handler until a
+   real restart**, even when the file watcher clearly re-scanned it (confirmed
+   in the log: `Notice 1.0 Notice.qml` was registered).
+2. **`vpn/vpn-exception.sh`'s reference count was not liveness-checked** —
+   `find "$EXC_DIR" -type f | wc -l` counts a holder's PID file whether that
+   process is still alive or not. A holder that dies without reaching its own
+   `vpn_exception_end` (crash, `kill -9`, or — exactly how this was caught — a
+   one-shot test invocation with no process left alive to call it) leaves an
+   orphaned file that **permanently wedges the count above zero**, so no
+   future launch's `end()` ever restores VPN again. Reproduced live: it left
+   the box genuinely disconnected with the kill switch off. Fixed by checking
+   `kill -0` on each PID in both `vpn-exception.sh` (`live_holder_count`) and
+   `nord-monitor.sh`'s own guard (`vpn_exception_live_holder_exists`) — a dead
+   holder's file no longer counts, and is pruned when found.
+3. **Found while fixing #2**: `nord-monitor.sh`'s own "a dropped tunnel gets
+   reconnected" fallback only ever called `nordvpn connect` — it pre-dates
+   this ticket, from when nothing but a real network fault ever disconnected
+   the tunnel, so the kill switch never needed restoring alongside it. Once
+   `vpn-exception.sh` can legitimately leave the kill switch off, that
+   fallback firing (e.g. for a dead holder, per #2) reconnected the VPN but
+   left the box **connected with the kill switch still disabled** —
+   discovered live, not inferred. Fixed: that path now also runs `nordvpn set
+   killswitch on`. Reproduced the exact dead-holder scenario again afterward
+   and confirmed both connection and kill switch self-heal together.
+
+Both notice states (drop and restore) confirmed with real screenshots after
+the restart — the glass pill materialises center-bar reading "VPN off — kill
+switch disabled" / "VPN restored — London", same material as the rest of the
+shell.
+
+**Follow-up, same day**: user feedback after seeing it — bigger, and fires on
+reconnect too, and move it below the bar.
+
+- **Reconnect-while-still-connected now fires too**, not just off↔on. Added
+  `vpnServer` tracking (hostname, not shown in the readout — city alone isn't
+  enough, a rotation can land in the same city on a different server) so
+  `nord-monitor.sh`'s BBC-block rotation (`nordvpn connect` while already
+  connected — `connected` never goes false) is caught as "VPN reloaded —
+  London", distinct from "VPN restored". Verified by synthetically rotating
+  the server field while forcing `connected: true` throughout — confirmed
+  the reload message fires and the restore message does not.
+- **Sized up twice** — 60px/18px, then 84px/26px, then (user: "BIGGER")
+  120px/40px-equivalent. Confirmed each step by screenshot rather than
+  guessing at a number that reads right from the couch.
+- **Moved out of `barWindow` entirely, into its own overlay layer window**
+  (`nuc-tv-shell-notice`), rather than just repositioning within the bar.
+  `barWindow`'s height is fixed across states ON PURPOSE — its own header
+  names the reason: a changing exclusive zone resizes every tiled window by a
+  frame, the exact bug class behind the Kodi black-screen incident — so
+  growing it to make room below the pill was not an option. The new window
+  mirrors `taskbarWindow`'s existing pattern (`exclusiveZone: 0`, `Overlay`
+  layer, always mapped, click-through `Region` mask) and carries its own
+  small blurred backdrop plate — `barGlass`'s texture only covers
+  `barWindow`'s own pixels, so it could not be reused for a surface sitting
+  below it. One real bug caught before it shipped: the plate's `offsetY` was
+  first written as `barSurfaceHeight` (reasoning "skip past the bar's own
+  region"), which was backwards — the new window is anchored top like the
+  bar, just taller, so its origin already lines up with the real screen
+  origin at 0. Caught on re-reading the composition math before testing, not
+  after. **Observed but not fully explained**: Hyprland placed the mapped
+  layer at real y≈244 rather than the anchored y=0, on its own — the content
+  underneath was positioned to compensate (see `Notice`'s `y` binding against
+  `Theme.barSurfaceHeight`) and the screenshot confirms the pill lands
+  correctly below the bar, but the auto-placement itself isn't understood
+  well enough to write down as fact. Worth another look if a future change to
+  this window's geometry produces a surprise.
+
+All three confirmed together in one screenshot: larger pill, clearly below
+(not overlapping) the selector bar, glass material intact.
+
+**Still open — the real test**: launching GeForce NOW and Mubi through their
+actual tiles from the shell, not by sourcing the helper directly in a
+terminal. Confirm the app itself gets a usable connection (GeForce NOW
+especially — this was the whole point, latency/streaming quality), and that
+the VPN visibly comes back (bottom-right status block) when each is closed
+normally and when force-closed.
+
+**Acceptance criteria**:
+- [x] `vpn/vpn-exception.sh` drops tunnel + kill switch and restores both,
+      verified against real `nordvpn status`/`settings`, not just exit codes
+- [x] `nord-monitor.sh` does not fight an active exception
+- [x] Concurrent GeForce NOW + Mubi doesn't reconnect VPN until the last one
+      closes (reference-counted by design; not separately hardware-tested)
+- [x] Refuses to drop the tunnel while Kodi is playing
+- [x] A visible notice fires on real VPN state transitions, in the shell's own
+      glass material, confirmed by screenshot in both directions
+- [x] A dead exception holder (crash, or nothing left alive to call `end()`)
+      self-heals to fully connected + kill-switch-armed, not just reconnected
+      — reproduced live before and after the fix
+- [ ] Launched for real from the shell tile, both apps, notice confirms drop
+      and restore
+- [ ] GeForce NOW streaming quality/latency actually improves off-VPN — the
+      reason this ticket exists in the first place
+
+**Dependencies**: T-004 (nord-monitor.sh)
+
+---
+
+## Phase 7: Stretch Goals (Future)
+
+---
+

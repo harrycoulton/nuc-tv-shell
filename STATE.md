@@ -8,9 +8,112 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
-**Phase 5 (visual polish) is closed.** T-022 through T-027 are done or dropped
-and have moved to `docs/TICKETS-ARCHIVE.md`; only **T-021 stays open at `[~]`**,
-and only for one reason — see "hyprglass keeps disappearing" below. Three of the
+### The week's UAT pass — 2026-08-20
+
+The user sat down and tested the seven tickets that were waiting on them, then
+handed over a list of issues from a week of real use. **Four tickets closed**,
+one reopened, **ten new tickets raised** (T-052..T-060 in `TICKETS.md`, T-061 in
+`docs/BACKLOG.md`).
+
+**Closed** — moved to `docs/TICKETS-ARCHIVE.md` with the user's verdicts:
+
+- **T-004** VPN monitor — "VPN monitor works". No systemd unit and no
+  latency-based rotation, both accepted as-is rather than built.
+- **T-021** hyprglass — **it survives a reboot.** The user confirmed they did not
+  load it by hand, and it was checked independently on a box booted at 12:30
+  that day. `system/load-hyprglass.sh` from `hyprland.start` does its job. This
+  closes the last of Phase 5.
+- **T-045** util actions — "UTIL reboot logout and poweroff all work great."
+- **T-051** GeForce NOW / Mubi VPN-free — "geforce is looking good", launched
+  from its own tile. ⚠ The user spoke only about GeForce NOW; **Mubi was not
+  separately confirmed**.
+
+**Still open from the old set**: T-028 (boot-to-shell — "isn't there yet"),
+T-047, T-050 ("revisit"), T-029, T-030. **T-048 reopened** at `[~]` — the
+bluetooth lists shipped but "selecting bluetooth devices is difficult and
+feedback isn't good". The Network half drew no complaint.
+
+**The new queue**, roughly by how much it gets in the way:
+
+| | | |
+|---|---|---|
+| T-052 | Terminal workspaces corrupt the band under the bar on arrival | consistent, and a *third* fault in a region that has been fixed twice |
+| T-053 | The PC dock's mouse controls don't work | click/minimise/close/restore; the handlers all exist, something eats the clicks |
+| T-054 | Apps from the PC workspace sometimes open on another workspace | the launch-time compositor blip, now visible in window placement |
+| T-055 | The bar doesn't take the keyboard back after rofi exits | grab handover |
+| T-056 | HDMI isn't offered as an audio output | **root-caused**, see below |
+| T-057 | The bluetooth connection popup is hard to dismiss and off-style | build it as a `Notice` |
+| T-058 | Volume keys + popup | built but **uncommitted**; the readout overflows its box |
+| T-059 | The AI terminal pane asks to trust the folder every time | drop `-e claude`, spawn a plain terminal |
+| T-060 | Polish pass on the PC space and util menu | **blocked on the above** — most of "lacks polish" is things not working |
+
+### HDMI audio: there is no HDMI sink to select (2026-08-20)
+
+The user asked why they cannot switch output to HDMI with a 3.5mm cable plugged
+in. **The util menu is not at fault.** This box has one sound card,
+`alsa_card.pci-0000_00_1f.3`, and its active profile is
+`output:analog-stereo+input:analog-stereo`. A profile exposes one output at a
+time, so while analog is active **PipeWire has no HDMI sink at all** — and the
+Audio Output list enumerates sinks, so it structurally cannot show one.
+
+The hardware is fine: `aplay -l` reports `card 0 device 3: HDMI 0 [SAMSUNG]`,
+and `pactl list cards` reports `hdmi-output-0` as available with
+`output:hdmi-stereo` profiles available. The switch is a **card profile**
+change, not a sink change:
+
+```bash
+pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-stereo+input:analog-stereo
+```
+
+Full detail and the design question (should HDMI be the boot default?) in T-056.
+
+### Uncommitted work in the tree
+
+The last commit is 2026-08-18. Sitting uncommitted since: **T-051's** files
+(`vpn-exception.sh`, `Notice.qml`, `launch-geforcenow.sh` and its tile), the
+**volume-key work** now tracked as T-058, and a **background change nobody wrote
+down** — `config.json` moved from Drape/Heatmap to **Moiré/Mono**, speed 1 to
+0.25, grain 0.5 to 0. Confirm the background change was deliberate before
+committing it.
+
+
+### GeForce NOW and Mubi now launch VPN-free (T-051 — closed 2026-08-20)
+
+Everything else on the box stays on VPN; these two get a per-launch exception
+because a real IP-based split tunnel isn't possible for either of them —
+GeForce NOW has no published fixed server ranges, Mubi's CDN ranges aren't
+published either. `vpn/vpn-exception.sh` is the new coordination point,
+sourced by both launch scripts, and `nord-monitor.sh` (which otherwise
+reconnects any disconnect within ~30s by design) was given a guard so it
+backs off during an active exception instead of fighting it.
+
+Verified live from a terminal — real `nordvpn status`, a real kill-switch
+toggle, a real exit-IP change under `curl`, and the monitor daemon actually
+restarted so it's running the patched guard, not just the old code with a new
+file on disk next to it.
+
+Also added a visible glass-toast notice (`components/Notice.qml`, same
+`GlassReveal` material as everywhere else) for the drop/restore transition,
+since the existing status block lives in `ContentGrid` and is unmapped for
+the entire time an app is actually running — it was never visible for the one
+moment this ticket is about. Building it live found two real bugs, both
+reproduced before AND after the fix, not just reasoned about: `vpn-exception.sh`'s
+reference count wasn't liveness-checked, so a holder that dies without
+reaching `end()` (crash, or a one-shot invocation with nothing left alive to
+call it) permanently wedged VPN off; and `nord-monitor.sh`'s own
+dropped-tunnel fallback reconnected the VPN but left the kill switch
+disabled, because that path pre-dates anything ever legitimately turning it
+off. Both fixed. Also: a QML signal added during Quickshell's live hot-reload
+didn't wire up until a full `pkill -x quickshell; setsid quickshell &`
+restart, despite the file watcher clearly re-scanning it — logged in T-051 so
+it doesn't cost the next person the same afternoon of blind-timing retries.
+
+**Verified from the tile on 2026-08-20** for GeForce NOW — the user's UAT
+closed T-051. ⚠ **Mubi was not separately confirmed**; it shares the same
+mechanism, but nobody has said it works.
+
+**Phase 5 (visual polish) is fully closed.** T-022 through T-027 and T-021 are
+all done or dropped and have moved to `docs/TICKETS-ARCHIVE.md`. Three of the
 six turned out to be already satisfied by earlier work and had simply never been
 marked, so the pass was mostly an audit; the real build was T-025.
 
@@ -110,7 +213,10 @@ Recorded so they are not helpfully re-added:
 Both were additions to a surface that was already finished. Worth weighing
 before proposing a third.
 
-### hyprglass keeps disappearing, and that is why T-021 is still open
+### hyprglass kept disappearing — solved, and T-021 is closed
+
+**Resolved 2026-08-20: it survives a reboot now.** Kept here because the cause
+is worth not re-deriving, and because the recovery command is useful.
 
 `hyprctl plugin list` said **"no plugins loaded"** on 2026-08-16, hours after
 this file and T-021 both recorded hyprglass as live. It is not an install
@@ -125,9 +231,9 @@ reload`, because `hyprglass.lua` returns at its nil-guard when the plugin is
 absent and would otherwise leave hyprglass on its stock `clear` preset.
 
 The load path is verified (loaded live from an agent session, no sudo, preset
-applied, `configerrors` clean). **What is NOT verified is that it comes back
-after a real restart** — that needs a Hyprland restart, which can kill a live
-Claude session on the terminal workspace, so it is the user's to run.
+applied, `configerrors` clean). **Persistence across a real reboot is now
+verified too** — checked 2026-08-20 on a box booted at 12:30 with the user
+confirming they had not loaded it by hand.
 
 ### The VPN meter was stuck at one bar (2026-08-16)
 
@@ -246,7 +352,13 @@ Three separate causes, all fixed:
 
 Nothing else is in flight from the visual pass.
 
-### In flight — Phase 6, the Util menu (2026-08-16)
+### Phase 6, the Util menu (2026-08-16, status corrected 2026-08-20)
+
+**Where this stands now**: T-045 is **closed** (the user tested reboot/logout/
+poweroff on 2026-08-20), T-046 was **rejected on sight** and is not coming back,
+T-047 is still `[U]` and T-048 has been **reopened** for the bluetooth half. New
+util work from the same UAT pass: T-056 (HDMI output) and T-057 (the bluetooth
+popup). The scoping notes below are still accurate history.
 
 The user's call: the util menu "doesn't really work that well, isn't really
 hooked up that well, and the activate isn't that good", plus a request for

@@ -1,8 +1,10 @@
 # NUC TV Shell — Tickets
 
-All tickets reference `CLAUDE.md` for the design spec.
+Open and partial tickets only. **Read `CLAUDE.md` first** (hard rules, file map)
+and **`STATE.md` second** (where the project actually is right now).
 
-**Status corrected 2026-08-13 evening** — checkboxes below were badly stale (most of Phase 2-4 was actually built and partly hardware-verified but still showed `[ ]`). See `CONTEXT.md` §2 for the full reasoning/evidence behind each status change, §3 for a ticket-numbering hazard (numbers have been informally reused across renumbering passes — always match by title, not bare number), and §6 for tonight's prioritized task list. **Read `CONTEXT.md` before starting any ticket.**
+- Completed tickets, with their verification notes: `docs/TICKETS-ARCHIVE.md`
+- Deferred / separate-project work: `docs/BACKLOG.md`
 
 ## Ticket Management
 
@@ -14,393 +16,12 @@ Each ticket has a status marker. Update this file as you work:
 - `[U]` — built, awaiting UAT (the user's own acceptance test on the TV)
 - `[!]` — blocked (note the reason)
 
-**Git workflow**: Branch per ticket (`git checkout -b t-001-repo-skeleton`), commit when acceptance criteria and tests pass, merge to main. Tag after each phase.
-
-**Running a ticket with Claude Code**:
-```
-cd ~/nuc-tv-shell
-claude
-
-> Read CLAUDE.md for the project spec and TICKETS.md for the task list.
-> I'm working on ticket T-XXX.
-```
-
-**AI**: Use Claude Code for all tickets.
-
-**Parallelisable groups** (can run in separate sessions simultaneously):
-- T-003/T-004 (VPN) alongside T-006/T-007/T-008 (Hyprland)
-- T-021 (glass shader) alongside T-014-T-019 (workspace implementations)
-- T-027 (background) alongside T-022-T-026 (visual polish)
-
----
-
-> Completed tickets live in `docs/TICKETS-ARCHIVE.md`. This file is only
-> what is still open (`[ ]`) or partially done (`[~]`).
-
-> Completed tickets: `docs/TICKETS-ARCHIVE.md`
-> Future / separate-project tickets (T-031..T-042): `docs/BACKLOG.md`
-> This file is only what is open (`[ ]`) or partial (`[~]`) on the TV shell itself.
-
-
-## Phase 0: Project & System Foundation
-
-### [-] T-002: CachyOS base install script
-
-> **DROPPED 2026-08-16, user's call.** The script is written but has never been
-> run end to end, and the only way to test it is to rebuild the box — which is
-> not going to happen for a machine that is now in daily use. Keeping it open as
-> "verify by reinstalling" was a task that would never be picked up. The script
-> stays in the repo as a record of how the box was built; it is just not a
-> tracked deliverable any more.
-
-**Description**: Write `system/setup.sh` — an idempotent install script that takes a fresh CachyOS install to a fully-packaged system ready for configuration. Must be safe to run multiple times (re-running doesn't break anything).
-
-**What to do**:
-- Read packages from `packages.txt`, install via `pacman -S --needed` (official) and `yay -S --needed` (AUR)
-- Enable systemd services: `pipewire.service`, `wireplumber.service`, `NetworkManager.service`, `nordvpnd.service`
-- Create symlinks from repo config dirs to `~/.config/` (hyprland, quickshell)
-- Set up autologin: override getty@tty1 to auto-login the current user
-- Set up `.zprofile` (or `.bash_profile`) to launch Hyprland when logging in on tty1
-- All operations idempotent (check before acting, use `--needed`, etc.)
-- Script logs each step to stdout
-
-**Acceptance criteria**:
-- [ ] Script runs without error on fresh CachyOS — **written, NOT yet run.** Claude Code doesn't have passwordless sudo in this session, so the script is authored and idempotent-by-design but unverified end-to-end. Run it yourself: `bash ~/nuc-tv-shell/system/setup.sh`.
-- [ ] All packages from `packages.txt` are installed
-- [ ] `systemctl is-enabled pipewire wireplumber NetworkManager nordvpnd` all show "enabled"
-- [ ] `~/.config/hyprland` symlinks to repo's `hyprland/` dir — **path corrected to `~/.config/hypr`**, the real path this Hyprland install reads (see T-001 note). The script also backs up any existing real config before symlinking rather than clobbering it, since `~/.config/hypr` currently holds live working config, not a placeholder.
-- [ ] `~/.config/quickshell` symlinks to repo's `quickshell/` dir
-- [ ] Autologin configured for tty1
-- [ ] `.zprofile` contains Hyprland launch on tty1
-- [ ] Running the script a second time produces no errors or changes
-
-**Status 2026-08-13**: script content complete at `system/setup.sh`, sourcing `system/packages.txt` and `system/autologin.conf`. Left at `[~]` until you've actually run it and the acceptance criteria above are re-checked.
-
-**Update, after you ran the raw commands by hand**: caught two real bugs by checking the live system —
-- `pipewire`/`wireplumber`/`pipewire-pulse` are **user** systemd services (`systemctl --user`), not system ones. `sudo systemctl enable pipewire` silently no-ops ("not-found"). Fixed in `setup.sh`.
-- `hyprglass` and `hyprfx` **are not AUR packages** — `yay -Ss` returns nothing for either. They're Hyprland plugins installed via `hyprpm add <git-url>`, Hyprland's own plugin manager. Removed from `packages.txt`, added `system/setup-hyprpm.sh`. `hyprpm list` needs a privileged first-run to create its state store — hasn't been tried yet (needs sudo).
-- `hyprglaze` and `hyprshade` *did* install fine from AUR as-is.
-- `nordvpnd` wasn't enabled and the user wasn't in the `nordvpn` group yet — expected, that's the manual login step from T-003.
-
-**Tests**:
-```bash
-# Run the script
-bash system/setup.sh
-
-# Check all packages installed
-while read pkg; do
-  pacman -Q "$pkg" 2>/dev/null || yay -Q "$pkg" 2>/dev/null || echo "MISSING: $pkg"
-done < system/packages.txt
-
-# Check services
-systemctl is-enabled pipewire wireplumber NetworkManager nordvpnd
-
-# Check symlinks (note: real path is ~/.config/hypr, not ~/.config/hyprland)
-ls -la ~/.config/hypr ~/.config/quickshell
-
-# Check autologin
-cat /etc/systemd/system/getty@tty1.service.d/autologin.conf
-
-# Check zprofile
-grep -q "Hyprland" ~/.zprofile && echo "OK" || echo "MISSING"
-
-# Idempotency: run again
-bash system/setup.sh
-echo "Exit code: $?"
-```
-
-**Dependencies**: T-001
-
----
-
-
-
-## Phase 1: VPN & Network
-
-### [U] T-004: VPN quality monitoring & auto-rotate daemon
-
-> **Marked for UAT 2026-08-16 — and specifically because its measurement was
-> rewritten today, so it needs a real-world look rather than my word for it.**
->
-> Working: the daemon runs, the tunnel is up, the kill switch holds, BBC-blocked
-> exits rotate automatically (with the Kodi-playing and back-off rails), and the
-> latency reading is now correct — it had been reporting ~10x reality, which
-> pinned the meter at one bar. It now reports 31-36ms against a measured
-> 30.7-40.9ms.
->
-> Two sub-items from the original ticket are still genuinely absent, and both
-> are judgement calls rather than bugs:
-> - **No systemd unit.** It is started from Hyprland's autostart, so it lives
->   and dies with the graphical session. On an appliance that is only useful
->   while the shell is up, that is arguably correct — but it does mean no VPN
->   monitoring at a TTY.
-> - **No latency-based rotation.** Rotation is BBC-driven only. Nothing has
->   asked for latency-driven rotation in practice.
->
-> If both of those are fine as they are, this is DONE rather than UAT.
-
-**Description**: NordVPN doesn't auto-rotate when connection quality degrades. Build a lightweight monitoring daemon that checks latency/packet loss every 30s and triggers a server rotation if quality drops. Writes connection status to a JSON file that Quickshell reads for the UI.
-
-**What to do**:
-- Write `vpn/nord-monitor.sh`:
-  - Loop every 30s
-  - Ping a reliable target (e.g., `1.1.1.1`) 5 times, capture avg latency and packet loss
-  - If avg latency > 150ms OR packet loss > 5% for 3 consecutive checks: trigger rotation
-  - Rotation: `nordvpn disconnect && sleep 2 && nordvpn connect uk` (NordVPN picks best available)
-  - Parse `nordvpn status` output into structured data
-  - Write `/tmp/vpn-status.json` atomically (write to temp file, then `mv`)
-  - Log events to journald (via `logger` or stdout with systemd)
-- Write `vpn/nord-monitor.service` (systemd unit):
-  - `Type=simple`, `Restart=always`, `RestartSec=5`
-  - `After=nordvpnd.service`
-- Add service enablement to `system/setup.sh`
-
-**Status JSON format**:
-```json
-{
-  "connected": true,
-  "server": "uk1234.nordvpn.com",
-  "city": "London",
-  "ip": "185.x.x.x",
-  "technology": "NordLynx",
-  "latency_ms": 42,
-  "packet_loss_pct": 0,
-  "consecutive_failures": 0,
-  "last_rotate": null,
-  "timestamp": "2026-08-11T14:30:00Z"
-}
-```
-
-**Acceptance criteria**:
-- [ ] `nord-monitor.service` runs and stays running
-- [ ] `/tmp/vpn-status.json` exists, updates every ~30s, and is valid JSON
-- [ ] Status JSON correctly reflects `nordvpn status` output (server, city, IP match)
-- [ ] Latency measurement is accurate (within ~10ms of manual ping)
-- [ ] Rotation triggers when quality degrades (testable by throttling)
-- [ ] After rotation, status JSON updates with new server info
-- [ ] Service auto-restarts if killed
-
-**Tests**:
-```bash
-# Verify service running
-systemctl is-active nord-monitor
-
-# Verify JSON output
-cat /tmp/vpn-status.json | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-assert 'connected' in d, 'missing connected field'
-assert 'server' in d, 'missing server field'
-assert 'latency_ms' in d, 'missing latency_ms field'
-assert isinstance(d['latency_ms'], (int, float)), 'latency not a number'
-print('JSON schema OK')
-print(json.dumps(d, indent=2))
-"
-
-# Verify updates (watch for timestamp changes)
-watch -n5 'cat /tmp/vpn-status.json | python3 -m json.tool | head -3'
-
-# Verify latency accuracy
-MONITOR_LATENCY=$(python3 -c "import json; print(json.load(open('/tmp/vpn-status.json'))['latency_ms'])")
-ACTUAL_LATENCY=$(ping -c 5 1.1.1.1 | tail -1 | awk -F'/' '{print $5}')
-echo "Monitor: ${MONITOR_LATENCY}ms, Actual: ${ACTUAL_LATENCY}ms"
-
-# Test resilience
-sudo systemctl kill nord-monitor
-sleep 10
-systemctl is-active nord-monitor
-# Should show "active" (auto-restarted)
-
-# Test rotation (simulate by adding latency with tc, or just verify the logic)
-# Manual: nordvpn connect uk, note server name, then check after forced rotation
-```
-
-**Dependencies**: T-003
-
----
-
-
-
-## Phase 2: Hyprland Base Config
-
-### [U] T-021: Glass material via hyprglass + ambient background via hyprglaze
-
-> **UAT: does hyprglass survive a reboot?** Everything else on this ticket is
-> settled — the plugin is loaded and tuned right now, `system/load-hyprglass.sh`
-> runs from `hyprland.start` to put it back, and the hyprglaze half is dropped.
-> The one unproven claim is persistence. After the next boot:
-> `hyprctl plugin list` must name hyprglass.
-
-> ## ⚠ It was live, and then it was not — read this first (2026-08-16)
->
-> **hyprglass does not survive a Hyprland restart, and for several hours this
-> ticket said it was live while `hyprctl plugin list` reported "no plugins
-> loaded".** The install is real and `hyprpm`'s own state.toml still says
-> `enabled = true` — but nothing ACTS on that record at compositor start. The
-> plugin was only ever in the compositor because someone ran `hyprpm reload` in
-> that session, and a restart quietly took it away again.
->
-> This is the same manager-says-yes / compositor-says-no failure this ticket was
-> already written about, in a new form. `hyprpm list` is not evidence.
-> **`hyprctl plugin list` is.**
->
-> **Fixed** by `system/load-hyprglass.sh`, called from `hyprland.start` in
-> `config/autostart.lua`. It uses `hyprctl plugin load` on the .so hyprpm
-> already built — NOT `hyprpm`, which needs sudo and must never be run from an
-> agent session (CLAUDE.md hard rule 1). Then `hyprctl reload`, because
-> `hyprglass.lua` returns at its own nil-guard when the plugin is absent, so
-> without re-evaluating the config the plugin runs on its stock `clear` preset
-> and looks loaded while doing almost nothing.
->
-> **Still to verify: that it actually comes back after a real restart.** Proving
-> that needs a Hyprland restart, which can kill a live Claude session on the
-> terminal workspace, so it was deliberately left to the user. The load path
-> itself IS verified — the plugin was loaded from an agent session this way, with
-> no sudo, and the tuned preset applied (`hyprctl configerrors` clean).
->
-> **hyprglaze: dropped.** The other half of this ticket is not being done. The
-> ambient background it would provide has been a Quickshell shader
-> (`animated_background.frag`) the whole time and is already the shell's biggest
-> GPU cost — installing a second plugin to do a job that is already done, on an
-> Iris Plus 640, is a straight loss. See T-027.
->
-> ---
->
-> **hyprglass is LIVE as of 2026-08-16.** The user installed it by hand; the
-> compositor confirms it:
->
-> ```
-> $ hyprctl plugin list
-> Plugin hyprglass by Hyprnux:
->         Version: 1.0.0
->         Description: Apple-style Liquid Glass effect
-> ```
->
-> First impression from the user: the terminal panes "instantly looked better
-> and glassier". `hyprland/config/hyprglass.lua` needed no edit — it was already
-> written and guarded, and started applying the moment the plugin loaded.
->
-> **What this ticket still owes**: hyprglaze (the ambient background) is not
-> installed and may not be needed at all — the animated background is a
-> Quickshell shader and has been the whole time. Decide whether to drop that
-> half of the ticket rather than installing a second plugin to do a job that is
-> already done. The performance criteria below are also unmeasured now that the
-> plugin is actually running; blur is the #1 cost lever on this iGPU.
->
-> **Before this**: `hyprctl plugin list` returned "no plugins loaded" and
-> `~/.local/share/hyprpm` did not exist, so the whole of `hyprglass.lua` had
-> been returning at its own nil-guard since it was written on 2026-08-15 — the
-> guard doing its job, with nothing in the repo saying so. Every glass surface
-> on screen was, and inside the grid still is, Quickshell-side.
-
-**How it was installed — hyprpm needs sudo, so this is a user-run sequence**
-(verified against the plugin's README, <https://github.com/hyprnux/hyprglass>):
-
-```bash
-hyprpm update                                        # headers for the RUNNING Hyprland
-hyprpm add https://github.com/hyprnux/hyprglass
-hyprpm enable hyprglass
-hyprpm reload
-```
-
-**Then verify it actually loaded** — this is the whole point, and the step that
-was missed last time. Note the two different tools: `hyprpm` is the plugin
-*manager* and does the install, `hyprctl` asks the *running compositor* what it
-actually has. `hyprpm list` only reports the manager's own bookkeeping, and the
-two disagreeing is exactly the failure mode this ticket recorded:
-
-```bash
-hyprctl plugin list     # must name hyprglass; "no plugins loaded" means it did not
-```
-
-Notes, in the order they are likely to bite:
-
-- **Each hyprglass release targets one Hyprland API version.** This box is
-  **0.56.2**. If the build or load complains about a version/hash mismatch, the
-  documented escape is `HYPRGLASS_SKIP_VERSION_CHECK=1` — but it has to be in
-  **Hyprland's own environment**, not the shell you type in, so it goes in the
-  compositor's env, not in front of the command.
-- **`hyprland/config/hyprglass.lua` is already written and already guarded**
-  (`if not hl.plugin or not hl.plugin.hyprglass then return end`, which matches
-  the pattern the plugin's README asks for). Nothing needs editing — the moment
-  the plugin loads, that file starts applying. A `hyprctl reload` after is
-  enough.
-- **Wind the blur back if the shell drops frames.** That file sets
-  `blur_strength = 3.0` with `blur_iterations = 3`, above the plugin's own
-  2.0/3 defaults, on an Iris Plus 640 driving 1440p. The two multiply into the
-  real cost and blur is the #1 lever in CLAUDE.md's optimisation order.
-- **It will not glass the util menu's rows**, and that is not a fault to chase.
-  hyprglass works per SURFACE; the whole util page lives inside the single
-  `nuc-tv-shell-grid` layer surface, which `hyprglass.lua` deliberately
-  excludes (glassing it would frost the entire screen). What it *will* glass:
-  the selector bar's pill, the ws4 dock, Rofi, the terminal panes, and app
-  windows — which is what T-025 benefits from.
-
-**Description**: Install and configure the Hyprland plugin stack for the visual identity. The glass material is handled by **hyprglass** (compositor-level blur/refraction/diffraction on transparent windows) and the animated background by **hyprglaze**. This replaces custom QML shaders for these effects — the compositor handles it, Quickshell just needs transparent surfaces.
-
-**What to do**:
-- Install **hyprglass** (`https://github.com/hyprnux/hyprglass`):
-  - Follow repo install instructions (likely Hyprland plugin or AUR)
-  - Configure: blur radius, refraction strength, diffraction/ribbed effect
-  - Ensure it applies to Quickshell's layer-shell surfaces (tiles, selector bar)
-  - Quickshell surfaces must be transparent (semi-transparent backgrounds) so hyprglass can apply blur/refraction to what's behind them
-  - Tune for the aesthetic: dark tint, subtle ribbed distortion, soft edges
-- Install **hyprglaze** (`https://github.com/slastra/hyprglaze`):
-  - Write a simple ambient background shader: slow-drifting noise in dark khaki/green tones on near-black
-  - This replaces a static wallpaper — the background is alive with faint smoke/fog movement
-  - Configure live reload so you can tweak without restarting
-  - Keep the shader SIMPLE for performance (slow noise drift, no particles, no multi-pass)
-- Install **hypr-shader-preview** (`https://github.com/h-banii/hypr-shader-preview`):
-  - Use this to test shaders in a browser before deploying to the NUC
-- Update Quickshell surfaces:
-  - Tiles: semi-transparent dark background (rgba, not solid) so hyprglass blur shows through
-  - Selector bar: same treatment
-  - The "glass" look comes from hyprglass processing these transparent surfaces, not from QML shaders
-- Profile the combination: hyprglass + hyprglaze + Quickshell overlay running simultaneously
-
-**Acceptance criteria**:
-- [ ] Tiles have visible frosted glass effect (blur/refraction of background visible through them)
-- [ ] Ribbed/diffraction distortion is subtle but noticeable
-- [ ] Selector bar has the same glass treatment
-- [ ] Animated background shows slow-drifting dark smoke/fog
-- [ ] Glass effect tinted correctly with palette colors
-- [ ] All three layers (background + glass + Quickshell) running simultaneously at 60fps
-- [ ] Idle GPU usage with full stack: < 20%
-- [ ] hyprglass parameters (blur, refraction) are tunable without rebuild
-
-**Tests**:
-```bash
-# Verify plugins loaded
-hyprctl plugins list
-# Should show hyprglass
-
-# Verify glass effect (manual):
-# Quickshell tiles should show blurred/refracted background through them
-# Move content behind tiles — blur should be visible
-
-# Verify animated background
-# Background should show subtle slow movement (not static)
-
-# Performance — idle
-intel_gpu_top &
-sleep 30
-kill %1
-# GPU usage should be < 20%
-
-# Performance — navigation
-intel_gpu_top &
-# Navigate tiles rapidly for 30s
-kill %1
-# GPU usage should stay reasonable, no frame drops
-
-# Performance — all layers stacked
-# hyprglass + hyprglaze + Quickshell visible
-# Should maintain 60fps
-```
-
-**Dependencies**: T-012
-
----
+**Git workflow**: branch per ticket (`git checkout -b t-053-pc-dock-mouse`),
+commit when the acceptance criteria pass, merge to main.
+
+⚠ **Ticket numbers have been reused** across informal renumbering passes. Always
+resolve a `T-0XX` against a **title in this file**, never a bare number from an
+older doc or from memory. See `STATE.md`'s "Ticket-number hazard".
 
 ### T-022 .. T-027 — done, see `docs/TICKETS-ARCHIVE.md`
 
@@ -691,179 +312,27 @@ the writes and in the QML.**
 
 ---
 
-### [U] T-045: Util menu — make every action actually work
+### [~] T-048: Network and Bluetooth as usable lists
 
-> **UAT.** The known-broken things were fixed: every `settings.sh get` returns
-> live JSON, `hyprctl keyword` was replaced with `hyprctl eval` (the former
-> answers "keyword can't work with non-legacy parsers" and exits 0, so every
-> System and Display write had silently never applied), and the two-press
-> arm/confirm gate works — exercised directly on 2026-08-16. What is left is
-> the couch test: sit down and try each section.
-
-**Description**: Several util actions are dead or double-fire. Fix them, and
-prove each one from a terminal before believing the UI.
-
-**Built and hardware-verified 2026-08-16** (commit `3d10322`). All eight bugs
-below are fixed, plus a ninth found on the way that was bigger than any of
-them: **`hyprctl keyword` does not work on this build** — it answers "keyword
-can't work with non-legacy parsers. Use eval." and exits 0, so the entire
-System section and all of Display had never applied anything. Now
-`hyprctl eval 'hl.config({...})'`, each verified against `hyprctl getoption`.
-
-**Still open, and only the user can close it**: `reboot`, `poweroff` and
-`logout` are deliberately untested — the user is verifying those by hand.
-`logout` was corrected to `hl.dsp.exit()`; the `hyprctl dispatch exit` form
-provably does nothing (it evaluates as `hl.dispatch(nil)`).
-
-**The bugs, in severity order**:
-
-1. **The confirm gate can never be satisfied — the whole Power section is
-   dead.** `handleKey()` starts with `armed = ""` on *every* keypress, then
-   calls `activateRow()`, which arms on `armed !== r.action`. So the second
-   Enter clears the arm before re-checking it and just re-arms. Reboot, Shut
-   down and Log out can be pressed forever and never fire. Fix by clearing
-   `armed` on *navigation* keys only, never on the activate key, and give the
-   armed state a timeout so it does not stay hot indefinitely.
-
-2. **"Reload shell" is a documented no-op.** `do_system reload-shell` runs
-   `touch .../shell.qml`, and `CLAUDE.md` records that touch does **not** reload
-   Quickshell — it logs "Ignoring file change with unchanged content". Replace
-   it with the IPC call (`nav reload` was added to `shell.qml`'s IPC handler on
-   2026-08-16, currently uncommitted) or a real restart, and see T-046 which
-   needs the same primitive.
-
-3. **Wallpaper actions apply twice.** `act()` cycles the value in QML *and*
-   calls `nav.saveConfig()`, then falls through and runs
-   `settings.sh do wallpaper <action>`, whose python cycles the same value again
-   and rewrites `config.json`. The reply is then fed back through
-   `nav.setBackground()`. So one press of "Plate / Pattern" advances two steps,
-   and `saveConfig()` + the script both write the file while `FileView`
-   `watchChanges` is watching it. **Pick one owner.** The QML path is the live
-   one (it updates the shader instantly), so make the wallpaper section skip the
-   backend `do` entirely and let `saveConfig()` be the only writer.
-
-4. **One shared `Process` means a background refresh kills an in-flight
-   action.** `getProc` serves both `get` and `do`, and the 5-second refresh
-   `Timer` sets `getProc.running = false` to restart it. A bluetooth scan blocks
-   for 8s (`bluetoothctl --timeout 8 scan on`), so the timer reliably kills it
-   mid-scan and the row sits on "scanning…" until something else answers. Use a
-   separate `Process` for actions, and suspend the poll while one is in flight.
-
-5. **First press of "Corner rounding" jumps to 0.** Steps are `[0, 8, 16, 24]`
-   and the live value is `18` (from `decorations.lua`), so `indexOf` returns -1
-   and the cycle starts from the beginning. Snap to the nearest step first, the
-   way the wallpaper cycles already do.
-
-6. **"Window gaps" shows the raw hyprland css string** — `0 0 0 0`. Format it.
-
-7. **`logout` is unverified.** `do_power logout` was changed (uncommitted) from
-   `hyprctl dispatch "hl.dsp.exit()"` to `hyprctl dispatch exit`. `CLAUDE.md`
-   rule 7 says the string dispatch form silently no-ops on this Lua build, but
-   that was established for `workspace N`, not for `exit`. **Verify which form
-   actually exits, and do it last** — it kills the session, terminals included.
-
-8. **Wi-Fi cannot connect to an unsaved secured network.** `do_network connect`
-   falls through to `nmcli device wifi connect <ssid>` with no password, which
-   fails silently; `connect-with-password` exists but reads `${5:-}` while
-   `act()` only ever passes four arguments, so it is unreachable. Either wire up
-   an on-screen keyboard or make the row say plainly that the network must be
-   saved first — a button that silently does nothing is worse than an absent one.
-
-**Acceptance criteria**:
-- [ ] Every row in every section either performs its action or is visibly inert
-- [ ] Power: two presses of Reboot reboots; one press does not
-- [ ] "Reload shell" visibly reloads Quickshell (bar and grid re-materialise)
-- [ ] One press of any wallpaper cycle advances exactly **one** step
-- [ ] A bluetooth scan completes and lists devices; the 5s poll does not kill it
-- [ ] Corner rounding cycles 18 → 24 → 0 → 8 → 16, not 18 → 0
-- [ ] Window gaps renders as a number
-- [ ] `logout` is either confirmed working or removed, not left ambiguous
-- [ ] No `config.json` write races — the file is only ever written by one path
-
-**Tests**:
-```bash
-# Backend, from a terminal, before touching the UI:
-for s in audio network bluetooth vpn display system power wallpaper; do
-  echo "--- $s"; ./system/settings.sh get $s; done
-
-# Wallpaper single-step: read, act once, read again
-./system/settings.sh get wallpaper | python3 -c "import json,sys;print(json.load(sys.stdin)['variant'])"
-
-# Then drive the real page — arrow keys via IPC, per CLAUDE.md, and screenshot.
-# Do NOT trust the IPC alone: it bypasses the keyboard grab entirely, so a
-# passing IPC run does not prove the remote works. Ask the user to press a key.
-```
-
-**Dependencies**: none
-
----
-
-### [-] T-046: Util menu — Power / Reboot / Reload Quickshell action row
-
-> **NOT DOING — built 2026-08-16 and rejected on sight.** The user's words, on
-> seeing it running: "these buttons aren't cool i don't like them, remove and
-> continue". Reverted the same minute; nothing of it remains in the tree.
+> **REOPENED 2026-08-20 — the user's UAT: "48 let's come back to", and the
+> bluetooth half drew fresh complaints in the same pass:**
 >
-> It was built to the spec below and worked — three glass pills on the shared
-> reveal curve, `column = -1` as a third nav position, arrow navigation in and
-> back out to the bar, the two-press arm/confirm with the armed state changing
-> HUE rather than brightness, and the cursor published through `nav.utilCursor`
-> so a headless check could see which destructive row was focused. The
-> navigation was verified by IPC (arrows only, never an activate key). So the
-> objection is to the IDEA of a button strip up there, not to an implementation
-> detail — do not rebuild it in a different style hoping that lands better.
+> - *"selecting bluetooth devices is difficult and feedback isn't good. It
+>   should be intuitive to use."*
 >
-> **The Power section in the category list is unaffected** and is still the way
-> to reboot or shut down. `system/reload-shell.sh` already existed and is still
-> wired to the System section's "Reload shell" row; it was never part of this.
+> So the drill-down lists shipped under this ticket did not land. Before
+> rebuilding anything, sit with the user or get specifics — "difficult" and
+> "feedback isn't good" are two different faults (one is navigation, the other is
+> the page not saying what it did) and the second overlaps T-047 heavily.
+> **The Network half was not complained about** and may be fine; scope this to
+> bluetooth unless the user says otherwise.
 >
-> Second UI element the user has rejected in one session (the T-024 VPN dot was
-> the other). Both were additions to a surface that was already finished. Worth
-> taking as a signal before adding a third.
+> The connection popup is split out as **T-057** — it is a separate surface.
+>
+> ⚠ Unchanged and still true: when testing Network, read `nav dump`'s
+> `util.focusedRow` before pressing Enter. The Wi-Fi toggle is row 0 and this box
+> has already dropped the user's own connection twice that way.
 
-
-**Description**: The user's request, 2026-08-16: a row of **Power, Reboot and
-Reload Quickshell** buttons along the top of the util page. These are the three
-things wanted most often from the couch and they are currently buried nine rows
-down a category list (and Power is dead — T-045).
-
-**What to do**:
-- A horizontal row of three glass pills across the top of the util content area,
-  above the category column and the controls panel, on `Theme.contentTopPx()`.
-- Same material language as everything else: `LiquidGlass` pills over the shared
-  backdrop, `Mercury` as the selection body, `GlassReveal` droplet materialise
-  with the row staggered *before* the categories. Do not invent a new focus
-  treatment — a hard ring competing with the mercury is exactly what was removed
-  from the bar (see `STATE.md`).
-- Navigation: the row is a third column position. Up from the top of the
-  category column enters the action row; Up from the action row hands back to
-  the selector bar (currently that is what the category column does). Left/Right
-  move along the row.
-- **Every one of these is destructive**, so all three take the same
-  two-press arm/confirm as the Power section, and the arm must actually work —
-  land T-045 first or fix the arm here.
-- Reboot and Shut down reuse `settings.sh do power`. "Reload Quickshell" needs a
-  real reload, not `touch` — the `nav reload` IPC handler, or
-  `pkill -x quickshell; setsid quickshell &`. Note that a config reload does
-  **not** re-apply layer-surface creation properties; only a restart does.
-- The Power section in the category list stays. This is a shortcut, not a move.
-
-**Acceptance criteria**:
-- [ ] Three pills across the top, in the shell's glass language, materialising
-      on the shared reveal curve
-- [ ] Arrow navigation reaches them and hands back to the bar above
-- [ ] Each requires two presses and shows an armed state
-- [ ] Reboot reboots; Power shuts down; Reload Quickshell brings the shell back
-      with its layer surfaces mapped (`hyprctl layers | grep nuc-tv-shell-bar`)
-- [ ] They do not overlap the terminal panes' top edge on other workspaces
-- [ ] **Verified from the physical remote**, not only over IPC — grep the
-      quickshell log for `RII-KEY-DETECTED`
-
-**Dependencies**: T-045 (the arm/confirm fix)
-
----
-
-### [U] T-048: Network and Bluetooth as usable lists
 
 > **UAT.** Drill-down lists with per-item submenus are built and shipped
 > (`6f6c0e9`), along with a separate scanning page and the Loading flash fix.
@@ -1144,5 +613,322 @@ what a row will do or whether it did it.
 
 ---
 
-## Phase 7: Stretch Goals (Future)
 
+## Phase 7: Couch findings, 2026-08-20
+
+Raised by the user in one pass after a week of real use, and ordered roughly by
+how much they get in the way. Everything here is a from-the-sofa report; the
+diagnosis under each is a **lead** unless it says "verified" or "confirmed".
+
+---
+
+### [ ] T-052: Terminal workspaces corrupt the upper quarter on arrival
+
+**The user's words**: "terminal issues when switching to terminal workspaces.
+They consistently bug out graphically in the upper quarter (below the bar)."
+**Consistent**, not intermittent, and specifically the band under the selector
+bar.
+
+**Why this is not simply one of the old fixes coming undone**: `STATE.md`
+records two past faults in exactly this region and both are believed live —
+
+- the grid layer surface was pushed down by the bar's exclusive zone and drew a
+  misaligned, differently-scaled duplicate of the background (the "top bar
+  distortion"), fixed with `exclusionMode: ExclusionMode.Ignore` on `gridWindow`;
+- the panes flashed to the top of the screen on a switch, fixed by reserving the
+  exclusive zone early (keyed to the selected workspace) and releasing it late
+  (keyed to the displayed one).
+
+So this is either a **third** cause in the same band or a regression of one of
+those. Don't re-apply either old fix blind — in particular **do not add an
+`exclusiveZone` back to `gridWindow`**, which re-introduces the 179px offset.
+
+**What to do**:
+- Reproduce with a **burst** of `grim` captures across a Media -> Terminal
+  switch. A single capture is ~250ms and too slow to catch it (CLAUDE.md).
+- Poll `hyprctl clients` and `hyprctl layers` across the same switch; check
+  whether any pane or layer is transiently at the wrong y or height.
+- Suspects, cheapest first: `WindowReveal`'s hole geometry against the panes'
+  real rects (they come from `window-manager.sh list` and are cached in
+  `nav.paneRectCache` — a stale entry puts the hole in the wrong place); the
+  bar's dimmed-height animation racing the exclusive-zone change; the backdrop's
+  own scaling.
+
+**Acceptance**: switch into and out of both terminal workspaces ten times with
+no visible corruption in the band under the bar.
+
+---
+
+### [ ] T-053: The PC dock's mouse controls don't work
+
+**Three reports from the user that are probably one bug**:
+
+- "minimising and reopening tabs in the pc area. I can't click on them to reopen
+  them, they seem to close."
+- "If I press home with chrome open, I struggle to reopen it."
+- "When I mouse over the open programs, the minimise and close buttons don't
+  work."
+
+**What the user wants the dock to be**, in their own terms:
+
+1. Click a program in the taskbar and it opens/focuses.
+2. However many are open, they resize to fit the window.
+3. Minimise minimises; clicking the minimised item reopens it.
+4. Close closes it.
+5. **Home minimises everything** rather than leaving windows stranded.
+
+**Read this before touching code — most of it is already built:**
+
+- **The handlers exist.** `PCTaskbar.qml` wires pill-click -> `nav.focusApp`,
+  minimise -> `nav.minimizeApp`, close -> `nav.closeApp`, and the minimised tray
+  has restore and close. Each button's `onClicked` sets `mouse.accepted = true`.
+  This is **not** a missing feature — something eats the clicks, or the wrong
+  action runs.
+- **Pointer input should be reaching the surface**: `shell.qml:867` sets the
+  taskbar window's mask to `null` on the PC workspace (interactive) and to a
+  click-through Region elsewhere. Confirm that at runtime rather than trusting
+  the binding.
+- **Prime suspect — a layer above it eats the clicks.** `gridWindow` is only
+  masked click-through when
+  `nav.isTerminalWorkspace || contentHidden || nav.revealingWindow`
+  (`shell.qml:715`). On the PC workspace with the grid still up, the grid is
+  interactive and sits over the dock. That fits the symptom exactly.
+- **Minimise/restore itself is sound.** `window-manager.sh` parks on
+  **workspace 99**, not `special:minimized` (UX-004 — special workspaces are a
+  one-way trip on this build), and every targeted move is a single Lua
+  expression that re-reads the active window and refuses to move the wrong one.
+  ⚠ **Two stale comments say otherwise and will mislead you**:
+  `system/window-manager.sh:7` and `PCTaskbar.qml:274` both still say
+  "special:minimized". Correct them while you are in there.
+- **"They seem to close" is worth taking literally.** Check whether a click on a
+  pill reaches `closeApp` instead of `focusApp` — a hit-test problem inside the
+  pill is a different bug from a dead surface.
+
+**Verify with the log, not by reasoning.** Every handler already `console.log`s
+("Dock: app pill clicked", "Dock: minimize/toggle clicked", "Dock: close
+clicked"). Read the qslog and see which fires, if any. That one observation
+splits "clicks never arrive" from "the wrong action runs".
+
+**Item 2 (windows resize to fit) is separate work** from the click bug and may
+deserve its own ticket once clicking works — the PC workspace has no tiling
+policy today.
+
+**Acceptance**: from the couch — open three apps, click each in the dock to
+raise it, minimise and restore each from the tray, close one, then press Home
+with all of them open and find them all minimised and restorable.
+
+**Blocks**: T-060.
+
+---
+
+### [ ] T-054: Apps launched from the PC workspace sometimes open elsewhere
+
+"Sometimes opening apps from the pc tab opens them in other spaces."
+
+**Lead, and a strong one.** `STATE.md`'s launch-flash investigation found that
+`launching` drops the keyboard grab before the app starts, Hyprland must then
+hand focus to some real window, and the only ones alive are the terminals — so
+**the compositor genuinely wanders to workspace 5 during a launch**. That was
+fixed for the *display* (`syncWorkspace()` ignores workspace events while
+`launching` or `revealingWindow` is set) but the compositor still blips. A window
+mapping during the blip with no rule pinning it lands wherever the compositor
+currently is. "Sometimes" fits — it only reproduces when a window already exists
+on another workspace.
+
+**What to do**:
+- Get the app list from the user. If it is only apps launched through the PC
+  workspace's own launcher (`system/app-launcher.sh` / rofi) rather than through
+  tiles, that is a different code path — and that script hardcodes the PC
+  workspace number.
+- Prefer a **window rule** pinning the app over a timing fix
+  (`hyprland/config/windowrules.lua`). ⚠ An unknown window-rule key fails
+  **silently** on this build (CLAUDE.md rule 7), and `STATE.md` already flags the
+  existing rules as "derived from docs, not captured from live `hyprctl
+  clients`" — so capture the real class rather than deriving the regex.
+- Or spawn with an explicit `[workspace N silent]` prefix, which
+  `terminal-layout.sh` already does via `spawn_silent`.
+
+**Acceptance**: launch each PC-workspace app ten times with windows already open
+elsewhere; every one lands on the PC workspace.
+
+---
+
+### [ ] T-055: The bar doesn't take control back after rofi exits
+
+"needing to click on waybar to control it again after exiting rofi."
+
+("waybar" here means the **selector bar** — there is no Waybar on this box. The
+name survives from the user's own 2026-08-15 note, quoted in `shell.qml:328`.)
+
+**This is a keyboard-grab handover bug — the project's classic trap.** Quickshell
+holds an exclusive grab in SELECTOR/GRID state and releases it in `app_running`.
+rofi takes the keyboard while up; when it exits, nothing tells the shell to take
+the grab back, so arrows go nowhere until a click re-focuses the surface.
+
+**What to do**:
+- Find where rofi is launched (`system/app-launcher.sh`; `NavigationController`
+  also guards a `pkill -x rofi` to the PC workspace) and re-assert the grab on
+  its exit rather than on a click.
+- ⚠ **`hyprctl activewindow` is not a grab probe.** It reports the last-focused
+  *window*, which is orthogonal to whether a layer surface holds the keyboard.
+  It has already produced two wrong conclusions on this project.
+- ⚠ **Verify with the physical remote, not with `nav key` IPC.** The IPC bypasses
+  the Wayland grab entirely and will pass while the remote does nothing. The only
+  proof is `RII-KEY-DETECTED` in the qslog. If it can't be settled from the
+  session, hand it to the user to press a key — don't claim it works.
+
+**Acceptance**: open rofi, escape out, and drive the bar with the physical remote
+with no click in between, confirmed by `RII-KEY-DETECTED`.
+
+---
+
+### [ ] T-056: HDMI is not offered as an audio output
+
+"I have a 3.5mm audio cable plugged in — why is it that I can't change the
+output to hdmi? Why aren't those devices available?"
+
+**Root cause found 2026-08-20, and it is not a UI bug.**
+
+The box has exactly one sound card, `alsa_card.pci-0000_00_1f.3`, and its
+**active profile is `output:analog-stereo+input:analog-stereo`**. On this card a
+profile exposes one output at a time, so while the analog profile is active
+**there is no HDMI sink in PipeWire at all** — `pactl list short sinks` returns
+only the analog output and the WiiM. The util menu's Audio Output list
+enumerates *sinks*, so it structurally cannot show HDMI. Nothing is wrong in the
+QML; the device genuinely isn't there to list.
+
+The hardware is fine and the TV is present:
+
+- `aplay -l` shows `card 0: PCH, device 3: HDMI 0 [SAMSUNG]` — the TV is on HDMI 0.
+- `pactl list cards` reports port `hdmi-output-0: HDMI / DisplayPort` as
+  **available**, and profiles `output:hdmi-stereo` and
+  `output:hdmi-stereo+input:analog-stereo` as **available: yes**.
+- HDMI 2 and 3 report "not available" — nothing plugged into them, as expected.
+
+**The switch that actually works** (no privilege needed):
+
+```bash
+pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-stereo+input:analog-stereo
+```
+
+Use the `+input:analog-stereo` form so the microphone input survives the switch.
+
+**What to do**:
+- Teach `settings.sh`'s audio section to offer **card profiles alongside sinks**
+  in the Audio Output list, so "HDMI (TV)" and "Headphones (3.5mm)" both appear
+  and choosing one sets the *profile* rather than the default sink.
+- Resolve the card **by name, never by index**. ⚠ T-050 found this device's node
+  ID changes when it suspends; the same discipline applies here.
+- Keep the WiiM working through the existing sink path — this adds a second kind
+  of entry to the same list, it does not replace it.
+- The user's actual goal is TV sound. Worth asking whether **HDMI should be the
+  boot default** with analog as the deliberate choice, rather than the reverse.
+
+**Acceptance**: with the 3.5mm cable still plugged in, pick HDMI from the util
+menu and hear audio from the TV; pick Headphones and hear it from the jack.
+
+**Dependencies**: shares the Audio Output list with T-050.
+
+---
+
+### [ ] T-057: The bluetooth connection popup is hard to dismiss and off-style
+
+"When a bluetooth device is connected, there's a popup which is hard to remove.
+This should a) disappear after a few seconds, and b) match the liquid glass
+styling and animations found elsewhere."
+
+**Find out what draws it first.** It may not be ours — a system bluetooth agent
+or a notification daemon would explain both "hard to remove" and the mismatched
+styling in one go. If it is external, the fix is to suppress it and raise our
+own; if it is ours, it is a styling and timer job.
+
+**Build it as a `Notice`.** `components/Notice.qml` already exists — the glass
+toast added under T-051 for the VPN drop/restore transition, on the shared
+`GlassReveal` material. That is exactly this shape: transient, informational, no
+input. Reuse it rather than writing a second toast.
+
+**Acceptance**: connect a bluetooth device; a glass toast appears in the same
+language as the VPN notice and is gone on its own within a few seconds, with no
+keypress needed.
+
+**Dependencies**: T-048.
+
+---
+
+### [U] T-058: Volume keys and the volume popup
+
+**Partly built and sitting uncommitted in the working tree** as of 2026-08-20.
+This ticket exists to give that work a home and to carry the bug the user found.
+
+**Built** (uncommitted): `XF86AudioRaiseVolume` / `XF86AudioLowerVolume` /
+`XF86AudioMute` bound in `binds.lua` with `{ locked = true }` so they fire while
+Quickshell holds its exclusive grab, plus `components/VolumePopup.qml` and ~150
+lines in `shell.qml`. Raise is capped with `-l 1.0`.
+
+**The user's verdict**: "The volume popup is good, **but** the numbers aren't
+contained within the box and are too small to read."
+
+**What to do**:
+- Contain the readout and size it for a 10-foot UI — it is read from the sofa,
+  so err large. Size with `Theme.s()` like everything else, not a raw pixel value.
+- Check it at 0%, at 100% (three digits is the wide case) and while muted.
+- Commit it with a real message once it is right.
+
+**Acceptance**: the volume keys work from the couch on every workspace including
+while an app is running, and the number is legible from the sofa and inside its
+box at every value.
+
+---
+
+### [ ] T-059: The AI terminal pane asks to trust the folder every time
+
+"The terminal that opens to claude always asks me if I trust the folder. Let's
+stop opening it to claude and it can be an empty terminal."
+
+**Cause, confirmed**: `system/terminal-layout.sh:132` spawns the left pane as
+`kitty ... --hold -e $CLAUDE_BIN`, so Claude Code starts cold in `$HOME` on every
+layout build and shows its trust prompt.
+
+**The fix the user asked for** is a plain terminal. Pane 3 at line 190 already is
+one (`kitty --config $KITTY_CONF --title nuc-user-terminal-2`, no `-e`) — follow
+it. Drop `-e $CLAUDE_BIN` and rename the title away from `nuc-ai-terminal`.
+
+⚠ **Check what keys off that title before renaming it.** `terminal-layout.sh`'s
+own shape assertion requires "the AI pane must be both the tallest and the
+leftmost", and `windowrules.lua` may match on it too.
+
+⚠ **A live Claude Code session may be running on the Terminal workspace right
+now** (CLAUDE.md rule 2). Re-running `terminal-layout.sh` for real to test this
+can kill it — flag it before running.
+
+**Keep the comment block at lines 44-55.** It records why `-e claude` needed an
+absolute path (`hl.dsp.exec_cmd` runs with the compositor's environment, which
+has no `~/.local/bin`, so kitty silently fell back to a plain shell and the pane
+looked fine while not running Claude at all). That trap will bite again the next
+time anything is spawned this way.
+
+---
+
+### [ ] T-060: Polish pass — the PC workspace and the util menu
+
+"Overall polish is lacking a little especially in the PC space and also in the
+utils menu."
+
+Deliberately vague, and left that way — this is the user's overall impression,
+not a defect list.
+
+**Do not start it until T-053 and T-048/T-057 are done.** Those fix real faults
+on both of these surfaces, and a good part of "lacks polish" is usually
+frustration with things that don't work. Re-ask afterwards and see what is left.
+
+When it does start, the two surfaces to measure against are the selector bar and
+the content grid — finished, and the user likes them. `docs/DESIGN.md` holds the
+palette and animation spec, `docs/GLASS.md` the material.
+
+⚠ **Two additions to finished surfaces were built and rejected on sight** — the
+VPN dot on the bar (T-024) and the util action row (T-046). Both worked. On this
+project, adding an element to a surface the user considers done has a poor track
+record. Ask before adding; polishing what is there is the safer read of this
+request.
+
+**Dependencies**: T-053, T-048, T-057.

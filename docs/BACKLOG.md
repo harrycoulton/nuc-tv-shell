@@ -18,11 +18,41 @@ Ambient audio visualiser on the DJ workspace background when Mixxx is playing. U
 ### [ ] T-033: Screensaver / ambient mode
 After N minutes of idle, dim the UI and show a slow ambient visual (drifting noise, album art, clock). Any key press returns to the shell.
 
-### [ ] T-034: Bluetooth management
-Add Bluetooth controls to the Util workspace — scan for devices, connect/disconnect speakers and controllers. Use `bluetoothctl` or DBus API.
+### [-] T-034: Bluetooth management
+**Superseded by T-048** (built 2026-08-16), which shipped the Util workspace's
+Bluetooth scan / connect / disconnect lists. Left here marked rather than
+deleted because the number is easy to mistake for live work. Current bluetooth
+work lives in `TICKETS.md` as T-048 (list usability) and T-057 (the connection
+popup).
 
 ### [ ] T-035: System updates
 Add a tile on Util workspace that checks for and installs system updates. Shows available updates count, runs `pacman -Syu` with a progress display. Requires careful handling (don't update mid-stream).
+
+
+### [ ] T-061: Replace the terminal's CachyOS splash
+
+> Raised 2026-08-20. **The user's explicit call: backlog, not now.**
+
+"There's graphical issues with the cachy terminal at this resolution and zoom. I
+want something that looks better and is clean and matches the terminal. Maybe an
+ascii camel? Stick it in the backlog."
+
+**What it actually is** (checked 2026-08-20): the login shell is fish
+(`getent passwd` -> `/bin/fish`), and `~/.config/fish/config.fish:1` sources
+`/usr/share/cachyos-fish-config/cachyos-config.fish`, which runs **fastfetch**
+with the CachyOS logo on every new terminal. The artefacts are fastfetch's logo
+rendering at this resolution and kitty font size — not a kitty bug, and not
+anything this repo owns yet. (`.zshrc` sources the zsh equivalent, but fish is
+the login shell, so fish is the one that matters.)
+
+**What to do when it comes up**: a custom `~/.config/fastfetch/config.jsonc`
+with an ASCII camel as the logo and the module list cut down to what is worth
+reading on a TV, in the project palette. Or drop fastfetch and just print the
+camel. `system/blinking-eye/eye-loop.sh` is the existing precedent for terminal
+ASCII art on this box — match its approach rather than inventing a second one.
+
+**Note**: T-059 changes what the left terminal pane runs, and the splash appears
+in every pane. Do that first; this is cosmetic on top of it.
 
 ---
 
