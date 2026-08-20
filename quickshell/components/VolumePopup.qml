@@ -77,12 +77,12 @@ Item {
     }
 
     // ---- Pill geometry (authored at 4K, scaled via sf()) ----
-    readonly property real pillW:     Theme.sf(110)
-    readonly property real pillHFull: Theme.sf(440)
+    readonly property real pillW:     Theme.sf(150)
+    readonly property real pillHFull: Theme.sf(520)
 
     // Height sweeps out from a seed as the pill materialises.
     readonly property real pillH:
-        Math.max(Theme.sf(36), Math.round(pillHFull * (0.15 + 0.85 * reveal.progress)))
+        Math.max(Theme.sf(60), Math.round(pillHFull * (0.15 + 0.85 * reveal.progress)))
 
     // Left margin + vertically centred on screen.
     x: Theme.sf(52)
@@ -133,12 +133,34 @@ Item {
             color: Qt.rgba(0.831, 0.773, 0.663, 0.18)
         }
 
+        // Percentage / mute label inside top dome of the pill.
+        Text {
+            id: labelText
+            anchors.top:              parent.top
+            anchors.topMargin:        Theme.sf(34)
+            anchors.horizontalCenter: parent.horizontalCenter
+            text:  root.muted ? "M" : root.volumePct + ""
+            color: root.muted ? Theme.amber : Theme.bone
+            font.family:        Theme.fontMono
+            font.pixelSize:     Theme.sf(Theme.fsMetaSmall)
+            font.weight:        Font.Bold
+            font.letterSpacing: Theme.sf(1)
+            opacity: reveal.lateProgress
+            horizontalAlignment: Text.AlignHCenter
+
+            Behavior on color { ColorAnimation { duration: 180 } }
+        }
+
         // ---- Volume track + fill ----
         Item {
             id: trackArea
-            anchors.centerIn: parent
-            width:  Theme.sf(18)
-            height: Math.max(0, parent.height - Theme.sf(52))
+            anchors.top:              labelText.bottom
+            anchors.topMargin:        Theme.sf(20)
+            anchors.bottom:           parent.bottom
+            anchors.bottomMargin:     Theme.sf(34)
+            anchors.horizontalCenter: parent.horizontalCenter
+            width:  Theme.sf(24)
+            opacity: reveal.lateProgress
 
             // Empty track.
             Rectangle {
@@ -154,7 +176,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width:  parent.width
                 height: root.muted
-                    ? Math.max(Theme.sf(4), parent.height * 0.04)
+                    ? Math.max(Theme.sf(6), parent.height * 0.04)
                     : parent.height * root.volumeFrac
                 radius: width / 2
                 color: root.muted ? Theme.amber : Theme.bone
@@ -162,22 +184,6 @@ Item {
                 Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
                 Behavior on color  { ColorAnimation  { duration: 180 } }
             }
-        }
-
-        // Percentage / mute label above the track.
-        Text {
-            anchors.bottom:           trackArea.top
-            anchors.bottomMargin:     Theme.sf(14)
-            anchors.horizontalCenter: parent.horizontalCenter
-            text:  root.muted ? "M" : root.volumePct + ""
-            color: root.muted ? Theme.amber : Theme.bone
-            font.family:      Theme.fontMono
-            font.pixelSize:   Theme.sf(22)
-            font.letterSpacing: Theme.sf(1)
-            opacity: reveal.lateProgress
-            horizontalAlignment: Text.AlignHCenter
-
-            Behavior on color { ColorAnimation { duration: 180 } }
         }
     }
 

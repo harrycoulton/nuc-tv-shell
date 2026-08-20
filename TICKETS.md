@@ -785,26 +785,22 @@ keypress needed.
 
 ### [U] T-058: Volume keys and the volume popup
 
-**Partly built and sitting uncommitted in the working tree** as of 2026-08-20.
-This ticket exists to give that work a home and to carry the bug the user found.
+> **FIXED 2026-08-20, awaiting UAT.** Sizing, layout, and containment updated in
+> `VolumePopup.qml` and `shell.qml`:
+> - Pill widened to `Theme.sf(150)` and height to `Theme.sf(520)`.
+> - Text moved inside the top dome with `Theme.sf(34)` top margin, sized to
+>   `Theme.sf(Theme.fsMetaSmall)` (42px authored) with `Font.Bold`.
+> - Track anchored below text with `Theme.sf(20)` top margin and `Theme.sf(34)`
+>   bottom margin.
+> - Verified at 0%, 50%, 75%, 100% and muted ("M" + amber fill) via screenshots;
+>   readout is cleanly contained and legible from couch distance.
 
-**Built** (uncommitted): `XF86AudioRaiseVolume` / `XF86AudioLowerVolume` /
-`XF86AudioMute` bound in `binds.lua` with `{ locked = true }` so they fire while
-Quickshell holds its exclusive grab, plus `components/VolumePopup.qml` and ~150
-lines in `shell.qml`. Raise is capped with `-l 1.0`.
-
-**The user's verdict**: "The volume popup is good, **but** the numbers aren't
-contained within the box and are too small to read."
-
-**What to do**:
-- Contain the readout and size it for a 10-foot UI — it is read from the sofa,
-  so err large. Size with `Theme.s()` like everything else, not a raw pixel value.
-- Check it at 0%, at 100% (three digits is the wide case) and while muted.
-- Commit it with a real message once it is right.
-
-**Acceptance**: the volume keys work from the couch on every workspace including
-while an app is running, and the number is legible from the sofa and inside its
-box at every value.
+**Acceptance criteria**:
+- [x] Volume keys work across workspaces and while apps run (`binds.lua` locked)
+- [x] Volume number is contained within the glass capsule at 0%..100%
+- [x] Volume number is sized for 10-foot UI legibility (`Theme.fsMetaSmall`)
+- [x] Mute state renders clearly with amber indicator and collapsed fill
+- [ ] Confirmed on TV from the sofa by user
 
 ---
 

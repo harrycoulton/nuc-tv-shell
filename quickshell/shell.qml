@@ -940,8 +940,8 @@ Scope {
 
         visible: true
         anchors { top: true; left: true; bottom: true }
-        // Wide enough to contain the pill plus its left margin (52 + 110 + gutter).
-        implicitWidth: Theme.sf(200)
+        // Wide enough to contain the pill plus its left margin (52 + 150 + gutter).
+        implicitWidth: Theme.sf(260)
 
         color: "transparent"
 
