@@ -659,7 +659,62 @@ no visible corruption in the band under the bar.
 
 ---
 
-### [ ] T-053: The PC dock's mouse controls don't work
+### [~] T-053: The PC dock's mouse controls don't work
+
+> **Worked 2026-08-20. THREE separate bugs, two fixed, one needs a decision.**
+>
+> **A. The dock surface had never received a pointer event** — FIXED
+> (`dfe9205`). `mask: nav.isPCWorkspace ? null : taskbarClickThrough` looks
+> right and is not: Quickshell applies a mask's input region on creation and on
+> assignment of a Region, but assigning `null` afterwards does **not** clear a
+> region already applied. The shell starts on Media, so the empty region went on
+> at creation and stayed for the surface's whole life. Fixed by keeping one
+> Region and resizing it. Verified both ways with a virtual pointer over
+> `/dev/uinput` — hover, PointingHandCursor, the click reaching the log, and
+> click-through still working off the PC workspace.
+>
+> **B. The keyboard grab blocks the mouse — OPEN, needs the user's call.**
+> While `barWindow` holds `WlrKeyboardFocus.Exclusive`, Hyprland routes pointer
+> input to that surface, so no other layer surface gets mouse events. The bar
+> holds the grab in SELECTOR and GRID state and releases it in `app_running`.
+> **So the dock is only mouse-live while an app is running and focused** — and
+> pressing Home, which is how you get to the dock, is exactly what puts the
+> shell back into selector state and kills the mouse again.
+>
+> Proven three ways on the same pixel of the same surface: dead in selector,
+> live in `app_running`, and live in selector once the grab is released by hand
+> via `quickshell:release`. **`misc:layers_hog_keyboard_focus = false` does not
+> help** — tested, the capture is intrinsic to exclusive keyboard
+> interactivity on Hyprland 0.56.2.
+>
+> This is a design conflict, not a defect: the couch model wants a system-wide
+> arrow-key grab, and the PC workspace is the one place a mouse is expected.
+> Options weighed so far, none implemented:
+> 1. Drop to `OnDemand` on the PC workspace only — mouse works, but arrow-key
+>    nav on that workspace goes to the focused window instead of the shell.
+> 2. Draw the dock inside `barWindow` itself, since the grab-holding surface
+>    *does* get pointer events. Elegant, but `barWindow`'s geometry and
+>    exclusive zone are load-bearing (pane flashing, the Kodi black screen) and
+>    STATE.md warns against touching them.
+> 3. Move the exclusive grab to the dock surface on the PC workspace, and give
+>    it the key handling. A real refactor.
+>
+> **C. Restore refused itself for every minimized window** — FIXED (`0fb1cf7`).
+> Independent of A and B: `window-manager.sh restore` focused the window before
+> moving it, and a window on the invisible shelf cannot be focused, so the guard
+> never matched. `hl.dsp.window.move` **does** honour an explicit
+> `window = 'address:...'` selector on this build, contrary to the script's own
+> header note — verified by control test. Round trip now verified: minimize
+> parks on ws99 with the view held on ws4, restore brings it back.
+>
+> **Still to do**: B, plus the two behaviour changes the user asked for that are
+> not bugs — Home should minimise everything, and open windows should tile to
+> fit. Neither is started.
+>
+> ⚠ `barWindow` and `gridWindow` use the same `cond ? someRegion : null` mask
+> shape that caused A. Neither has ever wanted pointer input so neither shows a
+> bug today, but the trap is armed in both. Left alone deliberately.
+
 
 **Three reports from the user that are probably one bug**:
 
@@ -688,11 +743,10 @@ no visible corruption in the band under the bar.
   taskbar window's mask to `null` on the PC workspace (interactive) and to a
   click-through Region elsewhere. Confirm that at runtime rather than trusting
   the binding.
-- **Prime suspect — a layer above it eats the clicks.** `gridWindow` is only
-  masked click-through when
-  `nav.isTerminalWorkspace || contentHidden || nav.revealingWindow`
-  (`shell.qml:715`). On the PC workspace with the grid still up, the grid is
-  interactive and sits over the dock. That fits the symptom exactly.
+- ~~**Prime suspect — a layer above it eats the clicks.**~~ **Disproven
+  2026-08-20.** `hyprctl layers` puts the taskbar on **overlay** and the grid on
+  **top**, and overlay is the higher layer, so the grid was never over the dock.
+  The real causes are A/B/C above.
 - **Minimise/restore itself is sound.** `window-manager.sh` parks on
   **workspace 99**, not `special:minimized` (UX-004 — special workspaces are a
   one-way trip on this build), and every targeted move is a single Lua
