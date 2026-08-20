@@ -78,22 +78,6 @@ Item {
     // Kept as a function rather than duplicated into the mask and the rim
     // delegates: the two used to compute the same six expressions separately in
     // TerminalWorkspace, which is two chances to drift and no way to notice.
-    // Where the hole grows FROM. "centre" is the original behaviour and what an
-    // app window wants — it blooms out of the middle of the window.
-    //
-    // "top" exists for the terminal panes (T-052). Centre-out means the hole's
-    // top edge is `centre - h*f/2`, which only reaches the pane's own top edge
-    // when f hits 1.0 — so the strip directly under the bar is, mathematically,
-    // the LAST thing revealed on every single arrival. The user reported it as
-    // "the bottom three quarters render but the top quarter doesn't appear for
-    // a split second", and that is exactly what it is. The bottom edge is just
-    // as late, but it sits against the screen edge where nothing draws the eye;
-    // the top strip sits under the bar, full width, against a bright backdrop.
-    //
-    // Anchoring the top edge fills that strip first and leaves the bottom for
-    // last instead.
-    property string growFrom: "centre"
-
     function dropletFor(rect, p) {
         // The shared droplet curve. Starts at 12% rather than 0 so the hole is
         // a visible bead the moment it exists, not a sub-pixel dot.
@@ -111,12 +95,7 @@ Item {
         const useSeed = root.seedX >= 0 && root.seedY >= 0
         const t = useSeed ? Math.pow(p, 0.6) : 1.0
         const cx = useSeed ? (root.seedX + (rectCx - root.seedX) * t) : rectCx
-        // growFrom "top" pins the hole's top edge to the rect's top edge, so the
-        // droplet opens downward instead of outward from the middle. A seed
-        // still wins if one is given — that is the app-window case and it has
-        // its own reason to travel.
-        const cy = useSeed ? (root.seedY + (rectCy - root.seedY) * t)
-                           : (root.growFrom === "top" ? (rect.y + dh / 2) : rectCy)
+        const cy = useSeed ? (root.seedY + (rectCy - root.seedY) * t) : rectCy
 
         return {
             x: cx - dw / 2,
