@@ -431,10 +431,15 @@ Scope {
         // beforehand gave `Surface size changed: 2550x1397 -> 2560x1440` and
         // `fullscreen: 2`, where every run holding the grab stopped at
         // 2550x1397 and stayed black.
-        WlrLayershell.keyboardFocus:
-            (nav.state === "app_running" || nav.keyboardReleased || nav.launching)
-                ? WlrKeyboardFocus.None
-                : WlrKeyboardFocus.Exclusive
+        //
+        // ⚠ T-053: THE BAR NO LONGER HOLDS THE KEYBOARD GRAB. taskbarWindow
+        // does, for every workspace — see the long note there. Do not give this
+        // surface Exclusive again without reading it: two layer surfaces taking
+        // turns with the grab does NOT work on Hyprland 0.56.2. Handing it from
+        // the dock back to the bar left the bar Exclusive at the Wayland level
+        // while every key was silently dropped, and re-asserting QML focus did
+        // not recover it. One owner, always.
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.namespace: "nuc-tv-shell-bar"
 
         // ---- No wallpaper is DRAWN here (removed 2026-08-15) ----
@@ -519,27 +524,11 @@ Scope {
             backdropSource: barGlass.output
         }
 
-        Item {
+        NavKeyCatcher {
             id: barKeyCatcher
-            anchors.fill: parent
-            focus: true
-            Keys.onPressed: (event) => {
-                console.log("[RII-KEY-DETECTED] key:" + event.key + " scanCode:" + event.nativeScanCode + " vk:" + event.nativeVirtualKey + " text:" + JSON.stringify(event.text) + " mod:" + event.modifiers)
-                nav.handleKeyEvent(event)
-            }
+            nav: nav
+            holdsGrab: barWindow.WlrLayershell.keyboardFocus === WlrKeyboardFocus.Exclusive
         }
-
-        Connections {
-            target: nav
-            function onStateChanged() {
-                if (nav.state !== "app_running") barKeyCatcher.forceActiveFocus()
-            }
-            function onRequestBarFocus() {
-                barKeyCatcher.forceActiveFocus()
-            }
-        }
-
-        Component.onCompleted: barKeyCatcher.forceActiveFocus()
 
         // Small debug readout — temporary. Do not delete without replacing the
         // diagnostic: combined with `grim`, this is how the state machine's
@@ -884,9 +873,45 @@ Scope {
         mask: taskbarInputRegion
 
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        // ---- This surface owns the keyboard grab for the whole shell (T-053) ----
+        //
+        // It used to live on barWindow. It is here because an exclusive layer
+        // surface on Hyprland 0.56.2 captures POINTER input as well as
+        // keyboard, and no other layer surface gets mouse events while it is
+        // held. With the bar holding it, the PC dock was mouse-dead in exactly
+        // the state it exists for: press Home, see the dock, click a pill,
+        // nothing happens.
+        //
+        // Moving it here rather than swapping it per workspace is deliberate.
+        // The per-workspace swap was built and measured first, and it does NOT
+        // work: walking off the PC workspace handed the grab back to the bar,
+        // the bar reported Exclusive, and every real key was dropped from there
+        // on. Re-asserting QML activeFocus on the handover did not recover it,
+        // so the failure is in the compositor's layer-focus handling, not in
+        // QML. ONE surface owns the grab, always.
+        //
+        // Nothing is lost by it living on a 187px strip: the grab is not about
+        // geometry, and keys go to `nav.handleKeyEvent` either way. The only
+        // visible consequence is that the pointer is captured here rather than
+        // by the bar in selector state — and in selector state nothing outside
+        // the dock was ever clickable anyway, because the bar was capturing it.
+        //
+        // The release conditions are UNCHANGED from the bar's. `launching` in
+        // particular must keep dropping the grab BEFORE the app starts — that
+        // is the Kodi black-screen fix, and it is load-bearing.
+        WlrLayershell.keyboardFocus:
+            (nav.state === "app_running" || nav.keyboardReleased || nav.launching)
+                ? WlrKeyboardFocus.None
+                : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-taskbar"
         WlrLayershell.exclusiveZone: 0
+
+        // Keys land here rather than on the bar while the dock holds the grab.
+        // Same component, same nav — nothing branches on which surface caught it.
+        NavKeyCatcher {
+            nav: nav
+            holdsGrab: taskbarWindow.WlrLayershell.keyboardFocus === WlrKeyboardFocus.Exclusive
+        }
 
         PCTaskbar {
             id: taskbar
