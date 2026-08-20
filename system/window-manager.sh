@@ -121,7 +121,8 @@ sys.exit(1)
 }
 
 current_ws() {
-    hyprctl activeworkspace -j | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
+    # jq, not python3 — see the `list` action's note. Same reason, smaller stake.
+    hyprctl activeworkspace -j | jq -r '.id'
 }
 
 case "$ACTION" in
@@ -132,58 +133,67 @@ case "$ACTION" in
         # that silently lists the wrong workspace is exactly the hazard
         # STATE.md's "Ticket-number hazard" section warns about for numbers.
         WS="${TARGET:-4}"
-        python3 -c "
-import json, subprocess, sys
-ws_target = sys.argv[1]
-MIN_WS = sys.argv[2]
-try:
-    clients = json.loads(subprocess.check_output(['hyprctl', 'clients', '-j']))
-    active = json.loads(subprocess.check_output(['hyprctl', 'activewindow', '-j']))
-    active_addr = (active.get('address') or '').lower()
-    res = []
-    for c in clients:
-        ws = c.get('workspace', {}) or {}
-        ws_id = str(ws.get('id', ''))
-        is_min = (ws_id == MIN_WS)
-        if ws_target == 'minimized':
-            if not is_min:
-                continue
-        elif ws_target == 'all':
-            pass
-        else:
-            # A parked window is not 'on' any normal workspace any more.
-            if is_min or ws_id != ws_target:
-                continue
-        addr = c.get('address', '')
-        if not addr.startswith('0x'):
-            addr = '0x' + addr
-        res.append({
-            'address': addr,
-            'title': c.get('title', '') or c.get('class', '') or 'App',
-            'appClass': c.get('class', ''),
-            'pid': c.get('pid', 0),
-            'tileX': c.get('at', [999999])[0],
-            # Real screen geometry. The shell's terminal reveal has to line its
-            # droplets up with the panes exactly, and computing that from gaps
-            # and a bar height is how it ended up 171px out — Hyprland already
-            # knows, so pass it through. (Quickshell's own toplevel model is no
-            # use for this: lastIpcObject is not refreshed when the COMPOSITOR
-            # resizes a window, so it reports the pre-bar geometry. And no
-            # backticks in here — this python is inside a double-quoted shell
-            # string, so a backtick is command substitution.)
-            'x': c.get('at', [0, 0])[0],
-            'y': c.get('at', [0, 0])[1],
-            'w': c.get('size', [0, 0])[0],
-            'h': c.get('size', [0, 0])[1],
-            'floating': c.get('floating', False),
-            'minimized': is_min,
-            'isFocused': (addr.lower() == active_addr and not is_min)
-        })
-    res.sort(key=lambda x: (x['x'], x['y']))
-    print(json.dumps(res))
-except Exception:
-    print('[]')
-" "$WS" "$MINIMIZED_WS"
+        # ---- jq, not python3 — this is the shell's hot path (T-069) ----
+        #
+        # Measured on this box: the python version of this action took 52-57ms
+        # per call, of which `hyprctl clients -j` itself was 6ms. The other ~48
+        # were the interpreter starting up. That cost is not academic — the
+        # terminal workspace's reveal cannot start until these rects arrive
+        # (TerminalWorkspace holds the cover fully closed rather than guessing
+        # geometry, deliberately, see T-052), so every arrival paid it as a
+        # visible stall before anything moved. The jq version is ~15ms.
+        #
+        # The two implementations were diffed field-for-field before the swap,
+        # against the live compositor AND against synthetic input covering an
+        # address with no `0x`, an empty title falling back to class, an empty
+        # title AND class falling back to "App", a floating window, a parked
+        # window, a window on another workspace, and two windows sharing an x
+        # so the sort tiebreaks on y. Identical output in every case.
+        #
+        # The move/close actions further down still use python3. They poll with
+        # sleeps and nothing waits on them mid-animation, so the startup cost
+        # is not worth the risk of rewriting them.
+        active_addr="$(hyprctl activewindow -j | jq -r '(.address // "") | ascii_downcase')"
+        hyprctl clients -j | jq -c \
+            --arg ws "$WS" --arg minws "$MINIMIZED_WS" --arg active "$active_addr" '
+          [ .[]
+            | (.workspace.id // "" | tostring) as $wsid
+            | ($wsid == $minws) as $ismin
+            | select(
+                if   $ws == "minimized" then $ismin
+                elif $ws == "all"       then true
+                # A parked window is not "on" any normal workspace any more.
+                else ($ismin | not) and $wsid == $ws
+                end
+              )
+            | (if (.address // "") | startswith("0x")
+               then .address else "0x" + (.address // "") end) as $addr
+            | {
+                address:  $addr,
+                title:    (if   (.title // "") != "" then .title
+                           elif (.class // "") != "" then .class
+                           else "App" end),
+                appClass: (.class // ""),
+                pid:      (.pid // 0),
+                tileX:    (.at[0] // 999999),
+                # Real screen geometry. The shell'"'"'s terminal reveal has to line
+                # its droplets up with the panes exactly, and computing that
+                # from gaps and a bar height is how it ended up 171px out —
+                # Hyprland already knows, so pass it through. (Quickshell'"'"'s own
+                # toplevel model is no use for this: lastIpcObject is not
+                # refreshed when the COMPOSITOR resizes a window, so it reports
+                # the pre-bar geometry.)
+                x:        (.at[0] // 0),
+                y:        (.at[1] // 0),
+                w:        (.size[0] // 0),
+                h:        (.size[1] // 0),
+                floating: (.floating // false),
+                minimized: $ismin,
+                isFocused: (($addr | ascii_downcase) == $active and ($ismin | not))
+              }
+          ]
+          | sort_by(.x, .y)
+        ' 2>/dev/null || echo "[]"
         ;;
 
     focus)

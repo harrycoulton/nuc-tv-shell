@@ -904,7 +904,69 @@ the same surface and the same class of bug.
 
 ---
 
-### [ ] T-069: The Terminal and Util pages take ~200ms longer to settle than the budget allows
+### [~] T-069: The Terminal and Util pages take ~200ms longer to settle than the budget allows
+
+> ## 2026-08-21: the user re-felt it at 1080p — *"terminal feels a touch delayed"*
+>
+> **Util is no longer reported as slow.** T-066's mode change took 44% off the
+> GPU's pixel load and that appears to have been most of it, which is exactly
+> why the constants were not tuned first. The 14-index stagger cap below is
+> still a real mismatch, but it is no longer something the user can feel — leave
+> it unless it comes back.
+>
+> ### ⚠ Correction: the terminal's delay is NOT `WindowReveal`
+>
+> The first write-up of this ticket blamed `windowRevealEndTimer` (~426ms).
+> **That is wrong** — `NavigationController.beginWindowReveal()` returns early
+> for terminal workspaces ("the terminal workspaces run their own reveal off the
+> page transition"), so that timer never runs for them. Anyone reading the
+> original diagnosis would have gone to the wrong file.
+>
+> ### What it actually is: a hard stall with nothing on screen moving
+>
+> `TerminalWorkspace` refuses to guess pane geometry — deliberately, and it is
+> right to, because guessing is what caused T-052 three times over. Its
+> `paneRects` stays **empty** until the live rects arrive, and an empty rect list
+> means the backdrop cover stays fully closed. So arrival looks like this:
+>
+> | | ms |
+> |---|---|
+> | page transition, out phase | 194 |
+> | `paneGeomSettleTimer` — waits for the new exclusive zone to apply | 60 |
+> | `window-manager.sh list` shell-out | **55** |
+> | droplets finally start, `revealIn` | 280 |
+>
+> The 115ms in the middle is not a slow animation, it is **nothing happening**,
+> which reads far worse than a longer curve. That is "a touch delayed".
+>
+> ### Fixed: the shell-out is now 15ms instead of 55ms
+>
+> Measured: `hyprctl clients -j` itself was only **6ms** of that 55. The rest was
+> **python3 starting up**. `window-manager.sh`'s `list` action is now jq, and the
+> stall is 75ms instead of 115ms. The same call is on the app-window reveal
+> (T-025) and the PC dock's refresh, so all three got it.
+>
+> Both implementations were diffed field-for-field first — against the live
+> compositor and against synthetic input covering an address with no `0x`, an
+> empty title falling back to class, an empty title AND class falling back to
+> "App", a floating window, a parked window, a window on another workspace, and
+> two windows sharing an x so the sort tiebreaks on y. Identical in every case.
+>
+> ### What is left, and why it was not done
+>
+> - **The 60ms `paneGeomSettleTimer`** is the rest of the stall. It exists so the
+>   rects are not read before the compositor applies the terminal page's
+>   exclusive zone — read too early and it returns the panes at their released,
+>   full-screen size. 60ms is ~3.6 frames; two frames may be enough. **Not
+>   changed without being able to watch the screen** — this is T-052's exact
+>   region.
+> - **Caching the last known-good rects** would remove the stall entirely on
+>   every visit after the first. It is the obvious fix and it is deliberately NOT
+>   taken: it means revealing against geometry that was true a minute ago, and
+>   "do not lead with a guess" is the invariant that closed T-052. If the
+>   remaining 75ms still reads as delayed, this is the next lever and it is the
+>   user's call to accept the risk.
+>
 
 > **Raised by the user 2026-08-20**: *"check animation on terminal and utils,
 > it's kinda slow."* Checked — **they are right, and it is measurable in the
