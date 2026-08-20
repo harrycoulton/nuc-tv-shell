@@ -80,6 +80,188 @@ Both are cheap to attempt now that the dock's pointer path works and
 
 ---
 
+### [ ] T-050: Play to a WiiM Plus from the Audio Output list
+
+> **Moved here from `TICKETS.md` on 2026-08-20 at the user's call** — "wiim
+> tickets put in backlog". It was sitting at `[U]`; it is not accepted and not
+> abandoned, just not queued.
+>
+> It is one rename away from working: the blocker is the `&` in "Camel & Pigeon
+> HiFi", which PipeWire escapes to `\038` in the node name so no selection path
+> can address the sink. **Rename the device in the WiiM Home app to drop the
+> `&`** and re-test before writing any code for this.
+
+> ## The blocker cleared, and a NEW one was found — 2026-08-16
+>
+> `pipewire-zeroconf` is installed (1:1.6.8-1), both raop modules are present,
+> and **the WiiM is discovered**: it appears in `settings.sh get audio` as
+> **"Camel & Pigeon HiFi"** with a clean label, so the util menu lists it with
+> no QML change, exactly as this ticket predicted. **Audio genuinely plays to
+> it** — `pw-play --target <id>` took the stream and the sink moved
+> SUSPENDED -> IDLE.
+>
+> **But selecting it from the menu does not work.** It makes the *DualShock 4*
+> the active output instead. Reproduced every time, through the shell's own
+> `settings.sh do audio set`, through `pactl set-default-sink`, and through
+> `wpctl set-default`. All three return success and none of them apply.
+>
+> ### Root cause: a backslash in the sink's name
+>
+> The device is called **"Camel & Pigeon HiFi"**, and PipeWire escapes the `&`
+> when it builds the node name:
+>
+> ```
+> raop_sink.Camel-\038-Pigeon-HiFi.local.192.168.178.183.7000
+> ```
+>
+> WirePlumber persists the chosen default **by name**, into an INI-style state
+> file at `~/.local/state/wireplumber/default-nodes`. That name never
+> round-trips, so no entry is ever written and WirePlumber falls back to the
+> next-priority device.
+>
+> Proven rather than inferred, by comparing against the OTHER AirPlay receiver
+> on the network:
+>
+> | sink | name contains `\` | `wpctl set-default` |
+> |---|---|---|
+> | `raop_sink.Parisas-MacBook-Air...` | no | **works** |
+> | `raop_sink.Camel-\038-Pigeon-HiFi...` | yes | **fails** |
+> | `alsa_output...hdmi-stereo` | no | works |
+>
+> and by reading the state file after selecting each: HDMI and the MacBook both
+> persisted an entry, the WiiM never wrote one at all despite being selected
+> three times. So it is **not** "RAOP sinks cannot be default" — it is this
+> name.
+>
+> ### The fix is a rename, and it is the user's
+>
+> **Rename the WiiM in the WiiM Home app to drop the `&`** — e.g.
+> **"Camel and Pigeon HiFi"**. That removes the escape from the node name and
+> the ordinary selection path should work. Nothing in this repo can fix it:
+> the name comes from the device's own mDNS advert, and rewriting `node.name`
+> for a module-created node is fragile.
+>
+> ### ⚠ Restarting Pipewire takes Quickshell down with it
+>
+> Found the hard way on 2026-08-16 while testing this ticket. Quickshell holds
+> Pipewire sockets (`Quickshell.Services.Pipewire`, for the volume widget), so
+> `systemctl --user restart pipewire pipewire-pulse wireplumber` pulls them out
+> from under it. Its log fills with
+>
+> ```
+> QSocketNotifier: Invalid socket 44 and type 'Read', disabling...
+> ```
+>
+> — the same signature as the util prefetch fd-exhaustion bug — and the process
+> dies, leaving the TV blank. `system/quickshell-watchdog.sh` is meant to catch
+> exactly this (it polls for the bar surface every 20s and restarts after two
+> consecutive misses), but do not sit and wait for it: after restarting
+> Pipewire, restart the shell yourself with `system/reload-shell.sh`, or check
+> `hyprctl layers | grep nuc-tv-shell-bar` and start it if it is missing.
+>
+> After renaming, re-run the acceptance test:
+> ```bash
+> systemctl --user restart pipewire pipewire-pulse wireplumber
+> ./system/reload-shell.sh                  # ^ the above kills the shell
+> ./system/settings.sh get audio          # the new name, no backslash
+> ./system/settings.sh do audio set <name>   # check it becomes active
+> ```
+>
+> ### Two other things found while testing
+>
+> - **The sink is transient.** It vanished from PipeWire entirely at one point
+>   while avahi still advertised it fine, and a
+>   `systemctl --user restart pipewire pipewire-pulse wireplumber` brought it
+>   back. Its node ID also changes when it suspends, so anything addressing it
+>   by ID will go stale — always resolve by name.
+> - **`nordvpn set lan-discovery on` is currently ON** and must stay on, or the
+>   kill switch drops local-subnet traffic and discovery returns nothing at all.
+>
+> ### Still open after the rename
+>
+> Latency. AirPlay buffers ~1-2s — fine for Mixxx practice or background
+> listening, useless for Kodi video. Decide whether to hide this sink on the
+> Media workspace.
+
+**Description**: The user wants the NUC to be able to send audio to a **WiiM
+Plus** network streamer (raised 2026-08-16, as a subtask of the Audio Output
+rework in T-048). Today the Audio Output section lists only local PipeWire
+sinks — the HDMI output and whatever USB device is plugged in — so a network
+renderer cannot be selected at all.
+
+**The approach, and why**: do NOT write a WiiM integration. The WiiM Plus
+speaks **AirPlay 2**, Chromecast, DLNA/UPnP and Spotify Connect, and PipeWire
+can already publish a discovered AirPlay receiver as an ordinary sink via
+`libpipewire-module-raop-discover`. If that module is loaded, the WiiM shows up
+in `pactl list sinks` on its own — which means it appears in the util menu's
+Audio Output list with **no QML change at all**, and the existing "Use this
+output" action (which also moves already-playing streams) does the right thing.
+
+Getting the discovery right is the whole ticket; the UI is already built.
+
+**Progress 2026-08-16 — blocked on one package install, everything else done.**
+
+- **The device is a WiiM *Pro*, not a Plus**, and it is on the network as
+  **"Camel & Pigeon HiFi"** at `192.168.178.183`. It advertises `_raop._tcp`
+  (AirTunes) on port 7000, `model=WiiM Pro Receiver`, Linkplay. It also offers
+  Chromecast, Spotify Connect, Tidal Connect and Qobuz Connect, so there are
+  fallbacks if AirPlay disappoints.
+- **The NordVPN killswitch WAS the blocker, as predicted.** `LAN Discovery` was
+  `disabled`, and with the killswitch on that drops local-subnet traffic
+  entirely — `avahi-browse -atp` returned **nothing at all**, not merely no
+  WiiM. Set with `nordvpn set lan-discovery on`; every LAN service appeared
+  immediately. **Revert with `nordvpn set lan-discovery off`.**
+- **The config drop-in is written and symlinked**:
+  `system/pipewire/50-raop-discover.conf` ->
+  `~/.config/pipewire/pipewire.conf.d/`. It will take effect the moment the
+  module exists.
+
+**BLOCKED — needs the user, hyprpm-style** (pacman needs sudo):
+
+```bash
+sudo pacman -S pipewire-zeroconf
+systemctl --user restart pipewire pipewire-pulse wireplumber
+```
+
+`libpipewire-module-raop-discover` lives in `pipewire-zeroconf`, which is not
+installed. Arch splits it out of the main package and — confirmed against the
+package's own file list — it ships **only the `.so` files, no config**, which
+is exactly why the drop-in above had to be written by hand.
+
+**Then verify, in this order**:
+```bash
+ls /usr/lib/pipewire-0.3/ | grep raop     # module is there
+pactl list short sinks | grep -i raop     # a sink appeared
+./system/settings.sh get audio            # the shell can see it
+```
+- Verify the sink appears: `./system/settings.sh get audio` must list it. That
+  is the real acceptance test and it needs no screen.
+- Then check the util page shows it under **Available** and that selecting it
+  moves playback.
+- **Latency is the thing that will bite.** AirPlay buffers heavily — expect
+  ~1-2s. Fine for Mixxx practice or background listening, useless for Kodi
+  video, where it would put lip-sync badly out. Decide whether to mark the
+  sink as unsuitable for the Media workspace, or just document it.
+- If RAOP discovery turns out not to work, the fallback is UPnP/DLNA push
+  (the WiiM is a renderer), which is a genuinely bigger piece of work — a
+  control point, not a sink. Reassess rather than pressing on.
+
+**Acceptance criteria**:
+- [ ] `avahi-browse -rt _raop._tcp` finds the WiiM from the NUC
+- [ ] The WiiM appears in `./system/settings.sh get audio`
+- [ ] It is listed under **Available** in Audio Output and selecting it moves
+      currently-playing audio, not just the next stream
+- [ ] It survives a reboot (config drop-in, not a runtime module load)
+- [ ] Measured latency written down, and a note on whether it is usable for
+      video
+- [ ] No regression: HDMI is still the default sink on boot
+
+**Dependencies**: T-048 (the Audio Output list it plugs into — already built)
+
+---
+
+---
+
 ## Separate Project: Music Sorter (crate-dig)
 
 **This is a separate repo: `~/crate-dig`**

@@ -41,7 +41,12 @@ one closed is in the archive:
 
 ## Phase 6: System Hardening
 
-### [U] T-028: Boot-to-shell pipeline
+### [ ] T-028: Boot-to-shell pipeline
+
+> **2026-08-20, the user: *"28 not done yet."*** Confirmed still open in both
+> UAT passes that day — the earlier verdict was "isn't there yet". Not started
+> against, not partially accepted: treat the acceptance criteria below as all
+> outstanding.
 
 > **UAT: a real cold boot.** The greetd autologin change (below) is written out
 > exactly and needs root, so it is the user's to apply. The shell half — landing
@@ -395,178 +400,15 @@ Spawned T-050 (WiiM Plus as an audio output).
 
 ---
 
-### [U] T-050: Play to a WiiM Plus from the Audio Output list
-> ## The blocker cleared, and a NEW one was found — 2026-08-16
->
-> `pipewire-zeroconf` is installed (1:1.6.8-1), both raop modules are present,
-> and **the WiiM is discovered**: it appears in `settings.sh get audio` as
-> **"Camel & Pigeon HiFi"** with a clean label, so the util menu lists it with
-> no QML change, exactly as this ticket predicted. **Audio genuinely plays to
-> it** — `pw-play --target <id>` took the stream and the sink moved
-> SUSPENDED -> IDLE.
->
-> **But selecting it from the menu does not work.** It makes the *DualShock 4*
-> the active output instead. Reproduced every time, through the shell's own
-> `settings.sh do audio set`, through `pactl set-default-sink`, and through
-> `wpctl set-default`. All three return success and none of them apply.
->
-> ### Root cause: a backslash in the sink's name
->
-> The device is called **"Camel & Pigeon HiFi"**, and PipeWire escapes the `&`
-> when it builds the node name:
->
-> ```
-> raop_sink.Camel-\038-Pigeon-HiFi.local.192.168.178.183.7000
-> ```
->
-> WirePlumber persists the chosen default **by name**, into an INI-style state
-> file at `~/.local/state/wireplumber/default-nodes`. That name never
-> round-trips, so no entry is ever written and WirePlumber falls back to the
-> next-priority device.
->
-> Proven rather than inferred, by comparing against the OTHER AirPlay receiver
-> on the network:
->
-> | sink | name contains `\` | `wpctl set-default` |
-> |---|---|---|
-> | `raop_sink.Parisas-MacBook-Air...` | no | **works** |
-> | `raop_sink.Camel-\038-Pigeon-HiFi...` | yes | **fails** |
-> | `alsa_output...hdmi-stereo` | no | works |
->
-> and by reading the state file after selecting each: HDMI and the MacBook both
-> persisted an entry, the WiiM never wrote one at all despite being selected
-> three times. So it is **not** "RAOP sinks cannot be default" — it is this
-> name.
->
-> ### The fix is a rename, and it is the user's
->
-> **Rename the WiiM in the WiiM Home app to drop the `&`** — e.g.
-> **"Camel and Pigeon HiFi"**. That removes the escape from the node name and
-> the ordinary selection path should work. Nothing in this repo can fix it:
-> the name comes from the device's own mDNS advert, and rewriting `node.name`
-> for a module-created node is fragile.
->
-> ### ⚠ Restarting Pipewire takes Quickshell down with it
->
-> Found the hard way on 2026-08-16 while testing this ticket. Quickshell holds
-> Pipewire sockets (`Quickshell.Services.Pipewire`, for the volume widget), so
-> `systemctl --user restart pipewire pipewire-pulse wireplumber` pulls them out
-> from under it. Its log fills with
->
-> ```
-> QSocketNotifier: Invalid socket 44 and type 'Read', disabling...
-> ```
->
-> — the same signature as the util prefetch fd-exhaustion bug — and the process
-> dies, leaving the TV blank. `system/quickshell-watchdog.sh` is meant to catch
-> exactly this (it polls for the bar surface every 20s and restarts after two
-> consecutive misses), but do not sit and wait for it: after restarting
-> Pipewire, restart the shell yourself with `system/reload-shell.sh`, or check
-> `hyprctl layers | grep nuc-tv-shell-bar` and start it if it is missing.
->
-> After renaming, re-run the acceptance test:
-> ```bash
-> systemctl --user restart pipewire pipewire-pulse wireplumber
-> ./system/reload-shell.sh                  # ^ the above kills the shell
-> ./system/settings.sh get audio          # the new name, no backslash
-> ./system/settings.sh do audio set <name>   # check it becomes active
-> ```
->
-> ### Two other things found while testing
->
-> - **The sink is transient.** It vanished from PipeWire entirely at one point
->   while avahi still advertised it fine, and a
->   `systemctl --user restart pipewire pipewire-pulse wireplumber` brought it
->   back. Its node ID also changes when it suspends, so anything addressing it
->   by ID will go stale — always resolve by name.
-> - **`nordvpn set lan-discovery on` is currently ON** and must stay on, or the
->   kill switch drops local-subnet traffic and discovery returns nothing at all.
->
-> ### Still open after the rename
->
-> Latency. AirPlay buffers ~1-2s — fine for Mixxx practice or background
-> listening, useless for Kodi video. Decide whether to hide this sink on the
-> Media workspace.
-
-**Description**: The user wants the NUC to be able to send audio to a **WiiM
-Plus** network streamer (raised 2026-08-16, as a subtask of the Audio Output
-rework in T-048). Today the Audio Output section lists only local PipeWire
-sinks — the HDMI output and whatever USB device is plugged in — so a network
-renderer cannot be selected at all.
-
-**The approach, and why**: do NOT write a WiiM integration. The WiiM Plus
-speaks **AirPlay 2**, Chromecast, DLNA/UPnP and Spotify Connect, and PipeWire
-can already publish a discovered AirPlay receiver as an ordinary sink via
-`libpipewire-module-raop-discover`. If that module is loaded, the WiiM shows up
-in `pactl list sinks` on its own — which means it appears in the util menu's
-Audio Output list with **no QML change at all**, and the existing "Use this
-output" action (which also moves already-playing streams) does the right thing.
-
-Getting the discovery right is the whole ticket; the UI is already built.
-
-**Progress 2026-08-16 — blocked on one package install, everything else done.**
-
-- **The device is a WiiM *Pro*, not a Plus**, and it is on the network as
-  **"Camel & Pigeon HiFi"** at `192.168.178.183`. It advertises `_raop._tcp`
-  (AirTunes) on port 7000, `model=WiiM Pro Receiver`, Linkplay. It also offers
-  Chromecast, Spotify Connect, Tidal Connect and Qobuz Connect, so there are
-  fallbacks if AirPlay disappoints.
-- **The NordVPN killswitch WAS the blocker, as predicted.** `LAN Discovery` was
-  `disabled`, and with the killswitch on that drops local-subnet traffic
-  entirely — `avahi-browse -atp` returned **nothing at all**, not merely no
-  WiiM. Set with `nordvpn set lan-discovery on`; every LAN service appeared
-  immediately. **Revert with `nordvpn set lan-discovery off`.**
-- **The config drop-in is written and symlinked**:
-  `system/pipewire/50-raop-discover.conf` ->
-  `~/.config/pipewire/pipewire.conf.d/`. It will take effect the moment the
-  module exists.
-
-**BLOCKED — needs the user, hyprpm-style** (pacman needs sudo):
-
-```bash
-sudo pacman -S pipewire-zeroconf
-systemctl --user restart pipewire pipewire-pulse wireplumber
-```
-
-`libpipewire-module-raop-discover` lives in `pipewire-zeroconf`, which is not
-installed. Arch splits it out of the main package and — confirmed against the
-package's own file list — it ships **only the `.so` files, no config**, which
-is exactly why the drop-in above had to be written by hand.
-
-**Then verify, in this order**:
-```bash
-ls /usr/lib/pipewire-0.3/ | grep raop     # module is there
-pactl list short sinks | grep -i raop     # a sink appeared
-./system/settings.sh get audio            # the shell can see it
-```
-- Verify the sink appears: `./system/settings.sh get audio` must list it. That
-  is the real acceptance test and it needs no screen.
-- Then check the util page shows it under **Available** and that selecting it
-  moves playback.
-- **Latency is the thing that will bite.** AirPlay buffers heavily — expect
-  ~1-2s. Fine for Mixxx practice or background listening, useless for Kodi
-  video, where it would put lip-sync badly out. Decide whether to mark the
-  sink as unsuitable for the Media workspace, or just document it.
-- If RAOP discovery turns out not to work, the fallback is UPnP/DLNA push
-  (the WiiM is a renderer), which is a genuinely bigger piece of work — a
-  control point, not a sink. Reassess rather than pressing on.
-
-**Acceptance criteria**:
-- [ ] `avahi-browse -rt _raop._tcp` finds the WiiM from the NUC
-- [ ] The WiiM appears in `./system/settings.sh get audio`
-- [ ] It is listed under **Available** in Audio Output and selecting it moves
-      currently-playing audio, not just the next stream
-- [ ] It survives a reboot (config drop-in, not a runtime module load)
-- [ ] Measured latency written down, and a note on whether it is usable for
-      video
-- [ ] No regression: HDMI is still the default sink on boot
-
-**Dependencies**: T-048 (the Audio Output list it plugs into — already built)
-
----
-
 ### [U] T-047: Util menu — activation model and feedback
 
+> **2026-08-20: the user could not give a verdict — *"47 I do not remember"*.**
+> That is not a pass and not a fail; the ticket is abstract enough ("activation
+> model and feedback") that it cannot be tested cold from the sofa. It needs a
+> guided walkthrough — sit on the specific rows below (a toggle, a cycle, a
+> one-shot action, the volume slider) and ask whether each one tells you what it
+> will do and whether it did it. Do that before building anything more here.
+>
 > **UAT, and unblocked.** Its visual pass was deliberately held until hyprglass
 > was live; it is now. Worth re-reading before starting — this was scoped when
 > the complaint was "the activate isn't that good", and a good part of that was
@@ -622,84 +464,22 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 
 ---
 
-### [U] T-052: Terminal workspaces corrupt the upper quarter on arrival
-
-> **FIXED 2026-08-20, awaiting your look.** The user pinned the symptom down:
-> switching in renders "the bottom three quarters, but the top quarter doesn't
-> appear for a split second."
->
-> **Cause: Physical vs Logical pixel scale mismatch (DPR = 1.7).** `hyprctl`
-> reports window geometry in physical output pixels (e.g. 2560x1440), while the
-> Qt Quick scene renders in logical units (`Screen.devicePixelRatio` = 1.7,
-> resulting in a 1506x847 scene). Using `hyprctl` rects directly meant every
-> reveal hole was drawn 1.7x too large and shifted down, keeping the top band
-> under the bar covered during the entire reveal.
->
-> **Fix**: `NavigationController.toLogicalRects()` converts `hyprctl` physical
-> rects and Hyprland rounding at the point of drawing (`TerminalWorkspace.qml`
-> and `ContentGrid.qml`).
->
-> **Also fixed on the way (`ae950bc`)**: the reveal led with a PREDICTED pane
-> shape on every arrival, not just the first as its comment claimed. Logged
-> `FALLBACK x21 y165 w719 h661` against a real `x21 y265 w1246 h564` — about 0.6
-> scale, because it mixed the item's coordinate space with raw-output-pixel
-> gaps. It now holds the cover shut until live rects land, with an 800ms
-> watchdog that fails open.
->
-> **Ruled out by measurement — do not re-check these:**
-> - **Re-tiling.** Panes move from y=21 to y=265 at t=334ms; the workspace only
->   becomes visible at t=515ms. shell.qml's early-reserve design works.
-> - **Stale rect cache** — `nav dump`'s panes match `hyprctl clients` exactly.
-> - **The app-window reveal** — different WindowReveal instance, `reveal.rects`
->   empty throughout a pane transition.
-> - **A droplet seed** — `seedX`/`seedY` default to -1 and are never set here.
->
-> **Method worth reusing**: stretch `Theme.revealIn` to 2500ms and capture
-> mid-transition. `grim` needs ~350ms per frame, so it cannot catch a 280ms
-> animation at all — every earlier attempt to eyeball this was doomed.
-
-### [-] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
-
-> **NOT DOING — superseded by T-064 (2026-08-20).** There is no workspace 5 to
-> come up wrong. The findings about `dwindle.split_width_multiplier` are kept
-> in `STATE.md` under the ws5 layout section, flagged as history, because they
-> are the only record of what that lever actually controls on this box.
-
-> Split out of T-052 on 2026-08-20. The user's call: this is NOT what they were
-> reporting ("the layout is fine once settled"), so it is filed separately
-> rather than folded in. It is still objectively wrong.
-
-`terminal-layout.sh`'s own contract is that the main pane is the **full-height
-left half**, with the other two stacked on the right. Right now workspace 5
-violates it: the main pane is 564px tall at x=21 against a 1154px sibling that
-also starts at x=21. `check_layout` exists precisely to catch this and would
-have logged "WARNING: layout is MIRRORED or otherwise wrong."
-
-**Nobody has ever seen that warning.** `log()` echoed to stdout and the script
-runs from Hyprland's autostart through `hl.dsp.exec_cmd`, whose stdout is
-discarded — fixed in `fd7c399`, which sends diagnostics to
-`/tmp/terminal-layout.log` as well. That is very likely why this has been
-"fixed" three times without sticking: there was never any evidence to work from.
-
-**What to do**: rebuild ws5 (`./system/terminal-layout.sh` — it only touches
-workspace 5, but it restarts whatever is in those panes) and read the new log.
-Either the corrective togglesplit never ran, or it ran and did not take. Do NOT
-retune `dwindle.split_width_multiplier` — STATE.md records that lever being
-tried at 0.75, 1.0 and 1.1 with identical wrong results.
-
-**Related**: this is also why T-052 was so visible. A wrong layout makes the
-predicted fallback shape wrong in an obvious way.
-
----
-
 ### [ ] T-054: Apps launched from the PC workspace sometimes open elsewhere
 
 "Sometimes opening apps from the pc tab opens them in other spaces."
 
+> ⚠ **The lead below is partly stale as of T-064 (2026-08-20).** It was written
+> when three terminal panes lived on ws5, and ws5 no longer exists — the one
+> terminal is now ws6. The *mechanism* (the grab drops, the compositor must hand
+> focus to some real window, a window mapping during that blip lands wherever
+> the compositor currently is) is unchanged, but **which** workspace it wanders
+> to has changed. Re-observe the blip before fixing it; do not port the old
+> workspace number into a rule.
+
 **Lead, and a strong one.** `STATE.md`'s launch-flash investigation found that
 `launching` drops the keyboard grab before the app starts, Hyprland must then
 hand focus to some real window, and the only ones alive are the terminals — so
-**the compositor genuinely wanders to workspace 5 during a launch**. That was
+**the compositor genuinely wandered to workspace 5 during a launch**. That was
 fixed for the *display* (`syncWorkspace()` ignores workspace events while
 `launching` or `revealingWindow` is set) but the compositor still blips. A window
 mapping during the blip with no rule pinning it lands wherever the compositor
@@ -724,17 +504,27 @@ elsewhere; every one lands on the PC workspace.
 
 ---
 
-### [U] T-055: The bar doesn't take control back after rofi exits
+### [ ] T-055: The bar doesn't take control back after rofi exits — **CRITICAL**
 
-> **Probably fixed as a side effect of T-053 (`f9b5441`) — needs your remote to
-> confirm.** The keyboard was dead after rofi exited while the grab lived on
-> `barWindow`; with the grab moved to `taskbarWindow` it comes back on its own.
-> Measured with a virtual keyboard on the real libinput path: click LAUNCH APP,
-> real Escape, then arrows move the shell again with no click in between.
+> ## REOPENED 2026-08-20 — the user's UAT: *"55 still an issue. Critical bug."*
 >
-> Left at `[U]` rather than closed because the original report is about the
-> physical remote, and the only proof of that is RII-KEY-DETECTED from a real
-> keypress — see the warning below, which still stands.
+> **The T-053 side-effect theory is DISPROVEN.** Moving the grab from
+> `barWindow` to `taskbarWindow` (`f9b5441`) did not fix it on the real remote,
+> however well it measured on the virtual keyboard. That measurement is exactly
+> the failure mode the warnings below describe: a virtual keypress on the
+> libinput path is still not the physical Rii, and passing there proved nothing.
+>
+> **Deferred by the user's own call** — "let's come back to it" — so it is not
+> in progress. But it is the highest-severity open item on the board: it strands
+> the user in a dead shell needing a mouse, on a box whose whole premise is that
+> there is no mouse on the sofa. Start here when work resumes.
+>
+> **Where to pick it up**: the grab-owner change is ruled out, so the next
+> suspects are (a) nothing re-asserts the grab on rofi's *exit* at all — the
+> handover is still click-driven, and `f9b5441` only changed which surface holds
+> it, or (b) rofi's exit leaves the seat's keyboard focus on a dead surface.
+> Instrument the exit path before changing anything, and settle it with
+> `RII-KEY-DETECTED` from a real keypress or hand it to the user to press.
 
 
 "needing to click on waybar to control it again after exiting rofi."
@@ -764,151 +554,6 @@ with no click in between, confirmed by `RII-KEY-DETECTED`.
 
 ---
 
-### [U] T-057: The bluetooth connection popup is hard to dismiss and off-style
-
-> **BUILT 2026-08-20.** The ticket's first instruction — "find out what draws it
-> first" — was the whole ticket. **It was not ours.**
->
-> `blueman-applet` (from `/etc/xdg/autostart/blueman.desktop`) loads a
-> `ConnectionNotifier` plugin. That plugin calls blueman's `Notification()`
-> helper, which asks `org.freedesktop.Notifications` for its capabilities —
-> and **nothing on this box owns that name**. No mako, no dunst, no swaync; the
-> TV shell is the desktop and never needed one. Getting no capabilities back,
-> blueman falls back to `_NotificationDialog`, which is a plain
-> `Gtk.MessageDialog`. That class accepts a `_timeout` argument and **ignores
-> it** — the leading underscore is load-bearing.
->
-> So: an unstyled GTK dialog that never dismisses itself. "Hard to remove" and
-> "off-style" were one cause, not two, and styling it was never possible — it
-> is another process's window.
->
-> **Suppressed, not killed.** `system/bluetooth-notify.sh` disables that one
-> plugin via `gsettings set org.blueman.general plugin-list "['!ConnectionNotifier']"`.
-> blueman-applet keeps running deliberately, because it is also this box's
-> bluetooth **AuthAgent** — the thing that answers a PIN prompt during pairing.
-> Killing the applet to stop a toast would quietly remove the only pairing
-> agent on the machine (see this ticket's dependency, T-048's closing note).
-> gsettings is per-user and needs no sudo, unlike the root-owned .desktop file.
->
-> **Ours is `components/BluetoothNotifier.qml`**, raising text through the
-> SAME `Notice` instance the VPN uses (`shellNotice` in `shell.qml`, renamed
-> from `vpnNotice` now that it has two callers). No polling and no
-> `bluetoothctl`: `Quickshell.Bluetooth` is a live DBus view of BlueZ.
->
-> ⚠ **The gotcha worth keeping.** A disconnect fires `onConnectedChanged`; a
-> RECONNECT fired nothing at all. The device genuinely reconnected and no
-> handler ran — most likely BlueZ replaces the device object, the Instantiator
-> rebuilds the delegate, and the new one is born already connected so there is
-> no change to signal. "Most likely" because **the qslog dedupes identical
-> lines**, so the rebuild's trace was byte-identical to startup's and left no
-> new line to see. The component now announces on the change AND on
-> arrival-already-connected, with a 1.5s per-address debounce so the two paths
-> cannot double-toast.
-
-"When a bluetooth device is connected, there's a popup which is hard to remove.
-This should a) disappear after a few seconds, and b) match the liquid glass
-styling and animations found elsewhere."
-
-**Find out what draws it first.** It may not be ours — a system bluetooth agent
-or a notification daemon would explain both "hard to remove" and the mismatched
-styling in one go. If it is external, the fix is to suppress it and raise our
-own; if it is ours, it is a styling and timer job.
-
-**Build it as a `Notice`.** `components/Notice.qml` already exists — the glass
-toast added under T-051 for the VPN drop/restore transition, on the shared
-`GlassReveal` material. That is exactly this shape: transient, informational, no
-input. Reuse it rather than writing a second toast.
-
-**Acceptance**: connect a bluetooth device; a glass toast appears in the same
-language as the VPN notice and is gone on its own within a few seconds, with no
-keypress needed.
-
-- [x] The blueman dialog no longer appears — verified by absence of any new
-      window in `hyprctl clients` across a disconnect and a connect, not by
-      trusting the gsettings write
-- [x] Disconnect raises the glass toast ("Wireless Controller — disconnected"),
-      screenshotted below the bar in the VPN notice's own style
-- [x] It clears itself — gone at +4.5s with no keypress
-- [x] Connect raises it too — **confirmed by the user on the TV** ("llloks like
-      it works tbh") after waking the controller with its PS button
-- [ ] A second look at whether the toast is big enough from the couch. It is
-      the same `Notice` the VPN uses, which the user twice asked to be made
-      BIGGER; it was not resized here, and this ticket is not the place to
-      change a surface they already signed off.
-
-**Dependencies**: T-048.
-
----
-
-### [U] T-058: Volume keys and the volume popup
-
-> **FIXED 2026-08-20, awaiting UAT.** Sizing, layout, and containment updated in
-> `VolumePopup.qml` and `shell.qml`:
-> - Pill widened to `Theme.sf(150)` and height to `Theme.sf(520)`.
-> - Text moved inside the top dome with `Theme.sf(34)` top margin, sized to
->   `Theme.sf(Theme.fsMetaSmall)` (42px authored) with `Font.Bold`.
-> - Track anchored below text with `Theme.sf(20)` top margin and `Theme.sf(34)`
->   bottom margin.
-> - Verified at 0%, 50%, 75%, 100% and muted ("M" + amber fill) via screenshots;
->   readout is cleanly contained and legible from couch distance.
-
-**Acceptance criteria**:
-- [x] Volume keys work across workspaces and while apps run (`binds.lua` locked)
-- [x] Volume number is contained within the glass capsule at 0%..100%
-- [x] Volume number is sized for 10-foot UI legibility (`Theme.fsMetaSmall`)
-- [x] Mute state renders clearly with amber indicator and collapsed fill
-- [ ] Confirmed on TV from the sofa by user
-
----
-
-### [-] T-059: The AI terminal pane asks to trust the folder every time
-
-> **NOT DOING — superseded by T-064 (2026-08-20).** That pane was ws5's
-> `nuc-main-terminal`, and ws5 no longer exists. The remaining terminal
-> workspace runs a plain kitty with no `-e $CLAUDE_BIN`, which is what this
-> ticket was going to do anyway. If the trust prompt ever reappears on the new
-> terminal, raise it fresh — it will be a different cause.
-
-> **BUILT 2026-08-20 — UAT is a real workspace-5 rebuild.** The pane spawns as
-> a plain terminal now (`-e claude` and the pointless `--hold` are gone), and
-> it is renamed `nuc-ai-terminal` -> `nuc-main-terminal` across the shape
-> assertion and NavigationController's two focus dispatches.
->
-> Verified WITHOUT rebuilding ws5, so no live session was touched: the exact
-> new spawn line was run into workspace 7 and the resulting kitty's only child
-> is `/bin/fish` — no claude, no trust prompt.
->
-> ⚠ **The real rebuild is yours to run**, since it restarts whatever is in that
-> pane: `./system/terminal-layout.sh`. It only touches workspace 5.
-
-
-"The terminal that opens to claude always asks me if I trust the folder. Let's
-stop opening it to claude and it can be an empty terminal."
-
-**Cause, confirmed**: `system/terminal-layout.sh:132` spawns the left pane as
-`kitty ... --hold -e $CLAUDE_BIN`, so Claude Code starts cold in `$HOME` on every
-layout build and shows its trust prompt.
-
-**The fix the user asked for** is a plain terminal. Pane 3 at line 190 already is
-one (`kitty --config $KITTY_CONF --title nuc-user-terminal-2`, no `-e`) — follow
-it. Drop `-e $CLAUDE_BIN` and rename the title away from `nuc-ai-terminal`.
-
-⚠ **Check what keys off that title before renaming it.** `terminal-layout.sh`'s
-own shape assertion requires "the AI pane must be both the tallest and the
-leftmost", and `windowrules.lua` may match on it too.
-
-⚠ **A live Claude Code session may be running on the Terminal workspace right
-now** (CLAUDE.md rule 2). Re-running `terminal-layout.sh` for real to test this
-can kill it — flag it before running.
-
-**Keep the comment block at lines 44-55.** It records why `-e claude` needed an
-absolute path (`hl.dsp.exec_cmd` runs with the compositor's environment, which
-has no `~/.local/bin`, so kitty silently fell back to a plain shell and the pane
-looked fine while not running Claude at all). That trap will bite again the next
-time anything is spawned this way.
-
----
-
 ### [ ] T-060: Polish pass — the PC workspace and the util menu
 
 "Overall polish is lacking a little especially in the PC space and also in the
@@ -917,9 +562,14 @@ utils menu."
 Deliberately vague, and left that way — this is the user's overall impression,
 not a defect list.
 
-**Do not start it until T-053 and T-048/T-057 are done.** Those fix real faults
-on both of these surfaces, and a good part of "lacks polish" is usually
-frustration with things that don't work. Re-ask afterwards and see what is left.
+**Do not start it until its blockers are done.** Those fix real faults on both
+of these surfaces, and a good part of "lacks polish" is usually frustration with
+things that don't work. Re-ask afterwards and see what is left.
+
+**Blocker status, 2026-08-20**: T-053 and T-057 are **closed**, so what remains
+is **T-048** (bluetooth, reopened) and now **T-066** — if every app on the PC
+workspace is rendering too small to read from the couch, that is most of "polish
+is lacking" on its own, and no amount of styling fixes it.
 
 When it does start, the two surfaces to measure against are the selector bar and
 the content grid — finished, and the user likes them. `docs/DESIGN.md` holds the
@@ -932,114 +582,6 @@ record. Ask before adding; polishing what is there is the safer read of this
 request.
 
 **Dependencies**: T-053, T-048, T-057.
-
----
-
-### [x] T-061: Caer typography integration & dynamic font selector
-
-User: *"i just doenloaded a font called caer. i want to use itforall popups=and the time and vpn on workspaces, as well as the uil please. Letssssss trial it out and add a util allowing to select font for these things in util menu please. font is zipped in downloads"*
-
-**Work Done**:
-1. Extracted and installed Caer OTF files (`Caer-SpreadStyle-None.otf`, `Caer-SpreadStyle-025.otf`, `Caer-SpreadStyle-050.otf`) into `~/.local/share/fonts/caer/` and `quickshell/fonts/`, ran `fc-cache -f`.
-2. Loaded fonts via `FontLoader` in `shell.qml` and wired reactive font family properties (`fontPrimary`, `fontPopups`, `fontClock`, `fontVpn`, `fontUtil`, `fontMono`) in `Theme.qml` and `NavigationController.qml`.
-3. Applied Caer font across:
-   - All popups: `VolumePopup.qml`, `Notice.qml`
-   - Time and Date display: `ContentGrid.qml` (clock, timezone, date), `PCTaskbar.qml`
-   - VPN indicators: `VpnStatusIndicator.qml`, `ContentGrid.qml`
-   - Util menu: `UtilWorkspace.qml` category cards, headers, control rows, notices, and values.
-4. Added **Typography** section to Util menu (`UtilWorkspace.qml`) allowing instant on-screen cycling / selection of fonts for "All UI Typography", "Popups & OSD", "Clock & Date", "VPN Indicator", "Util Menu", and "Primary / Labels".
-5. Extended `system/settings.sh` with `get_typography` and `do_typography` for CLI and automated control.
-6. Verified live rendering with screenshots.
-
----
-
-### [U] T-064: Drop the 3-pane terminal workspace and reorder to six
-
-> **BUILT 2026-08-20, awaiting the user's own look at the TV.** Everything
-> below is done and was verified live rather than assumed — see the acceptance
-> list. The one thing NOT verified is a game launch: nothing was launched, so
-> "a game launches with no freeze of anything but Chrome" is reasoned from
-> `FREEZE_PATTERNS` having one entry, not observed.
-
-User, 2026-08-20: *"Let's actually remove workspace 5 for now, the 3 terminal
-workspace. Let's also reorder — remove terminal workspace, and have: visual
-media, audio, gaming, UTIL, PC, and this terminal window at the end."*
-
-**The new order.** Six workspaces, contiguous, no scratch:
-
-| id | key | label | type |
-|---|---|---|---|
-| 1 | `media` | Media | grid |
-| 2 | `audio` | Audio | grid |
-| 3 | `gaming` | Gaming | grid |
-| 4 | `util` | Util | widgets |
-| 5 | `pc` | PC | app-launcher |
-| 6 | `terminal` | Terminal | terminal-layout, `single-terminal` |
-
-Two workspaces collapse into one here. The old `terminal` (ws5, the 3-pane
-`left-half-ai-terminal_right-quarters-user-terminals` layout) is **gone**, and
-the old `dev` scratch (ws7, a single kitty) takes the `terminal` key and moves
-to the end. `dev` as a key stops existing — nothing may branch on it.
-
-**Why this is more than renumbering.** Removing ws5 takes three other things
-with it, and they are the point of the ticket as much as the order is:
-
-- **The blinking eye.** `system/blinking-eye/eye-loop.sh` ran in ws5's
-  top-right pane and was measured (2026-08-17) at a meaningful share of a
-  2-core box's CPU — enough that `apps/freeze-background.sh` SIGSTOPs it around
-  every game launch. **This is the "process that breaks when opening a gaming
-  app" the user reported.** No ws5, no eye, no freeze. Drop `blinking-eye` from
-  `FREEZE_PATTERNS`; Chrome stays, it is still a real hog on the media
-  workspaces.
-- **T-063** (*Workspace 5 comes up in the wrong shape, and nothing says so*) is
-  **superseded** — there is no ws5 to come up wrong.
-- **T-059** (*The AI terminal pane asks to trust the folder every time*) is
-  **superseded** — that pane was ws5's `nuc-main-terminal`.
-
-**Where the ids live** (CLAUDE.md's rule — these three move together, and ids
-must stay contiguous and in array order):
-- `quickshell/config.json` — the `workspaces` array
-- `hyprland/config/variables.lua` — `WORKSPACE_NAMES`, `NUM_WPM`
-- `hyprland/config/windowrules.lua` — PC 4→5, Util 6→4; Media/Audio/Gaming unmoved
-
-Plus, because ws7 is being retired rather than renumbered:
-- `hyprland/config/workspaces.lua` — drop the ws7 rule; the terminal-padding
-  loop becomes `{"6"}`
-- `hyprland/config/autostart.lua` — spawn the terminal on ws6, drop the
-  `terminal-layout.sh` call
-- `hyprland/config/binds.lua` — `Super+7` → `Super+6`
-- `quickshell/components/NavigationController.qml` — the sync guard's
-  `wsId <= 7` → `<= 6`
-- `quickshell/Theme.qml` — drop the `dev` entry from `selectorIcon`
-
-**QML must not need changing beyond that.** It branches on the stable `key`
-(`nav.isPCWorkspace`, `isUtilWorkspace`, `isTerminalWorkspace` via
-`type === "terminal-layout"`), which is exactly what this reorder is testing.
-If a QML file turns out to hardcode an id, that is a bug in that file — fix it
-to branch on the key, don't special-case the number.
-
-**Kept, not deleted** — the user said "remove workspace 5 **for now**":
-`system/terminal-layout.sh` and `system/blinking-eye/` stay in the tree,
-unreferenced. Restoring the 3-pane workspace should be a config change, not an
-archaeology exercise. Say so in `STATE.md` so nobody deletes them as dead code.
-
-**Acceptance criteria**:
-- [x] Selector bar shows exactly six bubbles, in the order above
-- [x] Left/Right walks all six and clamps at both ends — no gap, no ws7
-      (8x Left lands on `media`, 8x Right on `terminal`)
-- [ ] Kodi lands on 1, Mixxx on 2, Steam/PCSX2/Dolphin on 3, apps from the PC
-      workspace on 5 (verify with `hyprctl clients`, not by looking)
-- [x] The Util page and the PC dock still work after the swap — they are the
-      two that moved (screenshotted on ids 4 and 5)
-- [ ] `Super+6` reaches the terminal workspace when the shell is broken
-- [x] The blinking eye is gone from `pgrep -af blinking-eye` and from
-      `FREEZE_PATTERNS`
-- [ ] A game launches with no freeze/thaw of anything but Chrome
-- [ ] Reviewed on the TV by the user
-
-**Dependencies**: supersedes T-059 and T-063. Touches the same Hyprland config
-as T-052 — check that ticket's findings before blaming a new pane geometry bug
-on this change.
 
 ---
 
@@ -1116,3 +658,159 @@ something it cannot observe.
 - [ ] Reviewed by the user
 
 **Dependencies**: none. Related to T-057 only in that both touch bluetooth.
+
+---
+
+### [ ] T-066: Everything that isn't the shell renders too small on the TV
+
+> **Raised by the user 2026-08-20**, in the same pass that closed T-064/57/58:
+> *"GeForce NOW, all system apps incl. Chrome, and Dolphin are all wayyy too
+> small."*
+
+**Description**: This is a 10-foot UI, and every foreign app on the box is
+drawing a 2-foot one. The shell itself is not affected and that is the clue to
+the cause, not a coincidence: per `hyprland/config/monitors.lua`, the Quickshell
+interface derives its sizes from a fraction of screen height against a 2160px
+reference, so it keeps its physical size on the TV at any mode. Nothing else on
+the box does — Chrome, GTK/Qt apps, Dolphin and the GeForce NOW client all
+render at 1:1 logical pixels.
+
+**Measured on the box, 2026-08-20** (not derived from docs):
+
+- `hyprctl monitors`: **DP-1 at 2560x1440@59.95, `scale: 1`**, EDID physical
+  size 950x540mm — a 43" panel, viewed from roughly 2.5m.
+- **There is no scaling environment anywhere in the Hyprland config.** No
+  `GDK_SCALE`, no `QT_SCALE_FACTOR`, no `--force-device-scale-factor`, in any of
+  `hyprland/config/*.lua` or the launchers. Nothing has ever been set.
+
+So at 1440p with scale 1 a 16px UI font is ~16 physical px on a 43" panel at
+2.5m. It is not a per-app bug; it is one missing global decision.
+
+**What to do** — cheapest experiment first, and it is already written down:
+
+1. **Drop the mode to 1920x1080.** `monitors.lua`'s own comment flags this as a
+   one-line experiment worth running: everything grows 1.33x, 1080p→2160p is
+   clean integer scaling where 1440p is not (so it may look *sharper*), and it
+   costs the Iris Plus 640 2.25x fewer pixels per frame. If this alone is
+   enough, the ticket is one line and the GPU wins too.
+2. If it isn't enough, **set a compositor scale** (`scale = 1.25` / `1.5` in the
+   same `hl.monitor` call). Wayland-native clients re-render crisp at the new
+   scale; this is the correct fix rather than a toolkit hack.
+   ⚠ **Fractional scale blurs XWayland clients** unless `xwayland:force_zero_scaling`
+   is set — and Steam, the emulators and possibly the GFN client are the likely
+   XWayland tenants. Check `hyprctl clients` for `xwayland: 1` per app before
+   assuming, and re-check each one after the change.
+3. **Toolkit env vars are the fallback, not the plan** — they only reach GTK/Qt
+   and they miss Chromium and anything Flatpak'd. If they are needed, note that
+   this box runs **native Lua Hyprland config (0.56.2), not Hyprlang**, so the
+   env API must be checked against the live build — and per CLAUDE.md rule 7, an
+   unknown key fails **silently** here, so verify with `hyprctl getoption` /
+   the app's own reported scale rather than assuming it took.
+
+⚠ **Check the shell after any of these.** The claim that Quickshell rescales
+automatically is a comment in `monitors.lua`, not something anyone has tested at
+a non-default mode or a non-1 scale. If the bar or the tiles change physical
+size, that is a regression this ticket caused.
+
+**Acceptance**: from the couch at the normal viewing distance, the user can read
+Chrome's UI and a file listing without leaning in — the user's eye is the test,
+not a px measurement. The shell's own bar and tiles are unchanged in physical
+size. No app that worked before is now blurry.
+
+**Dependencies**: none. **Spawns T-067** for whatever the global fix cannot
+reach. Related to T-060 (polish) — do this first, since "too small" is most of
+what makes a page look unpolished.
+
+---
+
+### [ ] T-067: Per-app scaling for the apps a global scale can't reach
+
+> Split from **T-066**. Do T-066 first: it may fix all of these at once, and
+> anything done here before that decision is made will have to be redone
+> against it.
+
+**Description**: Three of the apps the user named are sandboxed or draw their
+own UI, so a compositor scale or a toolkit env var may not reach them. Each
+needs its own mechanism, and each launcher in `apps/` is where it goes.
+
+**Per app**:
+
+- **GeForce NOW** — it is **not Chrome any more**; `apps/launch-geforcenow.sh`
+  runs the Flatpak `com.nvidia.geforcenow`. A Flatpak does not inherit the
+  session's environment, so scaling env has to be passed explicitly with
+  `flatpak run --env=…`. **The precedent is already in that file** — it passes
+  `--env=LD_PRELOAD=/usr/lib/libgamemodeauto.so` the same way.
+- **Chrome / Chromium tiles** — `--force-device-scale-factor=N` on the command
+  line. `apps/launch-channel4.sh` already shows the `--app=` + `--user-data-dir`
+  launcher shape these follow, so the flag goes in the same place for each.
+- **Dolphin** — ⚠ **resolve which Dolphin the user means before building.** Both
+  are installed: KDE's *file manager* (`dolphin`) and the *GC/Wii emulator*
+  (`dolphin-emu`). The tile in `config.json` launches the **emulator** via
+  `apps/launch-dolphin.sh`, but the user listed it among "system apps", which
+  points at the file manager. The emulator takes `-C` settings keys (the
+  launcher already uses `-C Dolphin.Display.Fullscreen=True`, itself marked
+  UNVERIFIED there); the file manager is a plain Qt app and takes
+  `QT_SCALE_FACTOR`.
+
+**Acceptance**: each named app is readable from the couch, launched from its own
+tile — not from a terminal, since the launcher is the thing being changed.
+Nothing here regresses fullscreen behaviour or GameMode.
+
+**Dependencies**: T-066.
+
+---
+
+### [ ] T-068: The PC dock eats clicks across the whole bottom strip
+
+> **Raised by the user 2026-08-20**: *"I can't click on apps where the UI is
+> same height as app dock. Looks like app dock owns full width or smth."*
+
+**The user's guess is exactly right, and it is visible in the source.**
+`shell.qml`'s `taskbarWindow` is anchored `bottom + left + right` — full screen
+width — and its height is the whole dock strip (~187px). Its input region is:
+
+```qml
+Region {
+    id: taskbarInputRegion
+    width:  nav.isPCWorkspace ? taskbarWindow.width  : 0
+    height: nav.isPCWorkspace ? taskbarWindow.height : 0
+}
+```
+
+So on the PC workspace the surface claims pointer input across **the entire
+width of the screen and the entire height of the strip**, while the thing the
+user can actually click is much smaller: `PCTaskbar.qml`'s dock plate is
+`horizontalCenter`-anchored with `width: Math.min(parent.width - s(120),
+contentRow.implicitWidth + s(80))` and sits inside `s(40)` margins. Everything
+to the left and right of that plate — and the bands above and below it — is
+transparent, hit-testable, and belongs to the shell. Any app UI that happens to
+sit in that strip is unreachable.
+
+**What to do**:
+- **Size the region to the dock's painted bounds, not the surface's.** Bind the
+  Region's `x`/`y`/`width`/`height` to the dock plate's geometry mapped into the
+  window, so the click target is the plate and nothing else.
+- **Empty the region while an app is running**, not just while off the PC
+  workspace. `PCTaskbar` is already `visible: nav.isPCWorkspace`, but the region
+  only tests the workspace — so with an app up on the PC workspace the strip
+  still swallows input for a dock that may not be the thing the user is aiming
+  at. Decide deliberately whether the dock should stay clickable over a running
+  app; if yes, the region should still be plate-sized.
+- ⚠ **Keep ONE Region for the surface's lifetime and resize it — never assign
+  `mask: null`.** This is T-053's hard-won finding, documented in place at
+  `shell.qml`: Quickshell applies an input region at creation and when a Region
+  is assigned, but assigning `null` later does **not** clear a region already
+  applied. That bug cost the dock every pointer event it should have had.
+- ⚠ **Check the keyboard grab separately.** `taskbarWindow` holds the shell's
+  exclusive grab (T-053), and on Hyprland 0.56.2 an exclusive layer surface
+  captures **pointer** input as well as keyboard. In `app_running` the grab is
+  released (`keyboardFocus: None`), so the input region is the live suspect for
+  the user's report — but confirm which of the two is eating the click before
+  changing either, and do not "fix" the grab: one surface owns it, always.
+
+**Acceptance**: with an app open on the PC workspace whose own UI reaches into
+the bottom strip, every part of that UI outside the dock plate is clickable, and
+the dock's pills / minimise / close still work where the plate actually is.
+
+**Dependencies**: none, but read T-053 in `docs/TICKETS-ARCHIVE.md` first — it is
+the same surface and the same class of bug.

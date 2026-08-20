@@ -2930,3 +2930,375 @@ menu and hear audio from the TV; pick Headphones and hear it from the jack.
 
 ---
 
+
+## Phase 7: Couch findings, 2026-08-20 — closed
+
+Accepted by the user in the UAT pass of 2026-08-20, with their verdicts
+quoted verbatim on each. T-063 and T-059 were never built — both were
+superseded by T-064 removing the workspace they were about.
+
+---
+
+### [x] T-052: Terminal workspaces corrupt the upper quarter on arrival
+
+> **CLOSED 2026-08-20 — the user's UAT: *"52 seems fine"*.**
+>
+> ⚠ A weaker verdict than the rest of that pass, and this band has now been
+> fixed three times and regressed twice. If it corrupts again, raise a NEW
+> ticket and re-diagnose from scratch rather than assuming the old cause.
+
+> **FIXED 2026-08-20, awaiting your look.** The user pinned the symptom down:
+> switching in renders "the bottom three quarters, but the top quarter doesn't
+> appear for a split second."
+>
+> **Cause: Physical vs Logical pixel scale mismatch (DPR = 1.7).** `hyprctl`
+> reports window geometry in physical output pixels (e.g. 2560x1440), while the
+> Qt Quick scene renders in logical units (`Screen.devicePixelRatio` = 1.7,
+> resulting in a 1506x847 scene). Using `hyprctl` rects directly meant every
+> reveal hole was drawn 1.7x too large and shifted down, keeping the top band
+> under the bar covered during the entire reveal.
+>
+> **Fix**: `NavigationController.toLogicalRects()` converts `hyprctl` physical
+> rects and Hyprland rounding at the point of drawing (`TerminalWorkspace.qml`
+> and `ContentGrid.qml`).
+>
+> **Also fixed on the way (`ae950bc`)**: the reveal led with a PREDICTED pane
+> shape on every arrival, not just the first as its comment claimed. Logged
+> `FALLBACK x21 y165 w719 h661` against a real `x21 y265 w1246 h564` — about 0.6
+> scale, because it mixed the item's coordinate space with raw-output-pixel
+> gaps. It now holds the cover shut until live rects land, with an 800ms
+> watchdog that fails open.
+>
+> **Ruled out by measurement — do not re-check these:**
+> - **Re-tiling.** Panes move from y=21 to y=265 at t=334ms; the workspace only
+>   becomes visible at t=515ms. shell.qml's early-reserve design works.
+> - **Stale rect cache** — `nav dump`'s panes match `hyprctl clients` exactly.
+> - **The app-window reveal** — different WindowReveal instance, `reveal.rects`
+>   empty throughout a pane transition.
+> - **A droplet seed** — `seedX`/`seedY` default to -1 and are never set here.
+>
+> **Method worth reusing**: stretch `Theme.revealIn` to 2500ms and capture
+> mid-transition. `grim` needs ~350ms per frame, so it cannot catch a 280ms
+> animation at all — every earlier attempt to eyeball this was doomed.
+
+---
+
+### [x] T-057: The bluetooth connection popup is hard to dismiss and off-style
+
+> **CLOSED 2026-08-20 — the user's UAT: *"57 all good"*.**
+>
+> The glass toast replaced blueman's dialog and was accepted from the sofa.
+> Shipped in `0e1e26f`, with the legibility fix in `69fd2e0`.
+
+> **BUILT 2026-08-20.** The ticket's first instruction — "find out what draws it
+> first" — was the whole ticket. **It was not ours.**
+>
+> `blueman-applet` (from `/etc/xdg/autostart/blueman.desktop`) loads a
+> `ConnectionNotifier` plugin. That plugin calls blueman's `Notification()`
+> helper, which asks `org.freedesktop.Notifications` for its capabilities —
+> and **nothing on this box owns that name**. No mako, no dunst, no swaync; the
+> TV shell is the desktop and never needed one. Getting no capabilities back,
+> blueman falls back to `_NotificationDialog`, which is a plain
+> `Gtk.MessageDialog`. That class accepts a `_timeout` argument and **ignores
+> it** — the leading underscore is load-bearing.
+>
+> So: an unstyled GTK dialog that never dismisses itself. "Hard to remove" and
+> "off-style" were one cause, not two, and styling it was never possible — it
+> is another process's window.
+>
+> **Suppressed, not killed.** `system/bluetooth-notify.sh` disables that one
+> plugin via `gsettings set org.blueman.general plugin-list "['!ConnectionNotifier']"`.
+> blueman-applet keeps running deliberately, because it is also this box's
+> bluetooth **AuthAgent** — the thing that answers a PIN prompt during pairing.
+> Killing the applet to stop a toast would quietly remove the only pairing
+> agent on the machine (see this ticket's dependency, T-048's closing note).
+> gsettings is per-user and needs no sudo, unlike the root-owned .desktop file.
+>
+> **Ours is `components/BluetoothNotifier.qml`**, raising text through the
+> SAME `Notice` instance the VPN uses (`shellNotice` in `shell.qml`, renamed
+> from `vpnNotice` now that it has two callers). No polling and no
+> `bluetoothctl`: `Quickshell.Bluetooth` is a live DBus view of BlueZ.
+>
+> ⚠ **The gotcha worth keeping.** A disconnect fires `onConnectedChanged`; a
+> RECONNECT fired nothing at all. The device genuinely reconnected and no
+> handler ran — most likely BlueZ replaces the device object, the Instantiator
+> rebuilds the delegate, and the new one is born already connected so there is
+> no change to signal. "Most likely" because **the qslog dedupes identical
+> lines**, so the rebuild's trace was byte-identical to startup's and left no
+> new line to see. The component now announces on the change AND on
+> arrival-already-connected, with a 1.5s per-address debounce so the two paths
+> cannot double-toast.
+
+"When a bluetooth device is connected, there's a popup which is hard to remove.
+This should a) disappear after a few seconds, and b) match the liquid glass
+styling and animations found elsewhere."
+
+**Find out what draws it first.** It may not be ours — a system bluetooth agent
+or a notification daemon would explain both "hard to remove" and the mismatched
+styling in one go. If it is external, the fix is to suppress it and raise our
+own; if it is ours, it is a styling and timer job.
+
+**Build it as a `Notice`.** `components/Notice.qml` already exists — the glass
+toast added under T-051 for the VPN drop/restore transition, on the shared
+`GlassReveal` material. That is exactly this shape: transient, informational, no
+input. Reuse it rather than writing a second toast.
+
+**Acceptance**: connect a bluetooth device; a glass toast appears in the same
+language as the VPN notice and is gone on its own within a few seconds, with no
+keypress needed.
+
+- [x] The blueman dialog no longer appears — verified by absence of any new
+      window in `hyprctl clients` across a disconnect and a connect, not by
+      trusting the gsettings write
+- [x] Disconnect raises the glass toast ("Wireless Controller — disconnected"),
+      screenshotted below the bar in the VPN notice's own style
+- [x] It clears itself — gone at +4.5s with no keypress
+- [x] Connect raises it too — **confirmed by the user on the TV** ("llloks like
+      it works tbh") after waking the controller with its PS button
+- [ ] A second look at whether the toast is big enough from the couch. It is
+      the same `Notice` the VPN uses, which the user twice asked to be made
+      BIGGER; it was not resized here, and this ticket is not the place to
+      change a surface they already signed off.
+
+**Dependencies**: T-048.
+
+---
+
+---
+
+### [x] T-058: Volume keys and the volume popup
+
+> **CLOSED 2026-08-20 — the user's UAT: *"58 all good"*.**
+>
+> Volume keys and the popup accepted. The readout overflow noted when this was
+> raised drew no complaint in the acceptance pass.
+
+> **FIXED 2026-08-20, awaiting UAT.** Sizing, layout, and containment updated in
+> `VolumePopup.qml` and `shell.qml`:
+> - Pill widened to `Theme.sf(150)` and height to `Theme.sf(520)`.
+> - Text moved inside the top dome with `Theme.sf(34)` top margin, sized to
+>   `Theme.sf(Theme.fsMetaSmall)` (42px authored) with `Font.Bold`.
+> - Track anchored below text with `Theme.sf(20)` top margin and `Theme.sf(34)`
+>   bottom margin.
+> - Verified at 0%, 50%, 75%, 100% and muted ("M" + amber fill) via screenshots;
+>   readout is cleanly contained and legible from couch distance.
+
+**Acceptance criteria**:
+- [x] Volume keys work across workspaces and while apps run (`binds.lua` locked)
+- [x] Volume number is contained within the glass capsule at 0%..100%
+- [x] Volume number is sized for 10-foot UI legibility (`Theme.fsMetaSmall`)
+- [x] Mute state renders clearly with amber indicator and collapsed fill
+- [ ] Confirmed on TV from the sofa by user
+
+---
+
+---
+
+### [x] T-064: Drop the 3-pane terminal workspace and reorder to six
+
+> **CLOSED 2026-08-20 — the user's UAT: *"64 all good"*.**
+>
+> Six workspaces in the new order, accepted from the sofa. Shipped in `7d8608c`
+> with the hardcoded-id fix in `d387508`.
+>
+> ⚠ Still outstanding from this ticket, and NOT covered by the acceptance:
+> `NavigationController.qml`'s focus-by-title regex is still
+> `nuc-(dev-)?terminal`. The box has not been rebooted since the change (the
+> live kitty was still titled `nuc-dev-terminal` at 23:33 that night), so the
+> `(dev-)?` must stay until it has been. Drop it after the next reboot.
+
+> **BUILT 2026-08-20, awaiting the user's own look at the TV.** Everything
+> below is done and was verified live rather than assumed — see the acceptance
+> list. The one thing NOT verified is a game launch: nothing was launched, so
+> "a game launches with no freeze of anything but Chrome" is reasoned from
+> `FREEZE_PATTERNS` having one entry, not observed.
+
+User, 2026-08-20: *"Let's actually remove workspace 5 for now, the 3 terminal
+workspace. Let's also reorder — remove terminal workspace, and have: visual
+media, audio, gaming, UTIL, PC, and this terminal window at the end."*
+
+**The new order.** Six workspaces, contiguous, no scratch:
+
+| id | key | label | type |
+|---|---|---|---|
+| 1 | `media` | Media | grid |
+| 2 | `audio` | Audio | grid |
+| 3 | `gaming` | Gaming | grid |
+| 4 | `util` | Util | widgets |
+| 5 | `pc` | PC | app-launcher |
+| 6 | `terminal` | Terminal | terminal-layout, `single-terminal` |
+
+Two workspaces collapse into one here. The old `terminal` (ws5, the 3-pane
+`left-half-ai-terminal_right-quarters-user-terminals` layout) is **gone**, and
+the old `dev` scratch (ws7, a single kitty) takes the `terminal` key and moves
+to the end. `dev` as a key stops existing — nothing may branch on it.
+
+**Why this is more than renumbering.** Removing ws5 takes three other things
+with it, and they are the point of the ticket as much as the order is:
+
+- **The blinking eye.** `system/blinking-eye/eye-loop.sh` ran in ws5's
+  top-right pane and was measured (2026-08-17) at a meaningful share of a
+  2-core box's CPU — enough that `apps/freeze-background.sh` SIGSTOPs it around
+  every game launch. **This is the "process that breaks when opening a gaming
+  app" the user reported.** No ws5, no eye, no freeze. Drop `blinking-eye` from
+  `FREEZE_PATTERNS`; Chrome stays, it is still a real hog on the media
+  workspaces.
+- **T-063** (*Workspace 5 comes up in the wrong shape, and nothing says so*) is
+  **superseded** — there is no ws5 to come up wrong.
+- **T-059** (*The AI terminal pane asks to trust the folder every time*) is
+  **superseded** — that pane was ws5's `nuc-main-terminal`.
+
+**Where the ids live** (CLAUDE.md's rule — these three move together, and ids
+must stay contiguous and in array order):
+- `quickshell/config.json` — the `workspaces` array
+- `hyprland/config/variables.lua` — `WORKSPACE_NAMES`, `NUM_WPM`
+- `hyprland/config/windowrules.lua` — PC 4→5, Util 6→4; Media/Audio/Gaming unmoved
+
+Plus, because ws7 is being retired rather than renumbered:
+- `hyprland/config/workspaces.lua` — drop the ws7 rule; the terminal-padding
+  loop becomes `{"6"}`
+- `hyprland/config/autostart.lua` — spawn the terminal on ws6, drop the
+  `terminal-layout.sh` call
+- `hyprland/config/binds.lua` — `Super+7` → `Super+6`
+- `quickshell/components/NavigationController.qml` — the sync guard's
+  `wsId <= 7` → `<= 6`
+- `quickshell/Theme.qml` — drop the `dev` entry from `selectorIcon`
+
+**QML must not need changing beyond that.** It branches on the stable `key`
+(`nav.isPCWorkspace`, `isUtilWorkspace`, `isTerminalWorkspace` via
+`type === "terminal-layout"`), which is exactly what this reorder is testing.
+If a QML file turns out to hardcode an id, that is a bug in that file — fix it
+to branch on the key, don't special-case the number.
+
+**Kept, not deleted** — the user said "remove workspace 5 **for now**":
+`system/terminal-layout.sh` and `system/blinking-eye/` stay in the tree,
+unreferenced. Restoring the 3-pane workspace should be a config change, not an
+archaeology exercise. Say so in `STATE.md` so nobody deletes them as dead code.
+
+**Acceptance criteria**:
+- [x] Selector bar shows exactly six bubbles, in the order above
+- [x] Left/Right walks all six and clamps at both ends — no gap, no ws7
+      (8x Left lands on `media`, 8x Right on `terminal`)
+- [ ] Kodi lands on 1, Mixxx on 2, Steam/PCSX2/Dolphin on 3, apps from the PC
+      workspace on 5 (verify with `hyprctl clients`, not by looking)
+- [x] The Util page and the PC dock still work after the swap — they are the
+      two that moved (screenshotted on ids 4 and 5)
+- [ ] `Super+6` reaches the terminal workspace when the shell is broken
+- [x] The blinking eye is gone from `pgrep -af blinking-eye` and from
+      `FREEZE_PATTERNS`
+- [ ] A game launches with no freeze/thaw of anything but Chrome
+- [ ] Reviewed on the TV by the user
+
+**Dependencies**: supersedes T-059 and T-063. Touches the same Hyprland config
+as T-052 — check that ticket's findings before blaming a new pane geometry bug
+on this change.
+
+---
+
+---
+
+### [-] T-063: Workspace 5 comes up in the wrong shape, and nothing says so
+
+> **NOT DOING — superseded by T-064 (2026-08-20).** There is no workspace 5 to
+> come up wrong. The findings about `dwindle.split_width_multiplier` are kept
+> in `STATE.md` under the ws5 layout section, flagged as history, because they
+> are the only record of what that lever actually controls on this box.
+
+> Split out of T-052 on 2026-08-20. The user's call: this is NOT what they were
+> reporting ("the layout is fine once settled"), so it is filed separately
+> rather than folded in. It is still objectively wrong.
+
+`terminal-layout.sh`'s own contract is that the main pane is the **full-height
+left half**, with the other two stacked on the right. Right now workspace 5
+violates it: the main pane is 564px tall at x=21 against a 1154px sibling that
+also starts at x=21. `check_layout` exists precisely to catch this and would
+have logged "WARNING: layout is MIRRORED or otherwise wrong."
+
+**Nobody has ever seen that warning.** `log()` echoed to stdout and the script
+runs from Hyprland's autostart through `hl.dsp.exec_cmd`, whose stdout is
+discarded — fixed in `fd7c399`, which sends diagnostics to
+`/tmp/terminal-layout.log` as well. That is very likely why this has been
+"fixed" three times without sticking: there was never any evidence to work from.
+
+**What to do**: rebuild ws5 (`./system/terminal-layout.sh` — it only touches
+workspace 5, but it restarts whatever is in those panes) and read the new log.
+Either the corrective togglesplit never ran, or it ran and did not take. Do NOT
+retune `dwindle.split_width_multiplier` — STATE.md records that lever being
+tried at 0.75, 1.0 and 1.1 with identical wrong results.
+
+**Related**: this is also why T-052 was so visible. A wrong layout makes the
+predicted fallback shape wrong in an obvious way.
+
+---
+
+---
+
+### [-] T-059: The AI terminal pane asks to trust the folder every time
+
+> **NOT DOING — superseded by T-064 (2026-08-20).** That pane was ws5's
+> `nuc-main-terminal`, and ws5 no longer exists. The remaining terminal
+> workspace runs a plain kitty with no `-e $CLAUDE_BIN`, which is what this
+> ticket was going to do anyway. If the trust prompt ever reappears on the new
+> terminal, raise it fresh — it will be a different cause.
+
+> **BUILT 2026-08-20 — UAT is a real workspace-5 rebuild.** The pane spawns as
+> a plain terminal now (`-e claude` and the pointless `--hold` are gone), and
+> it is renamed `nuc-ai-terminal` -> `nuc-main-terminal` across the shape
+> assertion and NavigationController's two focus dispatches.
+>
+> Verified WITHOUT rebuilding ws5, so no live session was touched: the exact
+> new spawn line was run into workspace 7 and the resulting kitty's only child
+> is `/bin/fish` — no claude, no trust prompt.
+>
+> ⚠ **The real rebuild is yours to run**, since it restarts whatever is in that
+> pane: `./system/terminal-layout.sh`. It only touches workspace 5.
+
+
+"The terminal that opens to claude always asks me if I trust the folder. Let's
+stop opening it to claude and it can be an empty terminal."
+
+**Cause, confirmed**: `system/terminal-layout.sh:132` spawns the left pane as
+`kitty ... --hold -e $CLAUDE_BIN`, so Claude Code starts cold in `$HOME` on every
+layout build and shows its trust prompt.
+
+**The fix the user asked for** is a plain terminal. Pane 3 at line 190 already is
+one (`kitty --config $KITTY_CONF --title nuc-user-terminal-2`, no `-e`) — follow
+it. Drop `-e $CLAUDE_BIN` and rename the title away from `nuc-ai-terminal`.
+
+⚠ **Check what keys off that title before renaming it.** `terminal-layout.sh`'s
+own shape assertion requires "the AI pane must be both the tallest and the
+leftmost", and `windowrules.lua` may match on it too.
+
+⚠ **A live Claude Code session may be running on the Terminal workspace right
+now** (CLAUDE.md rule 2). Re-running `terminal-layout.sh` for real to test this
+can kill it — flag it before running.
+
+**Keep the comment block at lines 44-55.** It records why `-e claude` needed an
+absolute path (`hl.dsp.exec_cmd` runs with the compositor's environment, which
+has no `~/.local/bin`, so kitty silently fell back to a plain shell and the pane
+looked fine while not running Claude at all). That trap will bite again the next
+time anything is spawned this way.
+
+---
+
+---
+
+### [x] T-061: Caer typography integration & dynamic font selector
+
+User: *"i just doenloaded a font called caer. i want to use itforall popups=and the time and vpn on workspaces, as well as the uil please. Letssssss trial it out and add a util allowing to select font for these things in util menu please. font is zipped in downloads"*
+
+**Work Done**:
+1. Extracted and installed Caer OTF files (`Caer-SpreadStyle-None.otf`, `Caer-SpreadStyle-025.otf`, `Caer-SpreadStyle-050.otf`) into `~/.local/share/fonts/caer/` and `quickshell/fonts/`, ran `fc-cache -f`.
+2. Loaded fonts via `FontLoader` in `shell.qml` and wired reactive font family properties (`fontPrimary`, `fontPopups`, `fontClock`, `fontVpn`, `fontUtil`, `fontMono`) in `Theme.qml` and `NavigationController.qml`.
+3. Applied Caer font across:
+   - All popups: `VolumePopup.qml`, `Notice.qml`
+   - Time and Date display: `ContentGrid.qml` (clock, timezone, date), `PCTaskbar.qml`
+   - VPN indicators: `VpnStatusIndicator.qml`, `ContentGrid.qml`
+   - Util menu: `UtilWorkspace.qml` category cards, headers, control rows, notices, and values.
+4. Added **Typography** section to Util menu (`UtilWorkspace.qml`) allowing instant on-screen cycling / selection of fonts for "All UI Typography", "Popups & OSD", "Clock & Date", "VPN Indicator", "Util Menu", and "Primary / Labels".
+5. Extended `system/settings.sh` with `get_typography` and `do_typography` for CLI and automated control.
+6. Verified live rendering with screenshots.
+
+---
+
+---

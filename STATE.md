@@ -47,7 +47,46 @@ order, Left/Right clamps at Media and Terminal, the Util page and the PC dock
 both work on their new ids, and Down on Terminal focuses the kitty.
 
 
-### The week's UAT pass — 2026-08-20
+### The UAT passes of 2026-08-20 — two of them, same day
+
+**Evening pass (the second one).** The user tested the seven tickets that had
+been sitting at `[U]` and gave verdicts on six:
+
+| | | |
+|---|---|---|
+| T-064 | workspace reorder | **"all good"** — closed |
+| T-057 | bluetooth connect toast | **"all good"** — closed |
+| T-058 | volume keys + popup | **"all good"** — closed |
+| T-052 | terminal band corruption | **"seems fine"** — closed, see the hedge below |
+| T-055 | bar doesn't take the keyboard back after rofi | **"still an issue. Critical bug."** — **REOPENED** |
+| T-047 | util menu activation model | **"I do not remember"** — no verdict, needs a guided demo |
+| T-050 | WiiM as an audio output | moved to `docs/BACKLOG.md` at the user's call |
+
+Three things that matter more than the tally:
+
+- **T-055 is the top of the board now.** The theory that `f9b5441` fixed it as a
+  T-053 side effect is **disproven on the real remote** — which is exactly the
+  trap this project keeps falling into: it measured fine on a virtual keypress
+  down the libinput path, and that has never been proof. The user deferred it
+  ("let's come back to it"), so it is `[ ]` and not in progress, but it strands
+  them in a dead shell needing a mouse on a box with no mouse.
+- **T-052's "seems fine" is weaker than the other three verdicts**, and that band
+  has now been fixed three times and regressed twice. If it corrupts again,
+  raise a new ticket and re-diagnose — do not assume the old cause.
+- **T-047 could not be tested cold.** "Activation model and feedback" is too
+  abstract to evaluate from the sofa without being walked through the specific
+  rows. That is a ticket-writing lesson, not a user failure.
+
+**Also raised in that pass: everything that isn't the shell is too small on the
+TV** — GeForce NOW, Chrome, the system apps, Dolphin. Now **T-066** (the global
+display-scale decision) and **T-067** (the apps a global scale can't reach). The
+shell itself is correctly sized, and that is the clue: it derives from a screen
+fraction, and nothing else on the box has ever had any scaling set at all.
+
+**T-065** (idle controller disconnect) and **T-028** (boot-to-shell) were not
+covered by either pass and are still `[U]`.
+
+### The earlier pass that day — the week's findings
 
 The user sat down and tested the seven tickets that were waiting on them, then
 handed over a list of issues from a week of real use. **Four tickets closed**,
@@ -72,19 +111,12 @@ T-047, T-050 ("revisit"), T-029, T-030. **T-048 reopened** at `[~]` — the
 bluetooth lists shipped but "selecting bluetooth devices is difficult and
 feedback isn't good". The Network half drew no complaint.
 
-**The new queue**, roughly by how much it gets in the way:
-
-| | | |
-|---|---|---|
-| T-052 | Terminal workspaces corrupt the band under the bar on arrival | consistent, and a *third* fault in a region that has been fixed twice |
-| T-053 | The PC dock's mouse controls don't work | click/minimise/close/restore; the handlers all exist, something eats the clicks |
-| T-054 | Apps from the PC workspace sometimes open on another workspace | the launch-time compositor blip, now visible in window placement |
-| T-055 | The bar doesn't take the keyboard back after rofi exits | grab handover |
-| T-056 | HDMI isn't offered as an audio output | **root-caused**, see below |
-| T-057 | The bluetooth connection popup is hard to dismiss and off-style | build it as a `Notice` |
-| T-058 | Volume keys + popup | built but **uncommitted**; the readout overflows its box |
-| T-059 | The AI terminal pane asks to trust the folder every time | drop `-e claude`, spawn a plain terminal |
-| T-060 | Polish pass on the PC space and util menu | **blocked on the above** — most of "lacks polish" is things not working |
+**The ten tickets that pass raised** were T-052..T-060 plus T-061 in the
+backlog. Six are already resolved — T-053 and T-056 were built and closed that
+afternoon, T-052/T-057/T-058 were accepted in the evening pass above, and T-059
+was superseded when T-064 deleted the pane it was about. **What is still live
+from that queue is T-054, T-055 and T-060**, and their current state is in
+`TICKETS.md`, not here.
 
 ### HDMI audio: there is no HDMI sink to select (2026-08-20)
 
@@ -106,15 +138,17 @@ pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-stereo+input:analo
 
 Full detail and the design question (should HDMI be the boot default?) in T-056.
 
-### Uncommitted work in the tree
+### Where the code lives — mind the branch
 
-The last commit is 2026-08-18. Sitting uncommitted since: **T-051's** files
-(`vpn-exception.sh`, `Notice.qml`, `launch-geforcenow.sh` and its tile), the
-**volume-key work** now tracked as T-058, and a **background change nobody wrote
-down** — `config.json` moved from Drape/Heatmap to **Moiré/Mono**, speed 1 to
-0.25, grain 0.5 to 0. Confirm the background change was deliberate before
-committing it.
+**The working tree is clean**, and everything described above is committed. The
+section that used to sit here listing uncommitted T-051/T-058/background work is
+gone because all of it landed on 2026-08-20.
 
+⚠ **Nothing has been merged to `master` since Phase 5.** Work has run down a
+chain of ticket branches, and `master` is **112 commits behind** the current
+`t-064-workspace-reorder`, which contains every other ticket branch. It is a
+clean fast-forward whenever someone wants it. The one branch NOT contained in
+that chain is `agy-dissolve-shelved` (shelved deliberately, 37 commits).
 
 ### GeForce NOW and Mubi now launch VPN-free (T-051 — closed 2026-08-20)
 
