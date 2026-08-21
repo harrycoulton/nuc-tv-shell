@@ -24,7 +24,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/vpn/nord-monitor.sh")
 
     -- Drops a bluetooth controller once no gaming app is open and the pad
-    -- itself has been untouched for 22 minutes (T-065). It reads the pad's own
+    -- itself has been untouched for 2 minutes (T-065). It reads the pad's own
     -- /dev/input/eventN, because libinput does not handle joysticks and the
     -- compositor's idle timer therefore cannot see a gamepad at all — see the
     -- script's header before reaching for ext-idle-notify here.

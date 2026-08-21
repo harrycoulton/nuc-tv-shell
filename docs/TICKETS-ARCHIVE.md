@@ -4049,3 +4049,76 @@ CLAUDE.md.
 their solid treatment, reading as controls **on** the glass — the selector bar's
 own arrangement — and the bar's amber/violet edge hairline was not copied over.
 Both are additions to a surface rather than a material change.
+
+---
+
+### [x] T-065: Disconnect idle controllers
+
+> **CLOSED 2026-08-21**, on real hardware, after the ticket sat at `[U]` for a
+> day looking done and being wrong.
+
+*"also lets auto disconnect controllers if gaming apps are not open and no
+inputs for 22 minutes"* — later changed by the user to **2 minutes**, once they
+had watched it work: 22 was a guess made before anyone had seen the behaviour,
+and a pad wakes on its PS button, so the cost of dropping one too eagerly is a
+single press. `DEFAULT_IDLE_SECONDS = 2 * 60`.
+
+#### The bug the original verification could not have found
+
+`system/controller-idle.py` shipped 2026-08-20 with five of seven criteria
+verified against a **virtual gamepad** over `/dev/uinput`, and every one passed.
+On real hardware, one of the user's two DualShocks **never disconnected**.
+
+**A DualShock sitting untouched emits ~144 events/second.** Its analogue sticks
+rest at centre and dither by exactly ONE unit on a 0-255 axis, forever. Measured
+over 6 idle seconds:
+
+```
+ABS_X 125<->126     ABS_Y 128<->129 (286)     ABS_RY 125<->126 (195)
+```
+
+`drain()` counted *any event at all* as the pad being used, so `last_active` was
+reset on every 30s sweep and that pad could never idle out. The user's other pad
+does not jitter and disconnected correctly. **Identical code, opposite outcomes**
+— which is exactly why it read as "the feature doesn't work" rather than as a
+bug with a shape.
+
+⚠ **The virtual pad is silent when idle, because it only emits what the test
+tells it to.** That is the whole lesson: a fixture that cannot produce the
+failure mode will pass every assertion you write against it. Physical
+potentiometers are never silent.
+
+**Fix**: `drain()` parses events instead of counting them. `EV_KEY` is always a
+human; `EV_ABS` counts only if the axis moved at least `STICK_DEADZONE` (8) from
+where it last was; `EV_SYN`/`EV_MSC` framing never counts alone. The per-axis
+baseline updates on every event, so a slow drift re-baselines rather than
+accumulating into a false trigger.
+
+**Verified in BOTH directions**, because the dangerous failure is the opposite
+one — a deadzone that swallows real input disconnects a pad mid-game:
+
+| | |
+|---|---|
+| live jittering pad, 8s | 594 sweeps, **0** counted as input (before: all of them) |
+| fabricated through the real `drain()` via a pipe | jitter ±1 ×40 → idle · button → INPUT · 128→200 → INPUT · 128→136 (==dz) → INPUT · 128→134 (<dz) → idle · EV_SYN only → idle |
+| **real hardware, 120s window** | `13:49:03 disconnected 7A:E4…` / `13:49:06 disconnected 90:FB…` — **both**, including the one that never could |
+| **real input still seen** | picking a pad up at 13:58 filled the log with `input` under `--verbose` |
+
+#### The second defect: it had no log at all
+
+`autostart.lua` starts it with `hl.exec_cmd`, which left **fd 1 and fd 2 both on
+`/dev/null`**. Every line — including the `watching <name> (<MAC>)` that this
+ticket names as its own verification step — went into the void, so the ticket's
+instructions were impossible to follow. Found by reading `/proc/<pid>/fd` rather
+than by looking for a log, because there was no log to look for. It now writes
+`$XDG_RUNTIME_DIR/controller-idle.log` as well as stdout.
+
+That same `/proc/<pid>/fd` read is what first proved the MAC-from-`U: Uniq=`
+mapping on real hardware: the daemon held `event16` and `event13` open, matching
+both pads in `/proc/bus/input/devices`.
+
+**Acceptance**: all met, the last three on real hardware rather than a fixture.
+
+**Note for anyone changing the threshold**: `GAMING_CHECK_AFTER` (60s) must stay
+comfortably under `DEFAULT_IDLE_SECONDS`, or the gaming-app check never runs
+before a pad is already eligible to drop.

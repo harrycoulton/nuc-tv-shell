@@ -68,8 +68,15 @@ EV_ABS = 0x03          # axes — a human only if it MOVED, see Watcher.drain
 # between consecutive reports.
 STICK_DEADZONE = 8
 
-# The user asked for 22 minutes.
-DEFAULT_IDLE_SECONDS = 22 * 60
+# 2 minutes, the user's call on 2026-08-21 after watching it work. It was 22
+# minutes originally, which was their first guess before anyone had seen the
+# behaviour; once both pads actually dropped on a 120s test window they asked
+# for that to be the real number. A pad wakes on its PS button, so the cost of
+# being wrong in this direction is one button press.
+#
+# ⚠ GAMING_CHECK_AFTER below must stay comfortably under this, or the
+# gaming-app check never runs before a pad is already eligible to drop.
+DEFAULT_IDLE_SECONDS = 2 * 60
 
 # How long we sleep between sweeps when nothing is happening. Well under the
 # idle threshold, and select() returns early the instant a pad sends anything,

@@ -18,18 +18,17 @@ confirmed by the user on the real hardware, not by a measurement taken here.
 
 | | | |
 |---|---|---|
-| **T-065** | idle controller disconnect | **BUILT, not unstarted** — see below |
 | **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
 | **T-060** | polish pass, PC + util | parked by the user for a full-token session |
 | T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
 
-⚠ **T-065 is a common misread — it is BUILT.** `system/controller-idle.py` has
-been running from `autostart.lua` since 2026-08-20, and five of its seven
-acceptance criteria are verified against a virtual gamepad over `/dev/uinput`.
-The only outstanding work is **running it against a real controller**, because
-the MAC-from-`U: Uniq=` mapping is the one step a virtual device cannot prove.
-That is a PS-button press and one log line (`controller-idle: watching <name>
-(<MAC>)`), not a build. Do not restart it from scratch.
+**T-065 closed 2026-08-21**, and the threshold is **2 minutes** now, not 22 —
+the user's call once they had watched it work. It closed on a bug the original
+verification could not have found: a DualShock resting untouched emits ~144
+events/second of ±1 stick jitter, `drain()` counted any event as use, and that
+pad could never idle out while the user's other pad worked from identical code.
+**The virtual `/dev/uinput` gamepad it was verified against is silent when idle,
+because it only emits what the test tells it to.** Full arc in the archive.
 
 **T-028 is the biggest remaining piece** and it wants a session where the user
 is sat at the box: it needs a root edit to `/etc/greetd/config.toml` that only
