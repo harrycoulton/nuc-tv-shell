@@ -80,11 +80,25 @@ hl.animation({ leaf = "border",     enabled = false })
 -- past full size and settles back.
 --
 -- Out is deliberately FASTER and has no overshoot: an exit that lingers or
--- bounces reads as lag when you are dismissing something. speed here is a
--- divisor-ish "how long" knob — higher is quicker.
+-- bounces reads as lag when you are dismissing something.
+--
+-- ⚠ **`speed` is a DURATION in deciseconds. Higher is SLOWER.** This file said
+-- the opposite ("higher is quicker") until T-060, and every "deliberately
+-- faster" exit in it was therefore slower than its own entrance — layersOut at
+-- 6 was 600ms against layersIn's 360ms. MEASURED, not read off a doc page: at
+-- speed 20 the launcher's plate was caught growing 325 -> 471 -> 775 -> 825px
+-- across ~1.2s of `grim` frames, which is 2s of animation and not 1/20th of a
+-- second. layersOut is 2.4 (240ms) now, i.e. actually faster than the open.
+--
+-- ⚠ **`windowsIn`/`windowsOut` and `fadeIn`/`fadeOut` above still carry the
+-- inverted numbers** (out 7 = 700ms against in 5 = 500ms). They are left alone
+-- on purpose: they are a different surface class, `windowsOut` runs while
+-- `WindowReveal`'s droplet contracts over a dying window (T-025), and
+-- retuning app-close feel is not this ticket. Fix them with a ticket and a
+-- look at the TV, not as a drive-by.
 hl.animation({ leaf = "layers",    enabled = true, speed = 4,   bezier = "nucOutQuint" })
 hl.animation({ leaf = "layersIn",  enabled = true, speed = 3.6, bezier = "nucOutBack", style = "popin 85%" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 6,   bezier = "nucLinear",  style = "fade" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 2.4, bezier = "nucLinear",  style = "fade" })
 
 -- Cross-fade of layer surface contents, separate from the popin above.
 hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 4, bezier = "nucOutQuint" })
@@ -104,4 +118,34 @@ hl.layer_rule({
     name  = "rofi-glass",
     match = { namespace = "^(rofi)$" },
     blur  = true,
+
+    -- ---- T-060: make the launcher ARRIVE, like the terminal panes do ----
+    --
+    -- The user asked for "the animation that terminal has". That one is
+    -- `WindowReveal.qml`: a droplet-shaped HOLE grown in a cover the shell
+    -- paints over the window. It works only because a Hyprland window sits on
+    -- a layer BELOW our grid surface, so we can cover it. **Rofi cannot have
+    -- that mechanism.** It is a layer surface on `overlay` created after every
+    -- surface we own (confirmed on hardware: `hyprctl layers` puts it last in
+    -- level 3), so it draws ON TOP of the shell and there is nothing we can
+    -- cover it with.
+    --
+    -- What transfers is the PRINCIPLE, and it is the important half. GLASS.md:
+    -- hyprglass's shader has no time uniform — the material is static and the
+    -- "dissolve" is that material painted on a rect whose GEOMETRY is moving,
+    -- so the rim's refraction sweeps across whatever is behind it. Rofi is
+    -- registered with hyprglass, so animating its geometry gives exactly that
+    -- sweep. The compositor can only scale a rectangle rather than open a
+    -- circle, but the thing the eye reads — a glass rim travelling outward
+    -- over the background — is the same effect from the same shader.
+    --
+    -- Deeper than the global `layersIn` (85%) so it reads as arriving rather
+    -- than settling, and TARGETED so the shell's own bar and grid keep theirs:
+    -- those map once at boot, and a deep pop-in there would make the whole
+    -- shell lurch onto the screen at startup, which is T-028's problem to have
+    -- an opinion about, not this ticket's.
+    --
+    -- Timing and curve come from the `layersIn` leaf above (nucOutBack, ~360ms
+    -- with its overshoot) — the style here only sets how far it travels.
+    animation = "popin 35%",
 })

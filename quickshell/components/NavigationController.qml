@@ -189,6 +189,16 @@ Item {
     property string fontUtil:    (config && config.fonts && config.fonts.util)    ? config.fonts.util    : "Caer"
     property string fontMono:    (config && config.fonts && config.fonts.mono)    ? config.fonts.mono    : "IBM Plex Mono"
 
+    // The launcher's list text, in AUTHORED (4K) px like every other size in
+    // this shell — so 44 here is 22px on the 1080p TV. rofi cannot read
+    // config.json itself, so `system/app-launcher.sh` pulls this out with jq
+    // and scales it, exactly as it already reads the PC workspace id from the
+    // same file. Nothing in QML consumes it; it lives here because this is
+    // where the util menu's Typography section writes. See T-060.
+    property real launcherFontSize:
+        (config && config.fonts && config.fonts.launcherSize !== undefined)
+            ? Number(config.fonts.launcherSize) : 44
+
     // Background ambience configuration
     property bool ambientEnabled: (config && config.ambience && config.ambience.enabled !== undefined) ? config.ambience.enabled : true
     property string ambientTrack: (config && config.ambience && config.ambience.track) ? config.ambience.track : "Manami - Grounded 010.mp3"
@@ -219,6 +229,7 @@ Item {
                     if (fn.vpn !== undefined) fontVpn = fn.vpn
                     if (fn.util !== undefined) fontUtil = fn.util
                     if (fn.mono !== undefined) fontMono = fn.mono
+                    if (fn.launcherSize !== undefined) launcherFontSize = Number(fn.launcherSize)
                 }
                 if (parsed.ambience) {
                     const amb = parsed.ambience
@@ -268,9 +279,10 @@ Item {
         if (opts.vpn !== undefined) fontVpn = opts.vpn
         if (opts.util !== undefined) fontUtil = opts.util
         if (opts.mono !== undefined) fontMono = opts.mono
+        if (opts.launcherSize !== undefined) launcherFontSize = Number(opts.launcherSize)
 
         let cur = Object.assign({}, (nav.config && nav.config.fonts) ? nav.config.fonts : {})
-        const allowed = ["primary", "popups", "clock", "vpn", "util", "mono"]
+        const allowed = ["primary", "popups", "clock", "vpn", "util", "mono", "launcherSize"]
         for (let k in opts) {
             if (allowed.indexOf(k) !== -1 && opts[k] !== undefined) {
                 cur[k] = opts[k]
