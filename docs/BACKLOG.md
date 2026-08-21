@@ -51,8 +51,15 @@ reading on a TV, in the project palette. Or drop fastfetch and just print the
 camel. `system/blinking-eye/eye-loop.sh` is the existing precedent for terminal
 ASCII art on this box — match its approach rather than inventing a second one.
 
-**Note**: T-059 changes what the left terminal pane runs, and the splash appears
-in every pane. Do that first; this is cosmetic on top of it.
+**Note (corrected 2026-08-21)**: this used to say "T-059 changes what the left
+terminal pane runs, and the splash appears in every pane — do that first."
+Both halves are dead. **T-059 is `[-]`, superseded by T-064**, which deleted the
+3-pane terminal workspace outright; there is ONE terminal now and one splash.
+Nothing blocks this ticket any more.
+
+⚠ `system/blinking-eye/` is still named above as the precedent for terminal
+ASCII art, and it still is — but **nothing calls it** since T-064. It is kept
+deliberately, not dead code. Read it for the approach; do not assume it runs.
 
 
 ### [ ] T-062: PC dock nice-to-haves — minimise-on-Home, tile-to-fit
