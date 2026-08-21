@@ -3996,6 +3996,237 @@ word "Scanning…". The user closed the ticket without it.
 
 ---
 
+### [x] T-060: Polish pass — the PC workspace and the util menu
+
+> **CLOSED 2026-08-21 — the user: *"s gooood"*, then *"loooks good"*, then
+> *"ok its fine as is"*.** Accepted on the TV across three passes: the glass
+> defect, the restyle pass, and the launcher's font/animation follow-ups.
+>
+> **U4 (the util column's row height / gap rhythm) was never done.** It was
+> offered twice and declined both times — the second time explicitly. Do not
+> "finish" it later thinking it was missed: `rowH` sf(128) and `cardGap`
+> sf(28) are the user's accepted values.
+>
+> **U6 went to T-028**, the util page's arrival beat, by the user's own call.
+
+
+> **Glass over apps: FIXED 2026-08-21, awaiting UAT.** The rest of this ticket
+> — the user's overall "polish is lacking" impression — has not been started.
+
+> **Raised by the user 2026-08-21, for the polish pass**: *"check glass over
+> apps still showing the desktop bg"*.
+>
+> **This was a real defect with a known cause, not a look-and-see item.** Every
+> `LiquidGlass` consumer samples the shell's OWN quarter-scale copy of the
+> wallpaper (`Backdrop` -> `GlassBackdrop`), never what is actually on screen —
+> a Wayland client cannot read what the compositor drew behind it. Most callers
+> get away with it because they unmap in `app_running`. The two that did NOT:
+>
+> - **`Notice.qml`** — deliberately a bar-window citizen so VPN/bluetooth
+>   toasts are visible WHILE an app runs (T-051). That is exactly when it
+>   refracted a wallpaper that is not on screen.
+> - **`VolumePopup.qml`** — permanently-mapped Overlay, by design, so the OSD
+>   appears over media players.
+>
+> **The hypothesis in this ticket was right and the fix was the small one.**
+> `nuc-tv-shell-notice` and `nuc-tv-shell-volume` are registered in
+> `hyprland/config/hyprglass.lua` (`mask_threshold = 0.02`, the bar's value,
+> for the same reason — both are large, almost entirely transparent surfaces
+> with one small pill in them), and both components dropped their
+> `LiquidGlass` for the selector bar's `pillBody` gradient, exactly as the dock
+> did under T-072. The two dead `Backdrop` + `GlassBackdrop` pairs came out of
+> `shell.qml` with them, which is **two full-surface blur passes off an Iris
+> 640** — the volume one ran permanently (`active: true`), and the notice one
+> was frozen in `app_running`, i.e. in precisely the state the toast exists for.
+>
+> **Verified over a running app, not over the wallpaper** — that distinction is
+> the whole ticket. On the terminal workspace in `app_running`, the terminal's
+> own text is visibly bent and blurred through both pills. A client-side
+> `LiquidGlass` cannot do that at all, so it is proof the compositor is doing
+> the refraction. `docs/GLASS.md`'s "Which glass is which" now carries the
+> rule this came down to: **a `LiquidGlass` caller must unmap in
+> `app_running`; a surface that stays mapped goes in `hyprglass.lua`.**
+>
+> ⚠ Screenshot timing trap, for whoever tests the OSD next: `grim` takes ~250ms
+> and the reveal takes ~300ms, so the capture fired immediately after `wpctl`
+> lands BEFORE the pill is drawn. Two runs of that read as "the OSD never
+> appears at all". Take the second and third frames, not the first.
+
+"Overall polish is lacking a little especially in the PC space and also in the
+utils menu."
+
+Deliberately vague, and left that way — this is the user's overall impression,
+not a defect list.
+
+> ## The polish pass — BUILT 2026-08-21, awaiting UAT
+>
+> Re-asked once the blockers were closed, as this ticket said to. The user's
+> scope was **restyle only**: spacing, sizing, colour, typography, animation on
+> what is already there, nothing gained or lost. They picked from a list of
+> thirteen findings; what follows is what they picked and nothing else.
+>
+> ⚠ **The PC workspace's real UI is rofi, not QML.** `PCWorkspace.qml` is
+> `visible: false` (`ContentGrid.qml:541`) — the launcher replaced it. So the
+> PC half of this ticket lives in `system/rofi-dune.rasi` and
+> `system/app-launcher.sh`.
+>
+> **PC workspace**
+>
+> - **P1 — the launcher was painting over its own glass.** `element` fills were
+>   `#0E110EE6`, 90% opaque, while `rofi` has been registered with hyprglass
+>   since 2026-08-15. The compositor was refracting behind the window and every
+>   row threw it away: **the T-072 dock fault, one surface over.** Fills are the
+>   bar's and dock's own alphas now.
+> - **P2 — the selected row was a solid bone slab** (`selected.normal
+>   { background-color: @bone }`), the brightest and flattest thing in the
+>   shell, on a palette that reserves bone for text. Now a khaki-light hairline
+>   over a light wash, which is what focus looks like everywhere else here.
+> - **Smaller, and made of glass** (the user's own addition to P1). 1000x830 at
+>   1080p -> 820x630. The old height existed to fit 9 rows for a "control
+>   centre" mode that **nothing in this tree calls any more** — the util
+>   workspace replaced it — so the launcher was being sized for a consumer that
+>   no longer exists. That is recorded in the rasi so it is not re-inflated.
+> - **P4 — it was the only surface in the shell sized in raw screen pixels.**
+>   Everything else authors at 4K and passes through `Theme.s()`. The rasi is
+>   authored at 4K now and `app-launcher.sh` is its `Theme.s()`: it reads the
+>   focused monitor's height and passes the scaled values back as `-theme-str`.
+>   ⚠ **The two files must move together** — a value authored in the rasi but
+>   not overridden in the script stays at 4K scale.
+> - **P5 — it opened underneath the selector bar.** Centred on a 1080p screen
+>   its top edge landed inside the bar pill. **The resize alone fixed it**: at
+>   820x630 the window sits at y=225, clearing the bar pill (ends ~150) and the
+>   dock (starts 939). A `y-offset` was tried first and removed — measured
+>   against `hyprctl layers`, rofi moved the surface 0px for a 34px offset and
+>   87px for a 200px one, so it is not a knob to trust on this build.
+
+> ## The launcher's arrival — BUILT 2026-08-21, awaiting UAT
+>
+> The user: *"give rofi the animation that terminal has"*.
+>
+> ⚠ **It cannot have that mechanism, and the reason matters.** The terminal's
+> animation is `WindowReveal.qml`: a droplet-shaped HOLE grown in a cover the
+> shell paints over the window. That works only because a Hyprland window is on
+> a layer BELOW our grid. **Rofi is a layer surface on `overlay`, created after
+> every surface we own** — confirmed on hardware, `hyprctl layers` puts it last
+> in level 3 — so it draws on top of the shell and there is nothing we can
+> cover it with.
+>
+> What does transfer is the principle, which `GLASS.md` says is the whole
+> effect anyway: the glass shader has no time uniform, so the "dissolve" is a
+> static material on a rect whose GEOMETRY moves, and the rim's refraction
+> sweeping over the background IS the animation. Rofi is registered with
+> hyprglass, so animating its geometry produces that sweep from the same
+> shader. It is a scaling rectangle rather than an opening circle, but it is
+> the same mechanism doing the visible work.
+>
+> Implemented as `animation = "popin 35%"` on the existing `rofi-glass`
+> `hl.layer_rule` — **targeted**, so the shell's own bar and grid keep the
+> global 85%: those map once at boot, and a deep pop-in there would make the
+> whole shell lurch onto the screen at startup. That is T-028's call, not this
+> ticket's.
+>
+> **Measured, not eyeballed.** `grim` is far too slow to catch a 360ms
+> animation, so the duration was stretched to 2s and the plate's width read off
+> each frame by finding the blurred (low horizontal-gradient) span — the
+> animated halftone background defeats a plain frame diff. It grew
+> **325 -> 471 -> 775 -> 825 -> 831px** against a settled 818, that overshoot
+> being `nucOutBack` doing its job. Restored to 3.6 afterwards.
+>
+> ### ⚠ `speed` is a DURATION in deciseconds. Higher is SLOWER.
+>
+> `animations.lua` said the opposite in its own comments ("higher is quicker"),
+> and that inverted **every "deliberately faster" exit in the file**: `layersOut`
+> at 6 was 600ms against `layersIn`'s 360ms — the dismiss was nearly twice the
+> length of the open, which is exactly the "reads as lag" the comment was
+> trying to avoid. Caught by the stretch test above: speed 20 gave two seconds
+> of animation, not a twentieth of a second.
+>
+> `layersOut` is 2.4 (240ms) now. **`windowsIn`/`windowsOut` and
+> `fadeIn`/`fadeOut` still carry the inverted numbers and were left alone** —
+> different surface class, `windowsOut` runs while `WindowReveal`'s droplet
+> contracts over a dying window (T-025), and retuning app-close feel wants a
+> ticket and a look at the TV rather than a drive-by.
+> - **P6 — `+ LAUNCH APP` stayed lit under the open launcher.** It steps back to
+>   0.32 while rofi is up. That needed a signal the shell did not have:
+>   `rofiMaybeUp` was set only by the shell's own launch path, so `Super + D`
+>   opened a launcher the shell believed was not there. It is now driven by the
+>   compositor's `openlayer>>rofi`, the mirror of the `closelayer` handler that
+>   was already there, so it follows all three ways in.
+>
+> **Util menu**
+>
+> - **U1 — the section headers were the only text in the shell below its own
+>   floor.** `sf(30)` against `Theme.fsMinOnScreen: 32`. Now `sf(36)`.
+> - **U2 — the list ends were sliced, not faded.** `clip: true` cut whichever
+>   row straddled the viewport edge through its middle. A MultiEffect alpha mask
+>   fades both ends, and only an end with something actually scrolled past it.
+>   ⚠ `maskSpreadAtMin: 1.0` is load-bearing — at MultiEffect's default spread
+>   of 0 the mask mapping is a STEP, which reproduces exactly the hard edge the
+>   mask is there to remove.
+> - **U3 — the column was a narrow strip against dead space.** `padX` 160->200
+>   and `colW` 660->860 authored. `ctrlPanel` is anchored to the column's right
+>   edge, so the panel follows with no second change.
+>
+> **Deliberately not done**, so nobody "fixes" them later:
+>
+> | | |
+> |---|---|
+> | P3 full-colour distro icons in the launcher | user: "unnecessary" |
+> | P7 the empty PC workspace | cannot be fixed by restyling; filling it is an addition |
+> | U4 row height / gap rhythm | not picked — the user did not choose it from the list |
+> | the launcher's colour icons | P3, still not doing; the size ladder is text only |
+> | U5 the panel renders empty for several sections | functional, not styling |
+> | U6 the util page's arrival beat | **moved to T-028**, the user's call |
+>
+> **Follow-up, same day, the user: *"reduce rofi font size and add it as a
+> typography option"*.** Default down from 52 to 44 authored (26px -> 22px at
+> 1080p), and **Util > Typography > "Launcher Text"** cycles it through
+> [36, 40, 44, 48, 52]. The ladder stops at 36 because `Theme.fsMinOnScreen`
+> is 32 — below that the menu could put the launcher under the shell's own
+> couch-legibility floor.
+>
+> The value lives in `config.json`'s `fonts.launcherSize`, in AUTHORED px like
+> everything else, and `app-launcher.sh` reads it with jq — the same trick it
+> already uses for the PC workspace id. **Nothing in QML consumes it**; it sits
+> on `nav` only because that is where the util menu writes.
+>
+> ⚠ **The window height does not follow the font, and does not need to.** Row
+> pitch is `element-icon + 2*element-padding-v + 2*border`, so it is the ICON
+> that sets it. That holds only while the font's line box stays under the icon:
+> the ladder tops out at 52 against a 108 icon, so five rows still fit exactly
+> at every setting on it. Raise the ladder past the icon size and the height
+> arithmetic in the rasi has to be redone.
+
+> **Verified on the real display, not by reading the diff**: the launcher
+> screenshotted at five rows with the background refracting through it, the
+> dock button captured dimmed with rofi up and at full strength with it gone,
+> and the util column captured both at the top of the list and scrolled, with
+> the partial row at the top fading out instead of being cut. **All of it still
+> needs the user's own look from the sofa.**
+
+**Do not start it until its blockers are done.** Those fix real faults on both
+of these surfaces, and a good part of "lacks polish" is usually frustration with
+things that don't work. Re-ask afterwards and see what is left.
+
+**Blocker status, 2026-08-20**: T-053 and T-057 are **closed**, so what remains
+is **T-048** (bluetooth, reopened) and now **T-066** — if every app on the PC
+workspace is rendering too small to read from the couch, that is most of "polish
+is lacking" on its own, and no amount of styling fixes it.
+
+When it does start, the two surfaces to measure against are the selector bar and
+the content grid — finished, and the user likes them. `docs/DESIGN.md` holds the
+palette and animation spec, `docs/GLASS.md` the material.
+
+⚠ **Two additions to finished surfaces were built and rejected on sight** — the
+VPN dot on the bar (T-024) and the util action row (T-046). Both worked. On this
+project, adding an element to a surface the user considers done has a poor track
+record. Ask before adding; polishing what is there is the safer read of this
+request.
+
+**Dependencies**: T-053, T-048, T-057.
+
+---
+
 ### [x] T-072: The PC dock isn't made of glass
 
 > **CLOSED 2026-08-21 — the user: *"seventy two looks good"*.**

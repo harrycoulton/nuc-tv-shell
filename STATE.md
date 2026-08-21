@@ -10,16 +10,17 @@ workspace order, and carried long superseded investigations as if they were live
 
 ### The board cleared out — 2026-08-21
 
-Six tickets closed in one day: **T-055** (the critical grab bug), **T-068**
-(dock input region), **T-054**, **T-047**, **T-048** and **T-072**. All six were
-confirmed by the user on the real hardware, not by a measurement taken here.
+Seven tickets closed in one day: **T-055** (the critical grab bug), **T-068**
+(dock input region), **T-054**, **T-047**, **T-048**, **T-072** and — that
+evening, across three passes — **T-060**, the polish pass. All confirmed by the
+user on the real hardware, not by a measurement taken here.
 
 **What is actually left**, and it is short:
 
 | | | |
 |---|---|---|
 | **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
-| **T-060** | polish pass, PC + util | both halves BUILT 2026-08-21, awaiting UAT — the glass-over-apps defect, then a restyle-only pass the user scoped item by item off a thirteen-point list |
+| ~~T-060~~ | polish pass, PC + util | **CLOSED 2026-08-21** — "ok its fine as is". Full arc in the archive |
 | T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
 
 **The glass over running apps is real glass now (T-060, 2026-08-21).** The
