@@ -1623,9 +1623,28 @@ Item {
     // surface, which is the thing that was missing.
     property int regrabSeq: 0
 
+    // ---- Why 90ms and not 1ms ----
+    //
+    // The first version of this used `interval: 1`, and that is very likely
+    // useless. QML property writes inside one frame are coalesced: Quickshell
+    // pushes layer-surface state at frame boundaries, so `keyboardReleased`
+    // going true and back to false inside a single ~16ms frame can be committed
+    // as NO net change, and the compositor is never told anything. A pulse the
+    // compositor cannot observe is not a re-assert.
+    //
+    // The user's own workaround is the evidence for this: what reliably brings
+    // the shell back for them is opening an app and then closing or minimising
+    // it — a state change that lasts many frames and moves a real window in and
+    // out of the focus stack. Nothing shorter has ever worked for them, which
+    // is exactly what a sub-frame blip would look like.
+    //
+    // 90ms is ~5 frames at 60Hz: long enough that None and Exclusive are two
+    // separate commits with certainty, short enough to be invisible. The cost is
+    // a ~90ms window after rofi closes where keys do not reach the shell, which
+    // is far cheaper than the bug.
     Timer {
         id: regrabTimer
-        interval: 1
+        interval: 90
         repeat: false
         onTriggered: {
             keyboardReleased = false

@@ -576,7 +576,18 @@ Scope {
             anchors.right: parent.right
             anchors.topMargin: 8
             anchors.rightMargin: 16
-            text: "state:" + nav.state + " ws:" + nav.activeWorkspace + " tile:" + nav.focusedTile
+            // `grab:` and `rg:` are here for T-055 and are the whole point of
+            // this readout right now. `grab:` is the live value of the
+            // taskbar's keyboardFocus binding — whether the shell believes it
+            // holds the keyboard — and `rg:` counts grab re-asserts. Between
+            // them, a photo of a dead bar answers the question the ticket has
+            // never been able to answer: did the shell ask for the keyboard
+            // back and get refused (grab:Y, rg went up), or did it never ask
+            // (rg unchanged)?
+            text: "state:" + nav.state + " ws:" + nav.activeWorkspace
+                  + " tile:" + nav.focusedTile
+                  + "  grab:" + (taskbarWindow.WlrLayershell.keyboardFocus === WlrKeyboardFocus.Exclusive ? "Y" : "n")
+                  + " rg:" + nav.regrabSeq
             color: Theme.boneDim
             font.family: Theme.fontMono
             font.pixelSize: 14

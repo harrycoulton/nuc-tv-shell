@@ -568,9 +568,41 @@ elsewhere; every one lands on the PC workspace.
 > | dock button -> Esc -> Left | `regrab #2/#3`, ws 5 -> 4 |
 > | dock button -> Enter (launch) | Chrome opens on ws5, survives, no bounce |
 >
-> ⚠ **Still `[U]`.** Two fixes have now been called complete on this ticket and
-> the second one is the one the user disproved. **Ask which of the three ways
-> they open the launcher** before believing this is closed — and if it still
+> **The user's paths, asked and answered 2026-08-21**: *Down on the PC
+> workspace* and *clicking + LAUNCH APP*. **Not Super+D** — so the entry-point
+> gap above is real but is NOT what is biting them.
+>
+> **Their recovery is the most useful fact on this ticket**: *"Nothing works —
+> only click launch app, open an app, then close or minimise the app."* Note
+> what that rules out. **Clicking the bar does not fix it**, which contradicts
+> the original report and means the workaround in the ticket title is stale.
+> What does fix it is a full app open-then-close cycle — a state change lasting
+> many frames that moves a real window in and out of the compositor's focus
+> stack.
+>
+> **That killed the first version of `regrabKeyboard()`**, which pulsed on a
+> **1ms** timer. QML property writes inside one frame are coalesced and
+> Quickshell commits layer-surface state at frame boundaries, so `None` -> back
+> to `Exclusive` inside a single ~16ms frame can be committed as no net change
+> and the compositor is never told anything. **A pulse the compositor cannot
+> observe is not a re-assert.** Now 90ms, ~5 frames, so the two states are
+> certainly two commits.
+>
+> ⚠ **The honest limit: `vinput.py` does not reproduce their failure on either
+> of their paths.** Both passed for me before this fix and after it. So the
+> evidence for the timing flaw is their workaround, not a local repro — and this
+> is the third mechanism proposed for this ticket.
+>
+> **A diagnostic went in with it** so the next failure is readable from the
+> sofa. The bar's debug readout now shows `grab:Y|n` (the live value of the
+> taskbar's `keyboardFocus` binding) and `rg:N` (the re-assert count).
+> **A photo of the dead bar settles it**: `grab:Y` with `rg` having gone up
+> means the shell asked for the keyboard and Hyprland refused — and the suspect
+> is then the POINTER, not the grab (`follow_mouse` is unset, Hyprland defaults
+> to 1, and the Rii has a touchpad). `rg` unchanged means it never asked.
+>
+> ⚠ **Still `[U]`.** Three mechanisms have now been proposed on this ticket and
+> the user has disproved two of them — and if it still
 > fails, the next suspect is the pointer, not the grab: `follow_mouse` is
 > unset (Hyprland default 1) and the Rii has a touchpad, so a cursor sitting
 > over a window could be re-taking focus after the layer surface asks for it.
