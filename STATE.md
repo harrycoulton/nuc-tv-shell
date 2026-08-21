@@ -8,6 +8,34 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
+### The board cleared out — 2026-08-21
+
+Six tickets closed in one day: **T-055** (the critical grab bug), **T-068**
+(dock input region), **T-054**, **T-047**, **T-048** and **T-072**. All six were
+confirmed by the user on the real hardware, not by a measurement taken here.
+
+**What is actually left**, and it is short:
+
+| | | |
+|---|---|---|
+| **T-065** | idle controller disconnect | **BUILT, not unstarted** — see below |
+| **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
+| **T-060** | polish pass, PC + util | parked by the user for a full-token session |
+| T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
+
+⚠ **T-065 is a common misread — it is BUILT.** `system/controller-idle.py` has
+been running from `autostart.lua` since 2026-08-20, and five of its seven
+acceptance criteria are verified against a virtual gamepad over `/dev/uinput`.
+The only outstanding work is **running it against a real controller**, because
+the MAC-from-`U: Uniq=` mapping is the one step a virtual device cannot prove.
+That is a PS-button press and one log line (`controller-idle: watching <name>
+(<MAC>)`), not a build. Do not restart it from scratch.
+
+**T-028 is the biggest remaining piece** and it wants a session where the user
+is sat at the box: it needs a root edit to `/etc/greetd/config.toml` that only
+they can apply, plus three cold reboots to accept — each of which kills the
+Claude session and the terminal workspace with it.
+
 ### T-055 is CLOSED — 2026-08-21, confirmed on the physical remote
 
 The user: **"Works!!"** It took **three** proposed mechanisms, two of which they

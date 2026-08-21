@@ -3862,3 +3862,190 @@ Two kitty windows tiled on the PC workspace, both reaching into the strip. A
 scan at x = 300/500/700/1100/1500/1700 after the dock narrowed reads I-beam,
 I-beam, hand, hand, I-beam, I-beam — the boundary tracks the plate. Clicking `-`
 on a pill still parks that window on ws99, so the controls work through it.
+
+---
+
+### [x] T-054: Apps launched from the PC workspace sometimes open elsewhere
+
+> **CLOSED 2026-08-21 — the user: *"fifty four works"*.**
+
+*"Sometimes opening apps from the pc tab opens them in other spaces."*
+
+**One real cause, and "sometimes" was the clue.** `beginAppLaunch()` dispatched
+`hl.dsp.focus({workspace = 6})` — a literal from the order in which **6 meant
+PC**. After two reorders it meant Terminal, so opening the launcher genuinely
+moved the compositor onto the terminal workspace and focused the kitty there.
+Seen in the compositor's own event stream, not inferred: `Workspace 6 activated
+on "DP-1"` followed by `activewindow>>kitty,nuc-terminal`.
+
+It was intermittent rather than constant **only because `app-launcher.sh`
+dispatches back to the PC workspace before exec'ing rofi** — a compensating
+dispatch racing the wrong one. Two bugs cancelling out is exactly what
+"sometimes" looks like from the sofa.
+
+Two more stale literals went with it: the `openwindow` handler retired rofi on
+`wsName === "6"` (so on the PC workspace it never retired it at all), and the
+`pendingAppLaunch` match still named `"5"`/`"6"`. All three now ask
+`workspaceIdForKey("pc")`.
+
+**Verified**: four consecutive launches through the dock with a window already
+open on another workspace, 4/4 landing on ws5, then confirmed by the user in
+real use.
+
+**The lesson**: this is the third time a workspace-id literal in QML has caused
+a silent bug across a reorder, and CLAUDE.md's "QML must never hardcode a
+workspace id" rule already existed when all three were written. The rule is not
+enough on its own — `grep -n '=== "[0-9]"\|workspace = [0-9]'` over the QML is
+worth running after any reorder.
+
+---
+
+### [x] T-047: Util menu — activation model and feedback
+
+> **CLOSED 2026-08-21 — the user, after a guided walkthrough: *"forty seven
+> works fine"*.**
+>
+> ⚠ **Closed as SATISFIED, not as built.** Nothing in the "What to do" list
+> below was implemented. The complaints that motivated this ticket were fixed
+> underneath it by other work, and when the user finally sat down and drove the
+> specific rows, the page was fine.
+
+The original complaint was *"the activate isn't that good"*, split off from
+T-045. It sat at `[U]` through two UAT passes and drew *"I do not remember"* —
+because "activation model and feedback" is too abstract to evaluate cold. The
+close came from a **guided** walkthrough instead: a toggle, a cycle, a confirm,
+and a one-shot, each with the question "did it say what it would do, and did it
+say it worked".
+
+**What actually fixed it, none of it filed here**: T-045's confirm gate on
+destructive rows, T-048's notices (`Renamed to …`, and the busy/notice plumbing
+generally), and the hyprglass visual pass this ticket was waiting on.
+
+**Known and ACCEPTED, not gaps** — recorded so nobody "fixes" them as bugs:
+
+- Values sit at the panel's far right edge, a long way from their labels. Real
+  enough that a `connected` label fell outside a 1250px-wide screenshot crop
+  while testing T-048. The user does not mind.
+- The util page is silent where the grid has focus/activate sounds.
+- Right means "nudge" on the volume row and "activate" everywhere else.
+
+If a future complaint lands on any of those three, this is the ticket that
+looked at them and left them alone deliberately.
+
+---
+
+### [x] T-048: Network and Bluetooth as usable lists
+
+> **CLOSED 2026-08-21 — the user: *"forty eight works"*.**
+
+The Network half shipped 2026-08-16 (`6f6c0e9`) and never drew a complaint. The
+**bluetooth** half was reopened on 2026-08-20 — *"selecting bluetooth devices is
+difficult and feedback isn't good"* — and rebuilt 2026-08-21.
+
+**The specifics came from looking at the page with the user's own hardware in
+it**, which is what the reopened ticket asked for and what two previous passes
+had skipped: two paired DualShocks, both named "Wireless Controller", nothing to
+tell them apart, no sign either was connected.
+
+Five faults, in the order they hurt:
+
+1. **The devices were behind a drill-down** showing `Devices — 2 paired`, a
+   COUNT where the useful fact is which one is connected. Connecting a pad took
+   three activations. They are the page now: `DEVICES`, then `CONTROLS`.
+2. **`connected` was fetched and thrown away.** The backend had returned it all
+   along and the root never rendered it. Now on the row, in green.
+3. **Two rows, one name.** The backend emits a `hint` — the MAC tail — **only on
+   devices whose name collides with another**, so the ugly part appears exactly
+   where it is needed and disappears the moment one is renamed.
+4. **Nothing could be renamed.** New `rename` action writing bluez's `Alias`
+   over D-Bus, driven from the existing on-screen keyboard — which also stopped
+   offering "connect" as the accept key for a rename.
+5. **No icons.** Eight device-type glyphs in `gaming.svg`'s style, mapped from
+   bluez's own `Icon` property.
+
+**The icons cost nothing because the read got cheaper.** `get_bluetooth` was
+four `bluetoothctl` spawns and could only reach `Icon` by reintroducing the
+per-device `info` calls it had been rewritten to remove. One
+`ObjectManager.GetManagedObjects` call returns Alias, Icon, Connected, Paired
+and the adapter's Powered together. **Measured end to end: 56.7ms -> 36.1ms.**
+
+#### Two traps, both hit here
+
+⚠ **Do not benchmark the four `bluetoothctl` calls on their own.** That reads
+20.6ms against the new function's 36.1ms and omits the bash and python the real
+function also pays. It was the first number taken here and it said the opposite
+of the truth.
+
+⚠ **`"${5:-}"` inside a shell function is the FUNCTION's positional parameters**,
+not the script's. `settings.sh` documents this at `VALUE2` — it is why
+`connect-with-password` was once unreachable — and writing `rename` the wrong
+way reproduced it on the first try.
+
+**Found but NOT fixed**: `do_typography` still reads `"${5:-}"` for its `field`
+argument, so by the same rule a non-primary font field cannot be set. Untouched;
+raise a ticket if it matters.
+
+**Verified** by driving the real UI over IPC: renamed a device through the
+on-screen keyboard end to end and confirmed the new name in bluez, watched both
+hints clear the moment the names stopped colliding, and stubbed `connected: true`
+in the backend to confirm the green state renders — neither DualShock wakes
+without a PS-button press. Then confirmed by the user.
+
+**Left open at close**: the bluetooth scan still shows no progress beyond the
+word "Scanning…". The user closed the ticket without it.
+
+---
+
+### [x] T-072: The PC dock isn't made of glass
+
+> **CLOSED 2026-08-21 — the user: *"seventy two looks good"*.**
+
+*"the app dock isn't liquid glass like everything else."*
+
+**The dock had glass all along and was painting over it.**
+`nuc-tv-shell-taskbar` has been registered with hyprglass since 2026-08-15
+(`hyprglass.lua`, `mask_threshold = 0.02`), exactly as `nuc-tv-shell-bar` is, so
+the compositor was refracting behind that surface the whole time. `dockPill`
+then painted `Qt.rgba(0.043, 0.051, 0.043, 0.94)` — 94% opaque — on top and
+threw all of it away. **It was the only surface in the shell with an opaque
+plate, which is precisely why it was the only one that looked flat.**
+
+Fixed by getting out of the way: `dockPill` wears `SelectorBar`'s `pillBody`
+gradient in its focused values.
+
+#### The wrong fix, built first and reverted — worth the space
+
+A QML `LiquidGlass` on `dockPill`, fed by its own quarter-scale `Backdrop` +
+`GlassBackdrop`. It worked, and it was wrong twice:
+
+- **`LiquidGlass` samples the shell's own copy of the WALLPAPER**, never what is
+  on screen — a Wayland client cannot read what the compositor drew behind it.
+  Over a running app, which is most of what the PC workspace is for, it
+  refracted a wallpaper that was not there and read as a dark slab again. Every
+  other `LiquidGlass` caller gets away with this because they all unmap in
+  `app_running`. **The dock does not.**
+- It put a second full-surface blur and a `ShaderEffect` on an Iris 640 to
+  duplicate what the compositor was already doing for free.
+
+⚠ **What sent it down that path: `SelectorBar` is not a `LiquidGlass` caller
+either**, and its own comment says the pill "genuinely does not refract anything
+behind it". It refracts on screen because hyprglass does it. Reading the QML
+alone and concluding the bar is made of `LiquidGlass` is the mistake.
+**Check `hyprglass.lua` before adding a shader to any layer surface** — the
+effect may already be there, hidden under an opaque fill. Now in `docs/GLASS.md`.
+
+The offset trap was real, for the record: the reverted version needed the
+backdrop shifted by `winTop` on a bottom-anchored surface, and `offsetY: 0` —
+what every other caller passes — provably sampled the top of the screen
+(correlation +0.549 against the top band, −0.336 against the strip actually
+behind the dock, on a genuinely frozen background). None of it is in the tree.
+
+⚠ **`config.json` is NOT hot-watched.** Two rounds of before/after screenshots
+were invalid before this was noticed — the "frozen" background was still moving,
+because the speed change had not taken effect until the next QML reload. Now in
+CLAUDE.md.
+
+**Left alone deliberately**: the `+ LAUNCH APP` button and the app pills keep
+their solid treatment, reading as controls **on** the glass — the selector bar's
+own arrangement — and the bar's amber/violet edge hairline was not copied over.
+Both are additions to a surface rather than a material change.
