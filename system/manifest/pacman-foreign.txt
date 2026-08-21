@@ -1,0 +1,5 @@
+ds4drv
+google-chrome
+hyprglaze-git
+hyprshade
+nordvpn-bin

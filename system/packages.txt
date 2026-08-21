@@ -1,27 +1,81 @@
-# Packages for the NUC TV Shell
-# One per line. Lines prefixed "aur:" install via the AUR helper (yay);
-# everything else installs via pacman from official repos.
+# Packages for the NUC TV Shell — the CURATED BOOTSTRAP LIST.
 #
-# Already present on this machine at scaffold time: hyprland, chromium, kitty, git, base-devel (make/gcc)
+# One per line. `aur:` installs via the AUR helper (yay); `flatpak:` via
+# flatpak; everything else via pacman from the official repos.
 #
-# CONFIRMED on hardware 2026-08-13: hyprglass and hyprfx do NOT exist as AUR
-# packages (`yay -Ss hyprglass` / `yay -Ss hyprfx` both return nothing).
-# They're Hyprland *plugins*, installed via `hyprpm add <git-url>`, not
-# pacman/AUR. See system/setup-hyprpm.sh. Removed from this list.
+# ---- This file is not a record of the box. `system/manifest/` is. ----
+#
+# This is what to install FIRST on a bare machine, in a readable order, so the
+# shell comes up. The full truth — every explicitly-installed package, every
+# AUR package, every flatpak, and the hyprpm plugin commits — is generated into
+# `system/manifest/` by `system/capture-config.sh`. **If the two ever disagree,
+# the manifest is right and this file is stale.**
+#
+# ---- What was wrong here until 2026-08-21, and how ----
+#
+# Audited against the running box. It listed 16 packages against 194
+# explicitly-installed ones, which is fine for a bootstrap list — but three of
+# the 16 were WRONG in ways that would have produced a different machine:
+#
+#   - `aur:quickshell-git` — quickshell is NOT a foreign package here.
+#     /usr/bin/quickshell is owned by `noctalia-qs` (CachyOS repo), which
+#     Provides quickshell/quickshell-git. Installing the AUR package instead
+#     would put a different build of THE THING THE WHOLE UI RUNS ON on the box.
+#   - `aur:hyprglaze` — the installed package is `hyprglaze-git`.
+#   - `kodi` as a pacman package — the tile launches the FLATPAK
+#     (`launch-kodi.sh`, DEFAULT_FLAVOUR="flatpak"), which is a different
+#     profile directory. The native package is the fallback path, not the
+#     primary.
+#
+# And `ds4drv` — the DualShock driver the whole of T-065 rests on — was missing
+# entirely, as were the three flatpaks that are most of what this TV does.
 
+# ---- The shell itself ----
 hyprland
-kodi
-mixxx
-nicotine+
-steam
-chromium
+# Provides quickshell. Do NOT substitute aur:quickshell-git — see above.
+noctalia-qs
 kitty
-wofi
+rofi
 pipewire
 wireplumber
 brightnessctl
 playerctl
-aur:quickshell-git
+
+# ---- Media / apps ----
+mixxx
+nicotine+
+steam
+chromium
+
+# ---- Controllers and input ----
+# ds4drv also ships /etc/udev/rules.d/50-ds4drv.rules, which is what tags
+# /dev/uinput `uaccess` — that ACL is what system/testing/vinput.py depends on.
+aur:ds4drv
+bluez
+bluez-utils
+blueman
+
+# ---- Network / VPN ----
 aur:nordvpn-bin
-aur:hyprglaze
+
+# ---- Hyprland extras ----
+# hyprglass is NOT any of these — it is a hyprpm plugin. See
+# system/setup-hyprpm.sh, and system/manifest/hyprpm-plugins.txt for the
+# commit it is pinned to (it builds against Hyprland 0.56.2; HEAD may not).
+aur:hyprglaze-git
 aur:hyprshade
+
+# ---- Browsers ----
+aur:google-chrome
+
+# ---- Flatpaks: the three apps that are most of what this box does ----
+# GeForce NOW comes from its OWN remote, not flathub — see
+# system/manifest/flatpak-apps.txt for the origin of each.
+flatpak:tv.kodi.Kodi
+flatpak:net.pcsx2.PCSX2
+flatpak:com.nvidia.geforcenow
+
+# ---- Fallback only ----
+# app-launcher.sh falls back to wofi if no rofi is present. Not the launcher
+# this shell is designed around; rofi-dune.rasi is.
+wofi

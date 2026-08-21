@@ -36,10 +36,66 @@ OUT="$REPO/system/dotfiles"
 KODI_NATIVE="$HOME/.kodi"
 KODI_FLATPAK="$HOME/.var/app/tv.kodi.Kodi/data"
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
+MANIFEST="$REPO/system/manifest"
+
+rm -rf "$OUT" "$MANIFEST"
+mkdir -p "$OUT" "$MANIFEST"
 
 say() { printf '  %s\n' "$*"; }
+
+# ------------------------------------------------------------- what is INSTALLED
+#
+# `system/packages.txt` is the hand-curated bootstrap list — what to install
+# first on a bare machine, in a readable order. It is NOT a record of this box:
+# measured 2026-08-21 it named 16 packages against 194 explicitly-installed
+# ones, and three of the 16 were wrong (it said `aur:hyprglaze` for what is
+# actually `hyprglaze-git`, and `aur:quickshell-git` for something that is not
+# a foreign package here at all, while `ds4drv` — the DualShock driver the
+# whole of T-065 rests on — was missing).
+#
+# These files are the record. Generated, never hand-edited: if the two ever
+# disagree, THESE are right and packages.txt is stale.
+#
+# ⚠ The three apps that matter most are not pacman packages at all. Kodi,
+# PCSX2 and GeForce NOW are FLATPAKS, and nothing in this repo mentioned
+# flatpak until 2026-08-21 — a rebuild from packages.txt alone would install a
+# NATIVE Kodi, which is a different profile directory from the one that
+# actually runs (see the Kodi section below).
+
+if command -v pacman >/dev/null 2>&1; then
+    pacman -Qqe > "$MANIFEST/pacman-explicit.txt"
+    pacman -Qqm > "$MANIFEST/pacman-foreign.txt"
+    say "packages: $(wc -l < "$MANIFEST/pacman-explicit.txt") explicit, $(wc -l < "$MANIFEST/pacman-foreign.txt") foreign/AUR"
+fi
+
+if command -v flatpak >/dev/null 2>&1; then
+    # --app so the runtimes and locales are left out: they come back on their
+    # own as dependencies, and listing them buries the four that are decisions.
+    flatpak list --app --columns=application,origin > "$MANIFEST/flatpak-apps.txt" 2>/dev/null || true
+    say "packages: $(wc -l < "$MANIFEST/flatpak-apps.txt") flatpak apps"
+fi
+
+# hyprpm plugins, with the COMMIT they were built from. hyprglass is built
+# against this Hyprland (0.56.2) and HEAD may not be; `setup-hyprpm.sh` has the
+# URL but nothing had the pin, so a rebuild was a roll of the dice.
+#
+# Read out of hyprpm's own state rather than by running hyprpm, which shells
+# out to sudo internally on EVERY invocation — see the no-sudo rule in
+# CLAUDE.md. This is a file read; it cannot trigger a faillock.
+HYPRPM_STATE="/var/cache/hyprpm/$USER"
+if [ -d "$HYPRPM_STATE" ]; then
+    {
+        echo "# hyprpm plugins — name, repo, commit built. Generated; do not edit."
+        for d in "$HYPRPM_STATE"/*/; do
+            [ -f "$d/state.toml" ] || continue
+            name="$(sed -n "s/^name = '\(.*\)'/\1/p"   "$d/state.toml" | head -1)"
+            url="$(sed  -n "s/^url = '\(.*\)'/\1/p"    "$d/state.toml" | head -1)"
+            hash="$(sed -n "s/^hash = '\(.*\)'/\1/p"   "$d/state.toml" | head -1)"
+            [ -n "$name$url" ] && printf '%s\t%s\t%s\n' "${name:-?}" "${url:-?}" "${hash:-?}"
+        done
+    } > "$MANIFEST/hyprpm-plugins.txt"
+    say "packages: hyprpm plugins recorded with their commit pins"
+fi
 
 # ---------------------------------------------------------------- fish, kitty
 # Both verified to hold no credentials. Note that fish's HISTORY is not here:
@@ -187,4 +243,4 @@ GUARD
 
 echo
 say "clean — no credential-shaped values in $OUT"
-du -sh "$OUT" | sed 's/^/  total: /'
+du -sh "$OUT" "$MANIFEST" | sed 's/^/  /'

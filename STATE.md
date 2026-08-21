@@ -41,6 +41,20 @@ the only surface in the shell sized in raw screen pixels rather than authored at
 4K through `Theme.s()`. `system/app-launcher.sh` is that scaling step now, so
 **the rasi and the script have to move together.**
 
+**The box is now reproducible from the repo — mostly (T-074, T-075,
+2026-08-21).** `system/manifest/` holds the generated truth: every explicit
+pacman package, every AUR one, the flatpaks with their origins, and the hyprpm
+plugin commits. `packages.txt` is the curated bootstrap list and says so; where
+they disagree the manifest wins. Two things it turned up that would have made a
+rebuilt box quietly different: **quickshell comes from `noctalia-qs`**, not the
+AUR `quickshell-git` the list named, and the **Kodi that launches is the
+flatpak**, whose profile was never being backed up.
+
+**Still NOT in the repo, deliberately**: the PS2 BIOS and PCSX2 memory cards
+(the user's call — "bios and memcards dont worry"), and root-owned config
+(`/etc/greetd/config.toml`, T-028's target). The memcards are the irreplaceable
+ones; an SSD swap carries them, a dead SSD does not.
+
 **T-065 closed 2026-08-21**, and the threshold is **2 minutes** now, not 22 —
 the user's call once they had watched it work. It closed on a bug the original
 verification could not have found: a DualShock resting untouched emits ~144

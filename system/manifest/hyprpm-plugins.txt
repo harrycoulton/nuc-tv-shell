@@ -1,0 +1,2 @@
+# hyprpm plugins — name, repo, commit built. Generated; do not edit.
+HyprGlass	https://github.com/hyprnux/hyprglass	5bc835dcc909cef6980291688143048cf16942b5
