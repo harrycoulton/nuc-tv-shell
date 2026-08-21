@@ -8,12 +8,41 @@
 # menu; this script used to hardcode `-show drun`, which is the only reason it
 # looked like one. Shift+Left / Shift+Right cycle modes from inside Rofi too.
 #
-# PATH/LD_LIBRARY_PATH are exported because rofi here is a user-local build in
-# ~/.local/bin against libs in ~/.local/lib, and this script is spawned by
-# Quickshell with the compositor's environment, which has neither.
-
-export LD_LIBRARY_PATH="/home/camelandpigeon/.local/lib:${LD_LIBRARY_PATH}"
-export PATH="/home/camelandpigeon/.local/bin:${PATH}"
+# ---- Which rofi, and why this is not just `exec rofi` (T-075) ----
+#
+# There are two on this box:
+#
+#   /usr/bin/rofi          the packaged one, `extra/rofi 2.0.0-1`
+#   ~/.local/bin/rofi      a from-source build reporting `2.0.0-dirty`
+#
+# The local build came first (2026-08-14) and this script used to force it by
+# putting ~/.local/bin at the FRONT of PATH. That made the launcher depend on
+# an unreproducible binary: there is no source tree left on the box, "-dirty"
+# means it was built from a working tree rather than a tag, and it links a
+# libstartup-notification that was hand-copied into ~/.local/lib — the package
+# that owns that library is not even installed, so `~/.local/bin/rofi -version`
+# fails outright without the LD_LIBRARY_PATH shim below.
+#
+# The repos now carry the SAME upstream version, so the local build buys
+# nothing. Prefer the packaged one; fall back to the local build so this keeps
+# working on a box where the package is not installed yet.
+#
+# ⚠ If the launcher ever misbehaves after a rofi update, this is the first
+# thing to check: `ROFI_BIN=$HOME/.local/bin/rofi app-launcher.sh` pins it back
+# to the old build to rule the package in or out.
+if [ -n "${ROFI_BIN:-}" ] && [ -x "$ROFI_BIN" ]; then
+    :
+elif [ -x /usr/bin/rofi ]; then
+    ROFI_BIN=/usr/bin/rofi
+elif [ -x "$HOME/.local/bin/rofi" ]; then
+    ROFI_BIN="$HOME/.local/bin/rofi"
+    # ONLY for the local build. It is the reason this shim exists, and putting
+    # ~/.local/lib on the path for the packaged rofi would let a stale
+    # hand-copied library shadow a packaged one.
+    export LD_LIBRARY_PATH="$HOME/.local/lib:${LD_LIBRARY_PATH:-}"
+else
+    ROFI_BIN=""
+fi
 
 MODE="${1:-drun}"
 THEME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rofi-dune.rasi"
@@ -111,8 +140,8 @@ element-icon { size: $(S 108)px; }
 element-text { font: \"Space Grotesk Medium $(S "$FONT_A")\"; }
 "
 
-if command -v rofi >/dev/null 2>&1; then
-    exec rofi -show "$MODE" -theme "$THEME" \
+if [ -n "$ROFI_BIN" ]; then
+    exec "$ROFI_BIN" -show "$MODE" -theme "$THEME" \
               -theme-str "$THEME_STR" \
               -font "Space Grotesk $(S "$FONT_A")"
 elif command -v wofi >/dev/null 2>&1; then
