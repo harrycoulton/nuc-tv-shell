@@ -12,16 +12,20 @@
 #
 # There are two on this box:
 #
-#   /usr/bin/rofi          the packaged one, `extra/rofi 2.0.0-1`
-#   ~/.local/bin/rofi      a from-source build reporting `2.0.0-dirty`
+#   /usr/bin/rofi          the packaged one, `rofi 2.0.0-1.1`
+#   ~/.local/bin/rofi      a from-source build, same upstream version
+#
+# BOTH report `Version: 2.0.0-dirty`. That suffix is an upstream build-string
+# quirk, NOT a sign the local one was built from a working tree — this comment
+# claimed it was until the packaged binary was installed and said the same
+# thing. Do not use `-dirty` to tell them apart; use the path.
 #
 # The local build came first (2026-08-14) and this script used to force it by
 # putting ~/.local/bin at the FRONT of PATH. That made the launcher depend on
-# an unreproducible binary: there is no source tree left on the box, "-dirty"
-# means it was built from a working tree rather than a tag, and it links a
-# libstartup-notification that was hand-copied into ~/.local/lib — the package
-# that owns that library is not even installed, so `~/.local/bin/rofi -version`
-# fails outright without the LD_LIBRARY_PATH shim below.
+# an unreproducible binary: there is no source tree left on the box, and it
+# links a libstartup-notification hand-copied into ~/.local/lib whose owning
+# package is not even installed — so `~/.local/bin/rofi -version` fails
+# outright without the LD_LIBRARY_PATH shim below.
 #
 # The repos now carry the SAME upstream version, so the local build buys
 # nothing. Prefer the packaged one; fall back to the local build so this keeps

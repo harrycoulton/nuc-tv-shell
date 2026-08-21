@@ -4030,11 +4030,16 @@ than by running `hyprpm`, which shells out to sudo on every invocation.
 
 #### The rofi build was a single point of failure
 
-`~/.local/bin/rofi` reports **`2.0.0-dirty`** — built from a working tree, no
-source left on the box, and it links a `libstartup-notification` hand-copied
-into `~/.local/lib` whose owning package is not even installed. Running it
-without the `LD_LIBRARY_PATH` shim fails outright. `app-launcher.sh` forced it
-by putting `~/.local/bin` at the front of `PATH`.
+`~/.local/bin/rofi` had no source tree left on the box and links a
+`libstartup-notification` hand-copied into `~/.local/lib` whose owning package
+is not even installed — running it without the `LD_LIBRARY_PATH` shim fails
+outright. `app-launcher.sh` forced it by putting `~/.local/bin` at the front of
+`PATH`.
+
+⚠ **Both binaries report `Version: 2.0.0-dirty`.** That was first read as
+evidence the local one was built from a working tree; installing the package
+disproved it — the suffix is an upstream build-string quirk. Tell them apart by
+path, never by version.
 
 **The repos now carry `extra/rofi 2.0.0-1` — the same upstream version**, so
 the local build buys nothing. `app-launcher.sh` prefers `/usr/bin/rofi`, falls
@@ -4043,9 +4048,16 @@ one so a stale hand-copied library cannot shadow a packaged one. `ROFI_BIN=`
 pins either, which is the first thing to reach for if a rofi update ever breaks
 the launcher.
 
-⚠ **The packaged rofi was not installed at close** — it needs root, so it was
-handed to the user. Until they run it the launcher still uses the local build,
-which is why the fallback exists rather than a hard switch.
+**Installed and verified the same day.** `rofi 2.0.0-1.1` went on, and
+`app-launcher.sh` switched to `/usr/bin/rofi` with no other change: the
+launcher settled at exactly `550 225 820 630`, every `-theme-str` override
+applied, glass and focus treatment identical to the local build, nothing on
+stderr.
+
+⚠ `which rofi` still returns `~/.local/bin/rofi` — that directory is ahead in
+the interactive PATH. It does not matter, and it is the reason this script
+resolves an ABSOLUTE path instead of trusting PATH. Do not "fix" it by
+reordering PATH.
 
 ---
 
