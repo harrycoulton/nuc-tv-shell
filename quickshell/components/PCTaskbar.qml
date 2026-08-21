@@ -26,6 +26,21 @@ Item {
     // this rather than a constant that goes stale whenever the dock is rescaled.
     implicitHeight: dockH + Theme.s(40) * 2
 
+    // ---- Where the dock is actually PAINTED (T-068) ----
+    //
+    // The surface is the full width of the screen; the dock is a plate floating
+    // in the middle of it. shell.qml sizes the input region from these so the
+    // click target is the plate and not the whole strip. Exported rather than
+    // reached into from outside, because `dockPill.width` is animated and the
+    // region has to follow it.
+    //
+    // These are already in taskbarWindow's coordinate space: this Item fills
+    // the window and dockPill is anchored directly inside it.
+    readonly property real plateX: dockPill.x
+    readonly property real plateY: dockPill.y
+    readonly property real plateWidth: dockPill.width
+    readonly property real plateHeight: dockPill.height
+
     // Every size here is authored at 4K and passed through Theme.s(), the same
     // as the rest of the skin, so the dock keeps its proportions at 1080p/1440p/
     // 4K instead of shrinking into a desktop-sized strip on the TV. It was built

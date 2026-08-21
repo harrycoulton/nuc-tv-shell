@@ -941,10 +941,30 @@ Scope {
         //
         // So keep ONE Region for the surface's lifetime and resize it instead.
         // Zero-sized == empty == click-through.
+        // ---- T-068: the region is the PLATE, not the strip ----
+        //
+        // This used to be the whole surface — full screen width, the whole
+        // ~187px band — while the thing anyone can actually click is the dock
+        // plate floating in the middle of it. Everything to the left and right
+        // of the plate, and the bands above and below it, was transparent,
+        // hit-testable, and owned by the shell. Any app UI in that strip was
+        // simply unreachable, which is the user's report: "I can't click on
+        // apps where the UI is same height as app dock."
+        //
+        // Sized from PCTaskbar's exported plate geometry, so it follows the
+        // dock as it animates wider and narrower with the app pills.
+        //
+        // **Kept live in `app_running` too**, deliberately — the ticket left
+        // that open. The dock's minimise and close buttons are how the user
+        // manages a RUNNING app; a region that empties when an app opens would
+        // take away the only reason those buttons exist. Plate-sized means it
+        // costs the app nothing but the plate itself.
         Region {
             id: taskbarInputRegion
-            width:  nav.isPCWorkspace ? taskbarWindow.width  : 0
-            height: nav.isPCWorkspace ? taskbarWindow.height : 0
+            x:      nav.isPCWorkspace ? Math.round(taskbar.plateX) : 0
+            y:      nav.isPCWorkspace ? Math.round(taskbar.plateY) : 0
+            width:  nav.isPCWorkspace ? Math.round(taskbar.plateWidth)  : 0
+            height: nav.isPCWorkspace ? Math.round(taskbar.plateHeight) : 0
         }
         mask: taskbarInputRegion
 

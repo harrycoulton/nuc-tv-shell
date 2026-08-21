@@ -633,7 +633,40 @@ something it cannot observe.
 
 ---
 
-### [ ] T-068: The PC dock eats clicks across the whole bottom strip
+### [U] T-068: The PC dock eats clicks across the whole bottom strip
+
+> **BUILT 2026-08-21.** The input region is now sized from the dock plate's
+> painted bounds instead of the surface's, via `plateX/plateY/plateWidth/
+> plateHeight` exported from `PCTaskbar` — so it follows the plate as it
+> animates wider and narrower with the app pills.
+>
+> **Kept live in `app_running` too**, which the ticket left open. The dock's
+> minimise and close buttons are how the user manages a RUNNING app — T-055's
+> whole workaround was "open an app, then close or minimise the app" from this
+> dock — so a region that emptied when an app opened would remove the only
+> reason those buttons exist. Plate-sized costs the app nothing but the plate.
+>
+> **Verified by CURSOR SHAPE, with a real pointer**, which is the only thing
+> that actually measures pointer delivery here. Two kitty windows tiled on the
+> PC workspace, both reaching into the bottom strip:
+>
+> | point | before | after |
+> |---|---|---|
+> | over the app, above the strip | I-beam | I-beam |
+> | in the strip, outside the plate | **plain arrow — shell swallowed it** | **I-beam — app owns it** |
+> | in the strip, on the plate | pointing hand | pointing hand |
+>
+> Then a scan across the strip at x = 300/500/700/1100/1500/1700 after the dock
+> had narrowed: I-beam, I-beam, hand, hand, I-beam, I-beam — the boundary moved
+> with the plate. And the minimise button still works through it: clicking `-`
+> on a pill parked that window on ws99.
+>
+> ⚠ **The obvious test does NOT work.** Watching keyboard focus move with
+> `follow_mouse` measures nothing — Hyprland focuses the window under the cursor
+> regardless of which layer surface owns the pointer, so the before and after
+> cases were identical and both looked like a pass. The cursor shape is the
+> honest instrument: it changes only if the app itself is receiving the pointer.
+> `grim -c` includes the cursor, which is what makes it readable.
 
 > **Raised by the user 2026-08-20**: *"I can't click on apps where the UI is
 > same height as app dock. Looks like app dock owns full width or smth."*
