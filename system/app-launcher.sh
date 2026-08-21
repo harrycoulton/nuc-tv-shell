@@ -32,8 +32,65 @@ pc_workspace() {
 # Ensure we are focused on the PC workspace so any spawned app lands there.
 hyprctl dispatch "hl.dsp.focus({ workspace = $(pc_workspace) })" >/dev/null 2>&1 || true
 
+# ---- Scale the theme to the screen (T-060) ----
+#
+# rofi-dune.rasi authors every size at 4K, exactly as the QML does, and this is
+# its `Theme.s()`: read the focused monitor's height and pass the scaled values
+# back in. Before this, the launcher was the only surface in the shell sized in
+# raw screen pixels — hand-tuned at 1080p, so a display-mode change (T-066 did
+# exactly that) would have left it alone at the old size while every other
+# surface followed.
+#
+# The fallback is 1080, the mode this TV actually runs, so a missing hyprctl or
+# jq degrades to the right size for this box rather than to a 4K-scaled slab
+# covering the screen.
+mon_height() {
+    local h
+    h="$(hyprctl monitors -j 2>/dev/null \
+         | jq -r 'first(.[] | select(.focused == true) | .height) // empty')"
+    case "$h" in ''|*[!0-9]*) echo 1080 ;; *) echo "$h" ;; esac
+}
+
+MON_H="$(mon_height)"
+
+# Authored (4K) value -> this screen, rounded. Mirrors Theme.s()'s Math.round.
+S() { awk -v v="$1" -v h="$MON_H" 'BEGIN { printf "%d", (v * h / 2160) + 0.5 }'; }
+
+# Every size-bearing property in the rasi. Keep this list in step with that
+# file: a value authored there but not overridden here stays at 4K scale.
+THEME_STR="
+window {
+    width: $(S 1640)px;
+    height: $(S 1260)px;
+    y-offset: $(S 68)px;
+    padding: $(S 52)px;
+    border-radius: $(S 60)px;
+}
+mainbox { spacing: $(S 36)px; }
+inputbar {
+    spacing: $(S 32)px;
+    padding: $(S 36)px $(S 52)px;
+    border-radius: $(S 44)px;
+}
+prompt { font: \"IBM Plex Mono Bold $(S 48)\"; }
+entry  { font: \"Space Grotesk $(S 52)\"; }
+listview {
+    spacing: $(S 20)px;
+    padding: $(S 8)px 0px;
+}
+element {
+    spacing: $(S 44)px;
+    padding: $(S 28)px $(S 40)px;
+    border-radius: $(S 36)px;
+}
+element-icon { size: $(S 108)px; }
+element-text { font: \"Space Grotesk Medium $(S 52)\"; }
+"
+
 if command -v rofi >/dev/null 2>&1; then
-    exec rofi -show "$MODE" -theme "$THEME"
+    exec rofi -show "$MODE" -theme "$THEME" \
+              -theme-str "$THEME_STR" \
+              -font "Space Grotesk $(S 52)"
 elif command -v wofi >/dev/null 2>&1; then
     exec wofi --show drun
 else

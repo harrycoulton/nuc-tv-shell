@@ -114,9 +114,13 @@ taskbar, notice, volume — but **only one of them ever holds the keyboard grab*
 (see hard rule 4). Keys are caught by `components/NavKeyCatcher.qml`, which is
 instantiated on more than one surface and always routes to the same
 `nav.handleKeyEvent`, so nothing branches on which surface caught it.
-`ContentGrid` is driven by `config.json`'s `workspaces[].tiles`; the
-per-workspace files under `quickshell/workspaces/` are dead stubs, don't add
-logic there.
+`ContentGrid` is driven by `config.json`'s `workspaces[].tiles`. ⚠ The files
+under `quickshell/workspaces/` are **not** all dead stubs, whatever this file
+used to say (corrected 2026-08-21, T-060): `UtilWorkspace.qml` is 1,900+ lines
+and live, and `TerminalWorkspace.qml` supplies the reveal droplets — both are
+instantiated in `ContentGrid.qml`. Only `PCWorkspace.qml` is dead, and it is
+dead because rofi replaced it (`visible: false`). **The PC workspace's real UI
+is `system/rofi-dune.rasi`**, not QML.
 
 ## Two rules the shell keeps re-learning
 

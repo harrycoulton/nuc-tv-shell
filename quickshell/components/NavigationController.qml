@@ -884,6 +884,15 @@ Item {
                     ? normalizeAddress(addr) : ""
             } else if (event.name === "closewindow" || event.name === "movewindow") {
                 Qt.callLater(refreshOpenApps)
+            } else if (event.name === "openlayer" && (event.data || "").indexOf("rofi") >= 0) {
+                // The mirror of the closelayer branch below, and there for the
+                // same reason: the compositor is the only source that sees all
+                // three ways into rofi. Until T-060 the flag was set only by
+                // `launchAppLauncher()`, so a launcher opened with `Super + D`
+                // was on screen with the shell believing it was not — which is
+                // why the dock's + LAUNCH APP button had no way to know to get
+                // out of its way.
+                rofiMaybeUp = true
             } else if (event.name === "closelayer" && (event.data || "").indexOf("rofi") >= 0) {
                 // Compositor-level and launcher-agnostic ON PURPOSE.
                 //

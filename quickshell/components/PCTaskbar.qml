@@ -108,6 +108,21 @@ Item {
                 width: launchRow.implicitWidth + Theme.s(60)
                 radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
+
+                // ---- T-060: get out of the launcher's way ----
+                //
+                // This button is what opens rofi, and it used to stay at full
+                // strength underneath it — the launcher and the thing that
+                // opened it competing for the eye at the same time. It steps
+                // back while the launcher is up and returns when it closes.
+                //
+                // `rofiMaybeUp` is driven by the compositor's own
+                // openlayer/closelayer events, so this follows all three ways
+                // into rofi, including `Super + D`, which never touches the
+                // shell's own launch path.
+                opacity: (root.nav && root.nav.rofiMaybeUp) ? 0.32 : 1.0
+                Behavior on opacity { NumberAnimation { duration: Theme.durIcon; easing.type: Easing.OutQuad } }
+
                 color: launchMouse.containsMouse ? Theme.khaki : Qt.rgba(0.831, 0.773, 0.663, 0.12)
                 border.width: 1.5
                 border.color: launchMouse.containsMouse ? Theme.khakiLight : Qt.rgba(0.831, 0.773, 0.663, 0.30)

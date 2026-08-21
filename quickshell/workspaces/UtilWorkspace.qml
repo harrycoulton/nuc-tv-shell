@@ -13,6 +13,7 @@
 // to the selector bar. Keys arrive via nav's `utilKey` signal.
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
@@ -1240,8 +1241,14 @@ Item {
     // would also reflow on every frame of the materialise — the whole list
     // would slide about while it arrived.
 
-    readonly property real padX: Theme.sf(160)
-    readonly property real colW: Theme.sf(660)
+    // T-060. Was padX 160 / colW 660, i.e. an 80px margin and a 330px column
+    // on a 1920 screen — the ratio that made this page read as a narrow strip
+    // against a large dead area, while DESIGN.md asks for generous spacing.
+    // ctrlPanel is anchored `catViewport.right + panelGap` to `parent.right`,
+    // so widening the column takes the space out of the panel automatically
+    // and there is nothing else to keep in step.
+    readonly property real padX: Theme.sf(200)
+    readonly property real colW: Theme.sf(860)
     readonly property real rowH: Theme.sf(128)
     readonly property real cardGap: Theme.sf(28)
     readonly property real ctrlRowH: Theme.sf(112)
@@ -1309,6 +1316,39 @@ Item {
         // while ctrlPanel became a child of this 660px clipped column — its
         // `anchors.right: parent.right` collapsed it and the clip hid the rest.
         // The whole settings panel rendered as nothing, with no QML error.
+        // The mask for catViewport's ends. A SIBLING, not a child — inside the
+        // viewport it would be part of the layer it is masking. Never drawn:
+        // `visible: false` with `layer.enabled` is the same arrangement
+        // Tile.qml's blob mask uses.
+        Rectangle {
+            id: catFadeMask
+            width: root.colW
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            visible: false
+            layer.enabled: true
+
+            readonly property real fadeFrac:
+                height > 0 ? Math.min(0.30, Theme.sf(120) / height) : 0.0
+
+            // Only fade an end that actually has something scrolled past it,
+            // so a list that fits is not dimmed at top and bottom for nothing.
+            property real topFade: root.catScrollY > 1 ? fadeFrac : 0.0
+            property real botFade:
+                (root.catExtent - root.catScrollY) > height + 1 ? fadeFrac : 0.0
+
+            Behavior on topFade { NumberAnimation { duration: 180 } }
+            Behavior on botFade { NumberAnimation { duration: 180 } }
+
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: catFadeMask.topFade; color: "white" }
+                GradientStop { position: 1.0 - catFadeMask.botFade; color: "white" }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+
         Item {
             id: catViewport
             width: root.colW
@@ -1316,6 +1356,27 @@ Item {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             clip: true
+
+            // ---- T-060: the ends dissolve, they do not get sliced ----
+            //
+            // `clip` alone cut whichever row straddled the viewport edge
+            // straight through its middle — "Volume" halved at the top and
+            // "System" halved at the bottom — which is the one hard edge in a
+            // shell where everything else fades or dissolves.
+            //
+            // ⚠ `maskSpreadAtMin: 1.0` is load-bearing. MultiEffect maps the
+            // mask's alpha through a threshold/spread curve first, and at the
+            // DEFAULT spread of 0 that mapping is a step: every pixel with any
+            // alpha at all snaps to fully opaque, which reproduces exactly the
+            // hard edge this is here to remove. Full spread is what passes the
+            // gradient's own ramp through unchanged.
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: catFadeMask
+                maskThresholdMin: 0.0
+                maskSpreadAtMin: 1.0
+            }
 
             Item {
                 id: catColumn
@@ -1506,7 +1567,13 @@ Item {
                                 text: root.categories[catCard.index].label
                                 color: catCard.isHeader ? Theme.khakiLight : Theme.bone
                                 font.family: Theme.fontUtil
-                                font.pixelSize: catCard.isHeader ? Theme.sf(30) : Theme.sf(50)
+                                // T-060: the header was sf(30), i.e. 15px at
+                                // 1080p, and `Theme.fsMinOnScreen` is 32 —
+                                // the only text in the shell rendering below
+                                // the shell's own stated floor. Above it now,
+                                // with a little room rather than sitting
+                                // exactly on the line.
+                                font.pixelSize: catCard.isHeader ? Theme.sf(36) : Theme.sf(50)
                                 font.weight: catCard.current ? Font.Bold : Font.Medium
                                 font.letterSpacing: catCard.isHeader ? Theme.sf(3) : 0
                                 font.capitalization: catCard.isHeader ? Font.AllUppercase

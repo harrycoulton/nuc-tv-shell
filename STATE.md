@@ -19,7 +19,7 @@ confirmed by the user on the real hardware, not by a measurement taken here.
 | | | |
 |---|---|---|
 | **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
-| **T-060** | polish pass, PC + util | glass-over-apps half FIXED 2026-08-21, awaiting UAT; the "polish is lacking" half is still unstarted and still needs the user to say what they mean |
+| **T-060** | polish pass, PC + util | both halves BUILT 2026-08-21, awaiting UAT — the glass-over-apps defect, then a restyle-only pass the user scoped item by item off a thirteen-point list |
 | T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
 
 **The glass over running apps is real glass now (T-060, 2026-08-21).** The
@@ -30,6 +30,15 @@ two surfaces deliberately mapped in `app_running`, so they were the only two
 that were wrong all of the time. Both wear hyprglass now and their two
 quarter-scale blur plates came out of `shell.qml`. The general rule is in
 `docs/GLASS.md`: **a `LiquidGlass` caller must unmap in `app_running`.**
+
+**The PC workspace's UI is rofi, and it was never treated as one of our
+surfaces (T-060, 2026-08-21).** `PCWorkspace.qml` is `visible: false` — the
+launcher replaced it — so the rasi *is* the PC page. It was painting 90%-opaque
+rows over glass hyprglass was already drawing (the T-072 fault again), wearing a
+solid bone slab as its focus, opening underneath the selector bar, and it was
+the only surface in the shell sized in raw screen pixels rather than authored at
+4K through `Theme.s()`. `system/app-launcher.sh` is that scaling step now, so
+**the rasi and the script have to move together.**
 
 **T-065 closed 2026-08-21**, and the threshold is **2 minutes** now, not 22 —
 the user's call once they had watched it work. It closed on a bug the original

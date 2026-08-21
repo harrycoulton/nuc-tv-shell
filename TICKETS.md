@@ -43,6 +43,15 @@ one closed is in the archive:
 
 ### [ ] T-028: Boot-to-shell pipeline
 
+> **Carried in from T-060's polish pass, the user's call 2026-08-21**: the util
+> page takes a visible beat to materialise on arrival — a frame caught the
+> selector bar already switched to ws4 with the whole page still absent, so the
+> bar's highlight and the page's own reveal are not arriving together. It is a
+> first-paint problem rather than a styling one, which is why it belongs here
+> and not in T-060. **Measure it before changing anything** — one frame is not
+> a measurement, and `Theme.revealStagger` / `revealIn` are shared by every
+> page, so a change here moves all of them.
+
 > **2026-08-20, the user: *"28 not done yet."*** Confirmed still open in both
 > UAT passes that day — the earlier verdict was "isn't there yet". Not started
 > against, not partially accepted: treat the acceptance criteria below as all
@@ -366,6 +375,81 @@ utils menu."
 
 Deliberately vague, and left that way — this is the user's overall impression,
 not a defect list.
+
+> ## The polish pass — BUILT 2026-08-21, awaiting UAT
+>
+> Re-asked once the blockers were closed, as this ticket said to. The user's
+> scope was **restyle only**: spacing, sizing, colour, typography, animation on
+> what is already there, nothing gained or lost. They picked from a list of
+> thirteen findings; what follows is what they picked and nothing else.
+>
+> ⚠ **The PC workspace's real UI is rofi, not QML.** `PCWorkspace.qml` is
+> `visible: false` (`ContentGrid.qml:541`) — the launcher replaced it. So the
+> PC half of this ticket lives in `system/rofi-dune.rasi` and
+> `system/app-launcher.sh`.
+>
+> **PC workspace**
+>
+> - **P1 — the launcher was painting over its own glass.** `element` fills were
+>   `#0E110EE6`, 90% opaque, while `rofi` has been registered with hyprglass
+>   since 2026-08-15. The compositor was refracting behind the window and every
+>   row threw it away: **the T-072 dock fault, one surface over.** Fills are the
+>   bar's and dock's own alphas now.
+> - **P2 — the selected row was a solid bone slab** (`selected.normal
+>   { background-color: @bone }`), the brightest and flattest thing in the
+>   shell, on a palette that reserves bone for text. Now a khaki-light hairline
+>   over a light wash, which is what focus looks like everywhere else here.
+> - **Smaller, and made of glass** (the user's own addition to P1). 1000x830 at
+>   1080p -> 820x630. The old height existed to fit 9 rows for a "control
+>   centre" mode that **nothing in this tree calls any more** — the util
+>   workspace replaced it — so the launcher was being sized for a consumer that
+>   no longer exists. That is recorded in the rasi so it is not re-inflated.
+> - **P4 — it was the only surface in the shell sized in raw screen pixels.**
+>   Everything else authors at 4K and passes through `Theme.s()`. The rasi is
+>   authored at 4K now and `app-launcher.sh` is its `Theme.s()`: it reads the
+>   focused monitor's height and passes the scaled values back as `-theme-str`.
+>   ⚠ **The two files must move together** — a value authored in the rasi but
+>   not overridden in the script stays at 4K scale.
+> - **P5 — it opened underneath the selector bar.** Centred on a 1080p screen
+>   its top edge landed inside the bar pill. Now centred in the band between the
+>   bar and the dock.
+> - **P6 — `+ LAUNCH APP` stayed lit under the open launcher.** It steps back to
+>   0.32 while rofi is up. That needed a signal the shell did not have:
+>   `rofiMaybeUp` was set only by the shell's own launch path, so `Super + D`
+>   opened a launcher the shell believed was not there. It is now driven by the
+>   compositor's `openlayer>>rofi`, the mirror of the `closelayer` handler that
+>   was already there, so it follows all three ways in.
+>
+> **Util menu**
+>
+> - **U1 — the section headers were the only text in the shell below its own
+>   floor.** `sf(30)` against `Theme.fsMinOnScreen: 32`. Now `sf(36)`.
+> - **U2 — the list ends were sliced, not faded.** `clip: true` cut whichever
+>   row straddled the viewport edge through its middle. A MultiEffect alpha mask
+>   fades both ends, and only an end with something actually scrolled past it.
+>   ⚠ `maskSpreadAtMin: 1.0` is load-bearing — at MultiEffect's default spread
+>   of 0 the mask mapping is a STEP, which reproduces exactly the hard edge the
+>   mask is there to remove.
+> - **U3 — the column was a narrow strip against dead space.** `padX` 160->200
+>   and `colW` 660->860 authored. `ctrlPanel` is anchored to the column's right
+>   edge, so the panel follows with no second change.
+>
+> **Deliberately not done**, so nobody "fixes" them later:
+>
+> | | |
+> |---|---|
+> | P3 full-colour distro icons in the launcher | user: "unnecessary" |
+> | P7 the empty PC workspace | cannot be fixed by restyling; filling it is an addition |
+> | U4 row height / gap rhythm | not picked — the user did not choose it from the list |
+> | U5 the panel renders empty for several sections | functional, not styling |
+> | U6 the util page's arrival beat | **moved to T-028**, the user's call |
+>
+> **Verified on the real display, not by reading the diff**: the launcher
+> screenshotted at five rows with the background refracting through it, the
+> dock button captured dimmed with rofi up and at full strength with it gone,
+> and the util column captured both at the top of the list and scrolled, with
+> the partial row at the top fading out instead of being cut. **All of it still
+> needs the user's own look from the sofa.**
 
 **Do not start it until its blockers are done.** Those fix real faults on both
 of these surfaces, and a good part of "lacks polish" is usually frustration with
