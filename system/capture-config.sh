@@ -20,7 +20,21 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$REPO/system/dotfiles"
-KODI="$HOME/.kodi"
+
+# ---- BOTH Kodi profiles, and the flatpak one is the live one ----
+#
+# `apps/launch-kodi.sh` has DEFAULT_FLAVOUR="flatpak", so the tile launches the
+# FLATPAK, and its profile is a separate directory — the two are copies, not a
+# share, and they drift. Until 2026-08-21 this script captured only ~/.kodi and
+# therefore backed up the profile that ISN'T running: measured that day, the
+# flatpak's guisettings.xml was a full day newer than the native one. A backup
+# that looks right and holds the stale copy is worse than no backup.
+#
+# ⚠ The flatpak profile is at .../tv.kodi.Kodi/data, NOT .../data/kodi — the
+# comment in launch-kodi.sh said `data/kodi` and there is nothing there.
+# Verified by listing it, 2026-08-21.
+KODI_NATIVE="$HOME/.kodi"
+KODI_FLATPAK="$HOME/.var/app/tv.kodi.Kodi/data"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -40,46 +54,66 @@ for d in fish kitty; do
 done
 
 # ------------------------------------------------------------------ kodi
-# The valuable part is the skin configuration and the sources — NOT the 291MB
-# of addons (reinstallable), the Thumbnails, or the Databases (rebuildable).
-if [ -d "$KODI/userdata" ]; then
-    mkdir -p "$OUT/kodi/userdata"
+# The valuable part is the skin configuration and the sources — NOT the
+# hundreds of MB of addons (reinstallable), the Thumbnails, or the Databases
+# (rebuildable). Measured 2026-08-21: the flatpak profile is 796MB of addons
+# against 50MB of userdata, of which the skin settings are 88KB.
+#
+# Run once per profile. Both are captured because both exist on this box and
+# they drift apart; the live one is named in the summary at the end so a
+# restore knows which it is looking at.
+capture_kodi() {
+    local root="$1" dest="$2" label="$3"
+
+    [ -d "$root/userdata" ] || { say "kodi ($label): no profile at $root, skipped"; return 0; }
+
+    mkdir -p "$dest/userdata"
 
     # Files: verified clean, or sanitised below.
     for f in sources.xml advancedsettings.xml profiles.xml RssFeeds.xml mediasources.xml favourites.xml; do
-        [ -f "$KODI/userdata/$f" ] && cp "$KODI/userdata/$f" "$OUT/kodi/userdata/$f"
+        [ -f "$root/userdata/$f" ] && cp "$root/userdata/$f" "$dest/userdata/$f"
     done
 
     # guisettings.xml carries the webserver password. Copy it, then blank that
     # ONE value — the rest of the file is display/audio/skin settings worth
     # keeping. Redacted rather than dropped so a restore still has the shape.
-    if [ -f "$KODI/userdata/guisettings.xml" ]; then
+    if [ -f "$root/userdata/guisettings.xml" ]; then
         sed -E 's|(<setting id="services.webserverpassword">)[^<]*|\1|' \
-            "$KODI/userdata/guisettings.xml" > "$OUT/kodi/userdata/guisettings.xml"
-        say "kodi: guisettings.xml copied, webserver password redacted"
+            "$root/userdata/guisettings.xml" > "$dest/userdata/guisettings.xml"
+        say "kodi ($label): guisettings.xml copied, webserver password redacted"
     fi
 
     for d in keymaps playlists; do
-        [ -d "$KODI/userdata/$d" ] && cp -r "$KODI/userdata/$d" "$OUT/kodi/userdata/$d"
+        [ -d "$root/userdata/$d" ] && cp -r "$root/userdata/$d" "$dest/userdata/$d"
     done
 
     # addon_data: SKIN configuration only. These were checked and hold no
     # credentials, and they are the part that took real effort to set up.
     # Everything else under addon_data stays on the box — that is where the
     # ITV session, the iPlayer login and any debrid keys live.
-    mkdir -p "$OUT/kodi/userdata/addon_data"
-    for d in "$KODI"/userdata/addon_data/skin.* "$KODI/userdata/addon_data/script.skinvariables"; do
-        [ -d "$d" ] && cp -r "$d" "$OUT/kodi/userdata/addon_data/"
+    mkdir -p "$dest/userdata/addon_data"
+    for d in "$root"/userdata/addon_data/skin.* "$root/userdata/addon_data/script.skinvariables"; do
+        [ -d "$d" ] && cp -r "$d" "$dest/userdata/addon_data/"
     done
-    say "kodi: skin settings copied, everything else under addon_data skipped"
+    say "kodi ($label): skin settings copied, everything else under addon_data skipped"
 
-    # What to reinstall, rather than 291MB of what is installed.
-    if [ -d "$KODI/addons" ]; then
-        find "$KODI/addons" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' \
-            | sort > "$OUT/kodi/addons-installed.txt"
-        say "kodi: listed $(wc -l < "$OUT/kodi/addons-installed.txt") installed addons"
+    # What to reinstall, rather than the addons themselves.
+    if [ -d "$root/addons" ]; then
+        find "$root/addons" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' \
+            | sort > "$dest/addons-installed.txt"
+        say "kodi ($label): listed $(wc -l < "$dest/addons-installed.txt") installed addons"
     fi
-fi
+
+    # Which profile was newer at capture time. The two drift, and a restore has
+    # to know which one it is holding.
+    if [ -f "$root/userdata/guisettings.xml" ]; then
+        stat -c '%y' "$root/userdata/guisettings.xml" > "$dest/CAPTURED-FROM.txt"
+        printf '%s\n' "$root" >> "$dest/CAPTURED-FROM.txt"
+    fi
+}
+
+capture_kodi "$KODI_FLATPAK" "$OUT/kodi-flatpak" "flatpak — the one launch-kodi.sh runs by default"
+capture_kodi "$KODI_NATIVE"  "$OUT/kodi"         "native — kept, but NOT what the tile launches"
 
 # ------------------------------------------------------- the guard, not a note
 # Re-scan everything about to be committed. If a credential-shaped key has a

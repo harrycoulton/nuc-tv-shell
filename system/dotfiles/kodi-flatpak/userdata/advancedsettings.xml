@@ -1,0 +1,10 @@
+<advancedsettings>
+  <cache>
+    <buffermode>1</buffermode>
+    <memorysize>134217728</memorysize>
+    <readfactor>4</readfactor>
+  </cache>
+  <video>
+    <vdpauscaling>false</vdpauscaling>
+  </video>
+</advancedsettings>

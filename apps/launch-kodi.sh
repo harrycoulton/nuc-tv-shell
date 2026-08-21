@@ -49,7 +49,9 @@
 #
 # PROFILES ARE SEPARATE, ON PURPOSE:
 #   native   ~/.kodi
-#   flatpak  ~/.var/app/tv.kodi.Kodi/data/kodi   (see PROFILE NOTE below)
+#   flatpak  ~/.var/app/tv.kodi.Kodi/data        (see PROFILE NOTE below)
+#            ⚠ NOT .../data/kodi — this line said that until 2026-08-21 and
+#            there is nothing at that path. Verified by listing it.
 # The Flatpak's profile was COPIED from ~/.kodi, not shared. Two Kodis writing
 # one profile is the one reliable way to corrupt it. The cost is that they
 # drift: watch history, addon settings and any Trakt authorisation done in one
