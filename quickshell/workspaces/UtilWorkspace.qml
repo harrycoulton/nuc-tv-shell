@@ -13,7 +13,6 @@
 // to the selector bar. Keys arrive via nav's `utilKey` signal.
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
@@ -1279,6 +1278,50 @@ Item {
     // Shared with the terminal panes, so the two pages start on the same line.
     readonly property real contentTop: Theme.contentTopPx()
 
+    // ---- How far a slot is from the viewport's ends (T-060) ----
+    //
+    // 1 through the body of the list, ramping to 0 as a slot approaches either
+    // end and reaching 0 exactly when its leading edge meets the boundary.
+    // That is the whole point: a card is already invisible by the time `clip`
+    // would have anything to cut, so the hard edge cannot be seen. A row half
+    // out of the viewport is GONE rather than halved — also the better answer
+    // on a TV, where there is nothing to gain from a sliver of a row.
+    //
+    // `catScrollY` is the scroll TARGET while `catColumn.y` is still animating
+    // toward it, so this leads the motion by up to the 240ms scroll. That is
+    // the right way round: the outgoing card starts fading as the list decides
+    // to move, not once it has arrived.
+    readonly property real edgeFadePx: Theme.sf(150)
+
+    function edgeFade(slotY, slotH, viewH) {
+        if (viewH <= 0) return 1.0
+
+        const top = slotY - catScrollY
+        const bottom = viewH - (top + slotH)
+
+        // ⚠ An end with nothing scrolled past it must NOT fade. At the bottom
+        // of the list the focused row is flush against the boundary by
+        // definition, and the first version of this dimmed "Power" — the row
+        // the cursor was actually on — to nothing. Same at the top for
+        // "Volume" on an unscrolled list.
+        //
+        // So push a card away from an end in proportion to how little has
+        // gone past it: full exemption when that end holds the list's limit,
+        // none once a fade-band's worth has scrolled by, and a continuous ramp
+        // between, so nothing pops on the first press.
+        const overflow = catExtent - viewH
+        const pastTop  = Math.max(0, catScrollY)
+        const pastBot  = Math.max(0, overflow - catScrollY)
+
+        const dTop = top    + Math.max(0, edgeFadePx - pastTop)
+        const dBot = bottom + Math.max(0, edgeFadePx - pastBot)
+
+        const d = Math.min(dTop, dBot)
+        if (d >= edgeFadePx) return 1.0
+        if (d <= 0) return 0.0
+        return d / edgeFadePx
+    }
+
     // Page transition state, shared with every other element on the page.
     readonly property bool pageRevealed: nav ? nav.pageRevealed : true
     readonly property real dissolveDir: nav ? nav.dissolveDirection : 1.0
@@ -1334,39 +1377,6 @@ Item {
         // while ctrlPanel became a child of this 660px clipped column — its
         // `anchors.right: parent.right` collapsed it and the clip hid the rest.
         // The whole settings panel rendered as nothing, with no QML error.
-        // The mask for catViewport's ends. A SIBLING, not a child — inside the
-        // viewport it would be part of the layer it is masking. Never drawn:
-        // `visible: false` with `layer.enabled` is the same arrangement
-        // Tile.qml's blob mask uses.
-        Rectangle {
-            id: catFadeMask
-            width: root.colW
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            visible: false
-            layer.enabled: true
-
-            readonly property real fadeFrac:
-                height > 0 ? Math.min(0.30, Theme.sf(120) / height) : 0.0
-
-            // Only fade an end that actually has something scrolled past it,
-            // so a list that fits is not dimmed at top and bottom for nothing.
-            property real topFade: root.catScrollY > 1 ? fadeFrac : 0.0
-            property real botFade:
-                (root.catExtent - root.catScrollY) > height + 1 ? fadeFrac : 0.0
-
-            Behavior on topFade { NumberAnimation { duration: 180 } }
-            Behavior on botFade { NumberAnimation { duration: 180 } }
-
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: catFadeMask.topFade; color: "white" }
-                GradientStop { position: 1.0 - catFadeMask.botFade; color: "white" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
         Item {
             id: catViewport
             width: root.colW
@@ -1382,19 +1392,15 @@ Item {
             // "System" halved at the bottom — which is the one hard edge in a
             // shell where everything else fades or dissolves.
             //
-            // ⚠ `maskSpreadAtMin: 1.0` is load-bearing. MultiEffect maps the
-            // mask's alpha through a threshold/spread curve first, and at the
-            // DEFAULT spread of 0 that mapping is a step: every pixel with any
-            // alpha at all snaps to fully opaque, which reproduces exactly the
-            // hard edge this is here to remove. Full spread is what passes the
-            // gradient's own ramp through unchanged.
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: catFadeMask
-                maskThresholdMin: 0.0
-                maskSpreadAtMin: 1.0
-            }
+            // The fade is PER CARD (`root.edgeFade`), not a mask over this
+            // viewport. A gradient-alpha `MultiEffect` mask was built first and
+            // did not survive contact: on the plugin's defaults it erased the
+            // whole column, and with a spread it dimmed the MIDDLE and left the
+            // ends solid — the exact opposite of the gradient it was handed.
+            // Whatever it was sampling, it was not the mask this code wrote,
+            // and three shell restarts did not settle which. Per-card opacity
+            // needs no FBO and no second texture, and it can be read straight
+            // off the arithmetic. Don't re-introduce the mask.
 
             Item {
                 id: catColumn
@@ -1429,7 +1435,13 @@ Item {
                     // so this fill is what the user actually sees in that slot —
                     // it has to carry the body on its own.
                     color: Qt.rgba(0.741, 0.718, 0.420, 0.38 * strength)
-                    opacity: root.pageRevealed ? 1.0 : 0.0
+                    // Fades with its row. It is drawn separately from the
+                    // cards, so without this it would ride out over the edge
+                    // as a bare khaki bar after its card had already gone.
+                    opacity: (root.pageRevealed ? 1.0 : 0.0)
+                             * root.edgeFade(catColumn.slotY(root.catIndex),
+                                             catColumn.slotH(root.catIndex),
+                                             catViewport.height)
 
                     Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
                     Behavior on color { ColorAnimation { duration: Theme.durIcon } }
@@ -1451,6 +1463,12 @@ Item {
                         y: catColumn.slotY(index)
                         width: root.colW
                         height: catColumn.slotH(index)
+
+                        // Dissolve into the viewport's ends rather than being
+                        // clipped through the middle. See root.edgeFade().
+                        opacity: root.edgeFade(catColumn.slotY(index),
+                                               catColumn.slotH(index),
+                                               catViewport.height)
 
                         GlassReveal {
                             id: catReveal
