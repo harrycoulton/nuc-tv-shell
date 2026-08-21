@@ -800,7 +800,14 @@ Item {
                 // event; the class guard is belt and braces.)
                 {
                     const p = (event.data || "").split(",")
-                    if ((p[1] || "") === "6" && (p[2] || "").toLowerCase() !== "rofi") {
+                    // By key, never by number. This read `=== "6"` from the
+                    // order in which 6 WAS the PC workspace; after two reorders
+                    // 6 is the Terminal, so the launcher was being retired by
+                    // windows opening on a workspace it has nothing to do with,
+                    // and left mapped over the app it had just started.
+                    const pcWs = workspaceIdForKey("pc")
+                    if (pcWs > 0 && (p[1] || "") === String(pcWs)
+                            && (p[2] || "").toLowerCase() !== "rofi") {
                         closeRofi()
                     }
                 }
@@ -853,7 +860,15 @@ Item {
                     const parts = event.data.split(",")
                     const addr = normalizeAddress(parts[0] || "")
                     const wsName = parts[1] || ""
-                    if (addr.length > 0 && (wsName === "5" || wsName === "6" || wsName === String(activeWorkspace))) {
+                    // "5" and "6" were spelled out here as the terminal and
+                    // PC workspaces of an older order; both numbers mean
+                    // something else now. The launched window is either on the
+                    // workspace we are looking at or on the one the launcher
+                    // targets, and both are asked for by key.
+                    const launchWs = workspaceIdForKey("pc")
+                    if (addr.length > 0
+                            && (wsName === String(activeWorkspace)
+                                || (launchWs > 0 && wsName === String(launchWs)))) {
                         pendingAppLaunch = false
                         launchTimeoutTimer.stop()
                         focusApp(addr)
@@ -1029,7 +1044,7 @@ Item {
         if (liveWindowCountOnActiveWorkspace() > 0) return
         state = "selector"
         requestBarFocus()
-        logTransition("app_running", "selector", "(workspace 6 is empty again)")
+        logTransition("app_running", "selector", "(the PC workspace is empty again)")
     }
 
     function countWindowsOnActiveWorkspace() {
@@ -1115,7 +1130,9 @@ Item {
     function restoreApp(address) {
         console.log("restoreApp: called with", address, "-> ws", activeWorkspace)
         if (!address) return
-        const ws = (activeWorkspace > 0) ? activeWorkspace : 6
+        // Fallback was a literal 6, from the order where that meant PC.
+        const pcWs = workspaceIdForKey("pc")
+        const ws = (activeWorkspace > 0) ? activeWorkspace : (pcWs > 0 ? pcWs : 1)
         wmToggleProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "restore", address, String(ws)]
         wmToggleProcess.running = false
         wmToggleProcess.running = true
@@ -1126,14 +1143,36 @@ Item {
         minimizeApp(address)
     }
 
-    // Called before launching an app or opening Rofi.
+    // Called before launching an app or opening Rofi. The focus dispatch is
+    // what makes a spawned window land on the PC workspace instead of wherever
+    // the compositor happens to be.
+    //
+    // It said `workspace = 6` until 2026-08-21 — a literal left over from the
+    // order in which 6 meant PC. After two reorders it meant Terminal, so
+    // opening the launcher genuinely moved the compositor onto the terminal
+    // workspace and focused the kitty there; only app-launcher.sh's own
+    // compensating dispatch pulled it back, which is the single reason this
+    // never showed up as apps opening on the wrong workspace. Observed live in
+    // the compositor's own event stream, not reasoned about. Ask by key.
     function beginAppLaunch() {
-        Hyprland.dispatch("hl.dsp.focus({workspace = 6})")
-        activeWorkspace = 6
+        const pcWs = workspaceIdForKey("pc")
+        if (pcWs > 0) {
+            Hyprland.dispatch("hl.dsp.focus({workspace = " + pcWs + "})")
+            activeWorkspace = pcWs
+        }
         state = "app_running"
         pendingAppLaunch = true
+        // The baseline for "did the launcher actually start something?" —
+        // see appLauncherProcess.onExited. Taken AFTER the workspace is set,
+        // so it counts the workspace the launcher is about to open over.
+        windowCountAtLaunch = liveWindowCountOnActiveWorkspace()
         launchTimeoutTimer.restart()
     }
+
+    // How many windows were on the launcher's workspace when it opened.
+    // "Is this workspace empty?" and "did the launcher start something?" are
+    // not the same question, and answering the second with the first is T-055.
+    property int windowCountAtLaunch: 0
 
     Process {
         id: appLauncherProcess
@@ -1144,16 +1183,41 @@ Item {
                 refreshOpenApps()
                 // Rofi closing means one of two things: the user dismissed it
                 // (nothing launched -> show the bar again) or it launched
-                // something and got retired. Deciding that on `openApps`, which
-                // is refreshed asynchronously, sent the shell back to the bar on
-                // top of an app that had just opened. Ask the compositor.
-                // Not restricted to ws6 any more: the Util workspace opens the
-                // control centre through this same process, and dismissing it
-                // has to put the bar back there too. On the terminal workspaces
-                // the live count is never 0, so they are unaffected.
-                if (liveWindowCountOnActiveWorkspace() === 0 && state !== "selector") {
-                    returnToBar()
-                }
+                // something and got retired (leave the new window alone).
+                //
+                // T-055. This used to ask `liveWindowCountOnActiveWorkspace()
+                // === 0`, which distinguishes the two only when the launcher was
+                // opened over an EMPTY workspace. Open it from PCTaskbar's
+                // launch button with an app already up — the ordinary way to
+                // use it — and the count is non-zero whichever thing happened,
+                // so the shell stayed in app_running with the grab released and
+                // every arrow key went nowhere until the user clicked the bar.
+                // That is the whole bug, and it is why moving the grab between
+                // surfaces under T-053 could not fix it: nothing was asking for
+                // the grab back at all.
+                //
+                // Compare against the baseline instead. `windowCountAtLaunch`
+                // is taken in beginAppLaunch(), so this is "did a window appear
+                // while rofi was up", which is the actual question.
+                if (state === "selector") return
+                if (liveWindowCountOnActiveWorkspace() > windowCountAtLaunch) return
+
+                // Deliberately NOT returnToBar(): that closes every app on the
+                // workspace, and dismissing a launcher must never kill what was
+                // already running there. This is the light demote that
+                // demoteIfWorkspaceEmptied() uses — take the grab back, leave
+                // the windows alone.
+                //
+                // Safe if it is wrong. Should the launched window merely be
+                // late, the openwindow handler promotes straight back to
+                // app_running and focuses it — which it could not do if the app
+                // had been SIGTERMed on the way past.
+                const from = state
+                if (soundMgr) soundMgr.playBack()
+                keyboardReleased = false
+                state = "selector"
+                requestBarFocus()
+                logTransition(from, "selector", "(launcher dismissed, nothing new opened)")
             })
         }
     }
@@ -1200,7 +1264,7 @@ Item {
     }
 
     function launchAppLauncher() {
-        console.log("launchAppLauncher: spawning rofi on ws6")
+        console.log("launchAppLauncher: spawning rofi on the PC workspace")
         rofiMaybeUp = true
         beginAppLaunch()
         appLauncherProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/app-launcher.sh"]
@@ -1229,8 +1293,10 @@ Item {
         return null
     }
 
-    // Terminal-layout workspaces (5 = Terminal, 7 = dev scratch) are places you
-    // WORK, not places an app takes over the screen. The bar must stay put
+    // Terminal-layout workspaces are places you WORK, not places an app takes
+    // over the screen. (This comment named "5 = Terminal, 7 = dev scratch"
+    // until 2026-08-21; both were gone with T-064. The test is the TYPE, which
+    // is why the code below survived the reorder and the comment did not.) The bar must stay put
     // there: the terminals are tiled, not fullscreen, and hiding the bar the
     // moment they appear leaves no visible way back out to the other
     // workspaces.
@@ -1660,7 +1726,7 @@ Item {
                 // effect of navigating.
                 if (liveWindowCountOnActiveWorkspace() > 0) {
                     logTransition("selector", "app_running",
-                                  "(workspace 6, app(s) already open — focusing instead of launching)")
+                                  "(workspace " + activeWorkspace + ", app(s) already open — focusing instead of launching)")
                     closeRofi()
                     state = "app_running"
                     // openApps may not have caught up yet, so fall back to
@@ -1675,7 +1741,8 @@ Item {
                         })
                     }
                 } else {
-                    logTransition("selector", "app_running", "(workspace 6, launching rofi app-launcher)")
+                    logTransition("selector", "app_running",
+                                  "(workspace " + activeWorkspace + ", launching rofi app-launcher)")
                     launchAppLauncher()
                 }
             } else if (ws && (ws.type === "grid" || ws.type === "widgets")) {

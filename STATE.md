@@ -8,6 +8,47 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
+### T-055 is root-caused and fixed — 2026-08-21
+
+The critical one. **The bar never asked for the keyboard grab back**, and the
+reason it looked unfixable is that every test had been driving the one path
+where the old code happened to be right.
+
+`appLauncherProcess.onExited` decided whether to restore the bar with
+`liveWindowCountOnActiveWorkspace() === 0`. That answers "did the launcher start
+something?" only when the launcher was opened over an **empty** workspace. Open
+it the way the user actually does — `PCTaskbar`'s `+ LAUNCH APP` button, with an
+app already up — and the count is non-zero whichever thing happened, so the
+shell stayed in `app_running`, `keyboardFocus` stayed `None`, and the arrows
+were dead until a click. It now compares against a `windowCountAtLaunch`
+baseline taken in `beginAppLaunch()`, and on dismissal does the light demote
+(`state = "selector"` + `requestBarFocus()`) rather than `returnToBar()`, which
+would close every app on the workspace.
+
+**Why it survived so long, and the lesson.** Down on the PC workspace with a
+window open *focuses that window* instead of opening rofi, so the broken path is
+reachable only through the dock's mouse button — and no automated test had ever
+clicked it. `vinput.py` had been used for keys since T-053 but never for this
+button. **The reproduction was the hard part; the fix was six lines.** When a
+bug "does not reproduce", check whether the test can even reach the code path
+the user is on.
+
+Three stale workspace literals came out with it, all from the order in which
+**6 meant PC** — `beginAppLaunch()` dispatched `hl.dsp.focus({workspace = 6})`
+and really did move the compositor onto the Terminal workspace on every launcher
+open (`Workspace 6 activated on "DP-1"`, then `activewindow>>kitty,nuc-terminal`
+in the compositor's own event stream); the `openwindow` handler retired rofi on
+`wsName === "6"`, so on the PC workspace it never retired it at all; and the
+`pendingAppLaunch` match still named `"5"`/`"6"`. `app-launcher.sh`'s own
+compensating dispatch back to the PC workspace is the only reason the first of
+those was intermittent rather than constant — a good fit for T-054's
+"**sometimes** opens in other spaces", which is now `[~]` with four consecutive
+launches landing correctly.
+
+⚠ **T-055 is `[U]`, not closed.** It is verified through `vinput.py`, which is
+the libinput path but is not the physical Rii — and that exact distinction is
+what disproved the previous theory. The user still has to press the key.
+
 ### The workspace order changed, and ws5 is gone — 2026-08-20 (T-064)
 
 Six workspaces, contiguous, no scratch: **Media, Audio, Gaming, Util, PC,

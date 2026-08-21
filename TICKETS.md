@@ -464,7 +464,29 @@ diagnosis under each is a **lead** unless it says "verified" or "confirmed".
 
 ---
 
-### [ ] T-054: Apps launched from the PC workspace sometimes open elsewhere
+### [~] T-054: Apps launched from the PC workspace sometimes open elsewhere
+
+> **2026-08-21 — one real cause found and fixed, under the T-055 branch.**
+> `beginAppLaunch()` dispatched `hl.dsp.focus({workspace = 6})` — a literal from
+> the order in which **6 meant PC**. After two reorders it means Terminal, so
+> opening the launcher genuinely moved the compositor onto the terminal
+> workspace and focused the kitty there. Observed in the compositor's own event
+> stream: `Workspace 6 activated on "DP-1"` then
+> `activewindow>>kitty,nuc-terminal`. The only reason this was not a constant
+> failure is that `app-launcher.sh` dispatches back to the PC workspace before
+> exec'ing rofi — a compensating dispatch racing the wrong one, which is a very
+> good fit for "**sometimes**".
+>
+> Two more stale literals went with it: the `openwindow` handler retired rofi on
+> `wsName === "6"` (so on the PC workspace it never retired it at all), and the
+> `pendingAppLaunch` match still named `"5"`/`"6"` from the old order. All three
+> now ask `workspaceIdForKey("pc")`.
+>
+> **Left open deliberately.** Four consecutive launches through the dock landed
+> on ws5 with a window open on another workspace, but the ticket's acceptance is
+> ten launches of *each* PC-workspace app, and the app list is still the user's
+> to give. Re-ask before closing.
+
 
 "Sometimes opening apps from the pc tab opens them in other spaces."
 
@@ -504,27 +526,54 @@ elsewhere; every one lands on the PC workspace.
 
 ---
 
-### [ ] T-055: The bar doesn't take control back after rofi exits — **CRITICAL**
+### [U] T-055: The bar doesn't take control back after rofi exits — **CRITICAL**
 
-> ## REOPENED 2026-08-20 — the user's UAT: *"55 still an issue. Critical bug."*
+> ## ROOT-CAUSED AND FIXED 2026-08-21. Awaiting the user's press on the Rii.
 >
-> **The T-053 side-effect theory is DISPROVEN.** Moving the grab from
-> `barWindow` to `taskbarWindow` (`f9b5441`) did not fix it on the real remote,
-> however well it measured on the virtual keyboard. That measurement is exactly
-> the failure mode the warnings below describe: a virtual keypress on the
-> libinput path is still not the physical Rii, and passing there proved nothing.
+> **It was suspect (a) — nothing asked for the grab back.** Not the grab owner,
+> not a dead seat focus. `appLauncherProcess.onExited` decided whether to
+> restore the bar with
 >
-> **Deferred by the user's own call** — "let's come back to it" — so it is not
-> in progress. But it is the highest-severity open item on the board: it strands
-> the user in a dead shell needing a mouse, on a box whose whole premise is that
-> there is no mouse on the sofa. Start here when work resumes.
+> ```qml
+> if (liveWindowCountOnActiveWorkspace() === 0 && state !== "selector")
+> ```
 >
-> **Where to pick it up**: the grab-owner change is ruled out, so the next
-> suspects are (a) nothing re-asserts the grab on rofi's *exit* at all — the
-> handover is still click-driven, and `f9b5441` only changed which surface holds
-> it, or (b) rofi's exit leaves the seat's keyboard focus on a dead surface.
-> Instrument the exit path before changing anything, and settle it with
-> `RII-KEY-DETECTED` from a real keypress or hand it to the user to press.
+> "Is this workspace empty?" answers "did the launcher start something?" **only
+> when the launcher was opened over an empty workspace.** Open it the ordinary
+> way — `PCTaskbar`'s `+ LAUNCH APP` button, with an app already up — and the
+> count is non-zero whichever thing happened, so the shell stayed in
+> `app_running`, `keyboardFocus` stayed `None`, and every arrow key went nowhere
+> until the user clicked. That is why `f9b5441` could not fix it: no surface was
+> asking for the grab, so it did not matter which surface would have held it.
+>
+> **Why every previous measurement passed.** The old tests drove Down on an
+> EMPTY PC workspace, which is the one path where the count really is 0 and the
+> old condition really did restore the bar. The bug needs a window already open,
+> and Down with a window open focuses that window instead of opening rofi — so
+> the only way to reach the broken path is the dock's mouse button, which no
+> automated test had ever clicked.
+>
+> **The fix**: `beginAppLaunch()` records `windowCountAtLaunch`, and the exit
+> handler compares against it — "did a window appear while rofi was up" instead
+> of "is the workspace empty". On dismissal it does the *light* demote
+> (`state = "selector"` + `requestBarFocus()`), **not** `returnToBar()`, which
+> closes every app on the workspace; dismissing a launcher must not kill what
+> was already running. If the call is wrong because the launched window is
+> merely late, the `openwindow` handler promotes straight back to `app_running`.
+>
+> **Verified through libinput** (`vinput.py`, the same path as the Rii), both
+> branches, before and after:
+>
+> | | before | after |
+> |---|---|---|
+> | dock button -> Esc -> Left | dead, `app_running`, no `RII-KEY-DETECTED` | ws 5 -> 4, `RII-KEY-DETECTED` logged |
+> | dock button -> Enter (launch) | — | app opens on ws5, the app already running is **not** closed, no bounce to the bar |
+>
+> ⚠ **Still `[U]`, not `[x]`.** vinput is the libinput path but it is not the
+> physical Rii, and that distinction is exactly what disproved the last theory.
+> The user needs to press the key. **Ask them to: open an app on the PC
+> workspace, click `+ LAUNCH APP`, press Escape, then press Left on the remote
+> with no click in between.**
 
 
 "needing to click on waybar to control it again after exiting rofi."
@@ -718,3 +767,55 @@ the same surface and the same class of bug.
 
 ---
 
+### [ ] T-072: The PC dock isn't made of glass
+
+> **Raised by the user 2026-08-21**: *"the app dock isn't liquid glass like
+> everything else"*.
+
+**Confirmed in the source, not a matter of taste.** `PCTaskbar.qml`'s header
+claims it "follows Dune/Liquid-Glass styling", but it only borrows the
+*palette*. The dock plate is a plain `Rectangle` with a flat fill:
+
+```qml
+color: Qt.rgba(0.043, 0.051, 0.043, 0.94)
+border.width: 1.5
+border.color: Qt.rgba(0.831, 0.773, 0.663, 0.25)
+```
+
+`PCTaskbar.qml` is the only surface in the shell that touches none of
+`LiquidGlass.qml`, `GlassReveal.qml` or `GlassBackdrop.qml` — `SelectorBar`,
+`Tile`, `Notice`, `VolumePopup`, `ContentGrid`, `UtilWorkspace` and
+`WindowReveal` all do. At 94% opacity it reads as a solid slab sitting on the
+wallpaper while everything above it refracts, which is exactly what the user is
+seeing.
+
+**What to do**:
+- Give `dockPill` the same material the rest of the shell wears. `Notice.qml` is
+  the closest precedent and the most recent one: a plain rounded pill, no
+  `MultiEffect` mask needed, because `LiquidGlass`'s own `cornerRadius` /
+  `roundingPower` already clip a rounded rect. Read it before starting.
+- **`LiquidGlass` needs what is behind it.** Check what `source`, `globalX/Y`
+  and `rootWidth/Height` have to be bound to on a bottom-anchored surface — the
+  other callers are all top-anchored, and getting this wrong is how `WindowReveal`
+  ended up misaligned by 171px.
+- The `+ LAUNCH APP` button and the app pills are the same flat treatment. Decide
+  deliberately whether they become glass too or stay as solid controls **on**
+  the glass — the selector bar's bubbles are the reference for "interactive
+  element on a glass surface".
+- ⚠ **Read `docs/GLASS.md` first** (CLAUDE.md's pointer for any shader work),
+  and `docs/DESIGN.md` for the material spec.
+
+⚠ **This is a restyle of a surface the user has been living with, requested by
+them — not an addition to a finished surface.** That distinction matters here:
+T-024's VPN dot and T-046's util action row were both built and rejected on
+sight for adding an element. Changing this one's material is what was asked for;
+adding anything new to it while in there is not.
+
+**Acceptance**: the dock reads as the same material as the selector bar and the
+notice toast, in a screenshot taken over a bright wallpaper region and a dark
+one, and the user says so.
+
+**Dependencies**: none. Overlaps T-068 (same file, same surface, but that one is
+about the input region, not the paint) and feeds T-060.
+
+---
