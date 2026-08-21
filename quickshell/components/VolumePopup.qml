@@ -5,8 +5,9 @@
 // audio sink's volume or mute state changes, holds briefly, then dematerialises.
 // The fill is a vertical bar whose height represents the current volume (0–100%).
 // Mute renders the fill amber and collapses it to a sliver.
-// Everything uses the same GlassReveal sweep + LiquidGlass material as the
-// VPN notice pill — real geometry driving the rim travel, not a scale transform.
+// Everything uses the same GlassReveal sweep and the same glass as the VPN
+// notice pill — real geometry driving the rim travel, not a scale transform.
+// That glass is hyprglass's, at the compositor (T-060), not a QML LiquidGlass.
 //
 // ---- Trigger contract ----
 // The parent places this item in the volumePopupWindow and calls show() whenever
@@ -25,7 +26,8 @@ Item {
     id: root
 
     // ---- Geometry contract (set by volumePopupWindow) ----
-    property var backdropSource: null
+    // No backdrop property: the glass is hyprglass's, at the compositor, and
+    // needs nothing from this side (T-060; see the plate below).
     property real rootWidth:  1920
     property real rootHeight: 1080
 
@@ -109,28 +111,34 @@ Item {
         width:  root.pillW
         height: root.pillH
 
-        // Glass material.
-        LiquidGlass {
-            anchors.fill: parent
-            visible: root.backdropSource !== null
-            source: root.backdropSource
-            globalX: root.x + pill.x
-            globalY: root.y + pill.y
-            rootWidth:  root.rootWidth
-            rootHeight: root.rootHeight
-            glassPreset: "bubble"
-            cornerRadius: width / 2
-            roundingPower: 2.4
-            glassOpacity: Math.min(1.0, reveal.progress * 1.4)
-            adaptiveBoost: 0.20 + 0.16 * (1.0 - reveal.progress)
-        }
-
-        // Solid fallback while backdrop is not ready.
+        // ---- T-060: the glass is hyprglass's, at the compositor ----
+        //
+        // This was a QML `LiquidGlass` and it was wrong in the one situation
+        // the OSD exists for. `LiquidGlass` samples the shell's own copy of
+        // the WALLPAPER, never what is on screen, and this surface is
+        // permanently mapped BY DESIGN so the volume bar appears over a media
+        // player — so it spent its whole life refracting a wallpaper that was
+        // not there and reading as a dark slab over the video. Same fault and
+        // same fix as the PC dock (T-072) and the notice toast.
+        //
+        // `nuc-tv-shell-volume` is registered in `hyprland/config/hyprglass.lua`
+        // now. This plate only has to stay TRANSLUCENT and keep its alpha
+        // above the 0.02 mask threshold, or hyprglass leaves the pixels alone
+        // and there is no glass at all.
+        //
+        // ⚠ Do not "fix" a flat-looking OSD by putting LiquidGlass back.
         Rectangle {
             anchors.fill: parent
-            visible: root.backdropSource === null
             radius: width / 2
-            color: Qt.rgba(0.831, 0.773, 0.663, 0.18)
+
+            // SelectorBar's `pillBody` gradient, focused values — the bar, the
+            // dock, the notice and this now wear the same material.
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.075) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.46) }
+            }
+            border.width: 1
+            border.color: Qt.rgba(0.831, 0.773, 0.663, 0.17)
         }
 
         // Percentage / mute label inside top dome of the pill.

@@ -229,18 +229,31 @@ namespace in `hyprland/config/hyprglass.lua`.
 
 Which to reach for:
 
-- **A layer surface** (bar, dock, rofi) — hyprglass. Register the namespace and
-  keep the QML fill TRANSLUCENT. It refracts what is really behind the surface,
-  including running app windows, and costs this shell nothing.
-- **An element inside a surface** (tiles, bubbles, the notice toast) — the
-  compositor cannot see those, so they use `LiquidGlass` against the shell's own
-  blurred wallpaper copy.
+- **A layer surface** (bar, dock, notice, volume OSD, rofi) — hyprglass.
+  Register the namespace in `hyprglass.lua` and keep the QML fill TRANSLUCENT.
+  It refracts what is really behind the surface, including running app windows,
+  and costs this shell nothing.
+- **An element inside a surface** (tiles, the selector bubbles) — the compositor
+  cannot see those, so they use `LiquidGlass` against the shell's own blurred
+  wallpaper copy.
 
 ⚠ **`LiquidGlass` never samples what is on screen.** A Wayland client cannot
-read what the compositor drew behind it. Every current caller gets away with
-that because they all unmap in `app_running`. **The PC dock does not** — putting
-a `LiquidGlass` on it (tried under T-072, reverted) refracts a wallpaper that is
-not there and reads as a dark slab over any running app.
+read what the compositor drew behind it, so every `LiquidGlass` is refracting a
+copy of the WALLPAPER whatever is actually on the display.
+
+**The rule that makes that acceptable: a `LiquidGlass` caller must unmap in
+`app_running`.** All the remaining ones do. Three surfaces did not, and all
+three were found looking like dark slabs over a running app:
+
+| Surface | Why it stays mapped over an app | Fixed by |
+|---|---|---|
+| PC dock | the PC workspace is mostly apps | T-072 |
+| `Notice.qml` | VPN/bluetooth toasts must be visible while an app runs (T-051) | T-060 |
+| `VolumePopup.qml` | the OSD must appear over media players | T-060 |
+
+All three now wear hyprglass and the QML is a plain translucent plate. **If you
+are adding a surface that stays mapped in `app_running`, it goes in
+`hyprglass.lua` — do not reach for `LiquidGlass`.**
 
 So: **check `hyprglass.lua` before adding a shader to a layer surface.** The
 effect may already be there, hidden under an opaque fill — which is precisely

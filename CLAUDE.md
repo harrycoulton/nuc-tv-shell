@@ -133,6 +133,14 @@ logic there.
 
 ## Working on this box
 
+- **Never `pkill -f` a pattern that appears in your own command line.** `pkill -f
+  'controller-idle.py'` matches the shell running the script that contains that
+  string, so it kills itself mid-command and everything after it silently does
+  not run — including the restart you were in the middle of. The `[.]` bracket
+  trick does NOT save you: it only stops the pattern matching itself, not other
+  occurrences of the literal text (a commit message, a heredoc). Get the pid
+  first and kill that: `for p in $(ps -eo pid,args | grep 'foo[b]ar' | awk '{print $1}'); do kill $p; done`.
+  This has bitten three times in one session.
 - **`config.json` is not hot-watched.** Editing it changes nothing until the
   next QML reload, so a value you just set is NOT live and a screenshot taken
   against it is measuring the old one. Touch a `.qml` file to force the reload.

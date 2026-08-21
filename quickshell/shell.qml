@@ -638,43 +638,18 @@ Scope {
         WlrLayershell.namespace: "nuc-tv-shell-notice"
         WlrLayershell.exclusiveZone: 0
 
-        // Own small blurred plate, same quarter-scale recipe as the bar's
-        // barGlassPlate/barGlass — barGlass's own texture only covers
-        // barWindow's own pixels (0..barSurfaceHeight), so it cannot be
-        // reused here without sampling outside its valid range.
+        // ---- No blurred plate here any more (T-060) ----
         //
-        // offsetX/offsetY stay 0, same as barGlassPlate's: this window is
-        // ALSO anchored top/left/right starting at real screen (0,0), just
-        // taller (it extends past the bar rather than starting below it —
-        // see the window's own header for why), so its plate's origin
-        // already lines up with the real screen origin with no shift needed.
-        Backdrop {
-            id: noticeGlassPlate
-            width: Math.max(1, Math.round(noticeWindow.width * barWindow.glassPlateScale))
-            height: Math.max(1, Math.round(noticeWindow.height * barWindow.glassPlateScale))
-            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
-            nav: nav
-            running: true
-            composeWidth: (barWindow.screen ? barWindow.screen.width : 3840)
-                          * barWindow.glassPlateScale
-            composeHeight: (barWindow.screen ? barWindow.screen.height : 2160)
-                           * barWindow.glassPlateScale
-            offsetX: 0
-            offsetY: 0
-        }
-
-        GlassBackdrop {
-            id: noticeGlass
-            width: noticeGlassPlate.width
-            height: noticeGlassPlate.height
-            sourceItem: noticeGlassPlate
-            hideSource: true
-            active: nav.state !== "app_running"
-            downscale: 1
-            blurRadius: 5
-            refreshInterval: 66
-        }
-
+        // This window used to carry its own quarter-scale Backdrop +
+        // GlassBackdrop so the toast had something to refract. It was the
+        // wrong picture: a client's copy of the WALLPAPER, while this surface
+        // is deliberately mapped over running apps. The toast wears hyprglass
+        // now (`nuc-tv-shell-notice` in hyprland/config/hyprglass.lua), which
+        // refracts what is really behind it, so the plate had nothing left to
+        // feed and was a full-surface blur running at 15fps on an Iris 640 for
+        // no picture at all. Note its `active:` was already
+        // `nav.state !== "app_running"` — it froze in exactly the state this
+        // surface exists for.
         // ONE toast, not one per source. Renamed from `vpnNotice` under T-057
         // when bluetooth became the second caller: the ticket asked for the
         // bluetooth notice to speak the same language as the VPN one, and the
@@ -694,7 +669,6 @@ Scope {
             anchors.right: parent.right
             anchors.rightMargin: Theme.sf(140)
             y: Theme.sf(40)
-            backdropSource: noticeGlass.output
             rootWidth: noticeWindow.width
             rootHeight: noticeWindow.height
         }
@@ -1028,9 +1002,8 @@ Scope {
     // other surface here — the OSD must appear over apps and media players too,
     // which is exactly the app_running state where surfaces get unmapped.
     //
-    // The glass plate is its own Backdrop (same quarter-scale recipe as
-    // noticeGlassPlate) because this window is left-anchored only, not
-    // top+left+right like noticeWindow, so the plate origins and sizes differ.
+    // Its glass comes from hyprglass at the compositor, keyed on the namespace
+    // below — not from a QML shader over a copy of the wallpaper. See T-060.
     PanelWindow {
         id: volumePopupWindow
 
@@ -1049,35 +1022,14 @@ Scope {
         WlrLayershell.namespace: "nuc-tv-shell-volume"
         WlrLayershell.exclusiveZone: 0
 
-        // Blurred backdrop — same recipe as noticeGlassPlate.
-        Backdrop {
-            id: volumeGlassPlate
-            width:  Math.max(1, Math.round(volumePopupWindow.width  * barWindow.glassPlateScale))
-            height: Math.max(1, Math.round(volumePopupWindow.height * barWindow.glassPlateScale))
-            source: (nav.config && nav.config.wallpaper) ? nav.config.wallpaper : ""
-            nav: nav
-            running: true
-            composeWidth:  (barWindow.screen ? barWindow.screen.width  : 3840) * barWindow.glassPlateScale
-            composeHeight: (barWindow.screen ? barWindow.screen.height : 2160) * barWindow.glassPlateScale
-            offsetX: 0
-            offsetY: 0
-        }
-
-        GlassBackdrop {
-            id: volumeGlass
-            width:  volumeGlassPlate.width
-            height: volumeGlassPlate.height
-            sourceItem: volumeGlassPlate
-            hideSource: true
-            active: true
-            downscale: 1
-            blurRadius: 5
-            refreshInterval: 66
-        }
-
+        // No blurred plate here either (T-060) — the OSD wears hyprglass
+        // (`nuc-tv-shell-volume`), for the same reason the notice does. This
+        // one was the worse of the two: its `active: true` meant a permanent
+        // full-height blur of a wallpaper the OSD is almost never actually
+        // sitting on, since the whole point of the surface is to appear over
+        // a media player.
         VolumePopup {
             id: volumePopup
-            backdropSource: volumeGlass.output
             rootWidth:  volumePopupWindow.width
             rootHeight: volumePopupWindow.height
         }

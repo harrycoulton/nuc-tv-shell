@@ -19,8 +19,17 @@ confirmed by the user on the real hardware, not by a measurement taken here.
 | | | |
 |---|---|---|
 | **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
-| **T-060** | polish pass, PC + util | parked by the user for a full-token session |
+| **T-060** | polish pass, PC + util | glass-over-apps half FIXED 2026-08-21, awaiting UAT; the "polish is lacking" half is still unstarted and still needs the user to say what they mean |
 | T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
+
+**The glass over running apps is real glass now (T-060, 2026-08-21).** The
+notice toast and the volume OSD were the last two surfaces refracting the
+shell's own copy of the wallpaper instead of what was on screen — the same
+fault T-072 found in the PC dock, and for the same reason: they are the only
+two surfaces deliberately mapped in `app_running`, so they were the only two
+that were wrong all of the time. Both wear hyprglass now and their two
+quarter-scale blur plates came out of `shell.qml`. The general rule is in
+`docs/GLASS.md`: **a `LiquidGlass` caller must unmap in `app_running`.**
 
 **T-065 closed 2026-08-21**, and the threshold is **2 minutes** now, not 22 —
 the user's call once they had watched it work. It closed on a bug the original
