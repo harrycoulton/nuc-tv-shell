@@ -441,9 +441,29 @@ not a defect list.
 > | P3 full-colour distro icons in the launcher | user: "unnecessary" |
 > | P7 the empty PC workspace | cannot be fixed by restyling; filling it is an addition |
 > | U4 row height / gap rhythm | not picked — the user did not choose it from the list |
+> | the launcher's colour icons | P3, still not doing; the size ladder is text only |
 > | U5 the panel renders empty for several sections | functional, not styling |
 > | U6 the util page's arrival beat | **moved to T-028**, the user's call |
 >
+> **Follow-up, same day, the user: *"reduce rofi font size and add it as a
+> typography option"*.** Default down from 52 to 44 authored (26px -> 22px at
+> 1080p), and **Util > Typography > "Launcher Text"** cycles it through
+> [36, 40, 44, 48, 52]. The ladder stops at 36 because `Theme.fsMinOnScreen`
+> is 32 — below that the menu could put the launcher under the shell's own
+> couch-legibility floor.
+>
+> The value lives in `config.json`'s `fonts.launcherSize`, in AUTHORED px like
+> everything else, and `app-launcher.sh` reads it with jq — the same trick it
+> already uses for the PC workspace id. **Nothing in QML consumes it**; it sits
+> on `nav` only because that is where the util menu writes.
+>
+> ⚠ **The window height does not follow the font, and does not need to.** Row
+> pitch is `element-icon + 2*element-padding-v + 2*border`, so it is the ICON
+> that sets it. That holds only while the font's line box stays under the icon:
+> the ladder tops out at 52 against a 108 icon, so five rows still fit exactly
+> at every setting on it. Raise the ladder past the icon size and the height
+> arithmetic in the rasi has to be redone.
+
 > **Verified on the real display, not by reading the diff**: the launcher
 > screenshotted at five rows with the background refracting through it, the
 > dock button captured dimmed with rofi up and at full strength with it gone,

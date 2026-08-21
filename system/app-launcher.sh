@@ -53,6 +53,31 @@ mon_height() {
 
 MON_H="$(mon_height)"
 
+# ---- The launcher's text size is a util-menu setting (T-060) ----
+#
+# Util > Typography > "Launcher Text" writes `fonts.launcherSize` into
+# quickshell/config.json, in AUTHORED (4K) px like every other size in this
+# shell. rofi cannot read that file itself, so this pulls it out with jq —
+# the same trick `pc_workspace()` above uses — and it goes through S() below
+# like everything else.
+#
+# ⚠ Only the TEXT is a setting. The row pitch is driven by `element-icon`
+# (icon + 2*element-padding-v + 2*border), not by the font, which is why the
+# window height stays correct across the whole ladder. That holds only while
+# the font's line box stays under the icon size; the ladder tops out at 52
+# against a 108 icon, so it does.
+launcher_font() {
+    local v
+    v="$(jq -r '.fonts.launcherSize // empty' \
+         /home/camelandpigeon/nuc-tv-shell/quickshell/config.json 2>/dev/null)"
+    case "$v" in ''|*[!0-9]*) echo 44 ;; *) echo "$v" ;; esac
+}
+
+FONT_A="$(launcher_font)"
+# The "APPS" prompt is deliberately a step under the list text rather than a
+# second setting — it is a label on the input, not something you read down.
+PROMPT_A=$(( FONT_A - 4 ))
+
 # Authored (4K) value -> this screen, rounded. Mirrors Theme.s()'s Math.round.
 S() { awk -v v="$1" -v h="$MON_H" 'BEGIN { printf "%d", (v * h / 2160) + 0.5 }'; }
 
@@ -72,8 +97,8 @@ inputbar {
     padding: $(S 36)px $(S 52)px;
     border-radius: $(S 44)px;
 }
-prompt { font: \"IBM Plex Mono Bold $(S 48)\"; }
-entry  { font: \"Space Grotesk $(S 52)\"; }
+prompt { font: \"IBM Plex Mono Bold $(S "$PROMPT_A")\"; }
+entry  { font: \"Space Grotesk $(S "$FONT_A")\"; }
 listview {
     spacing: $(S 20)px;
     padding: $(S 8)px 0px;
@@ -84,13 +109,13 @@ element {
     border-radius: $(S 36)px;
 }
 element-icon { size: $(S 108)px; }
-element-text { font: \"Space Grotesk Medium $(S 52)\"; }
+element-text { font: \"Space Grotesk Medium $(S "$FONT_A")\"; }
 "
 
 if command -v rofi >/dev/null 2>&1; then
     exec rofi -show "$MODE" -theme "$THEME" \
               -theme-str "$THEME_STR" \
-              -font "Space Grotesk $(S 52)"
+              -font "Space Grotesk $(S "$FONT_A")"
 elif command -v wofi >/dev/null 2>&1; then
     exec wofi --show drun
 else

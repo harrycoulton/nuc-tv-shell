@@ -12,14 +12,15 @@
     "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",
     "fadeMs": 3500
   },
-  "//fonts": "Active font families for UI components. Options: Caer, Space Grotesk, IBM Plex Mono, Caer SpreadStyle-025, Caer SpreadStyle-050",
+  "//fonts": "Active font families for UI components. Options: Caer, Space Grotesk, IBM Plex Mono, Caer SpreadStyle-025, Caer SpreadStyle-050. launcherSize is the rofi launcher's list text in AUTHORED (4K) px (44 = 22px at 1080p) — read by system/app-launcher.sh, not by QML.",
   "fonts": {
     "primary": "Caer",
     "popups": "Caer",
     "clock": "Caer",
     "vpn": "Caer",
     "util": "Caer",
-    "mono": "IBM Plex Mono"
+    "mono": "IBM Plex Mono",
+    "launcherSize": 44
   },
   "//ambience": "Background audio / music configuration. Tracks stored in /home/camelandpigeon/nuc-tv-shell/audio/ambience/",
   "ambience": {

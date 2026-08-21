@@ -17,6 +17,13 @@
  * ⚠ Running `rofi -theme` on this file WITHOUT the script renders it at 4K
  * scale. Go through `system/app-launcher.sh`.
  *
+ * ---- The text size is a SETTING, not a constant here ----
+ * Util > Typography > "Launcher Text" writes `fonts.launcherSize` into
+ * quickshell/config.json and the script reads it. The font sizes below are the
+ * default (44 authored = 22px at 1080p) and the fallback for a missing or
+ * unreadable config — they are NOT what is on screen once the user has moved
+ * the setting. Changing them here changes the fallback only.
+ *
  * ---- The material ----
  * `rofi` is registered with hyprglass (`hyprland/config/hyprglass.lua`,
  * mask_threshold 0.05), so the compositor refracts what is really behind this
@@ -43,7 +50,7 @@ configuration {
     display-keys:               "KEYS";
     drun-display-format:        "{name}";
     window-format:              "{c}  {t}";
-    font:                       "Space Grotesk 52";
+    font:                       "Space Grotesk 44";
 }
 
 * {
@@ -138,7 +145,7 @@ prompt {
     enabled:                    true;
     background-color:           transparent;
     text-color:                 @khaki;
-    font:                       "IBM Plex Mono Bold 48";
+    font:                       "IBM Plex Mono Bold 40";
 }
 
 entry {
@@ -149,7 +156,7 @@ entry {
     /* Generic: the prompt on the left already says which list you are in. */
     placeholder:                "Type to filter...";
     placeholder-color:          @bone-dim;
-    font:                       "Space Grotesk 52";
+    font:                       "Space Grotesk 44";
 }
 
 listview {
@@ -212,5 +219,5 @@ element-text {
     cursor:                     inherit;
     vertical-align:             0.5;
     horizontal-align:           0.0;
-    font:                       "Space Grotesk Medium 52";
+    font:                       "Space Grotesk Medium 44";
 }

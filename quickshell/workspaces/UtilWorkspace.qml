@@ -400,6 +400,13 @@ Item {
         "Caer SpreadStyle-050"
     ]
 
+    // The launcher's list text, in AUTHORED (4K) px — 44 is 22px on the 1080p
+    // TV. The floor is `Theme.fsMinOnScreen` (32 authored), which is why the
+    // ladder stops at 36 rather than going smaller: below that it would be
+    // possible to set the launcher under the shell's own couch-legibility
+    // limit from the menu. See T-060.
+    readonly property var launcherFontSizes: [36, 40, 44, 48, 52]
+
     readonly property var ambientTracks: [
         "Manami - Grounded 010.mp3",
         "Batu - Long Strange Dream.mp3"
@@ -442,6 +449,13 @@ Item {
             nav.setFont({ util: nextInList(fontFamilies, nav.fontUtil) }); break
         case "cycle-primary":
             nav.setFont({ primary: nextInList(fontFamilies, nav.fontPrimary) }); break
+        // The launcher is rofi, not QML, so this only writes the number.
+        // `system/app-launcher.sh` reads it out of config.json on the next
+        // open — there is no live surface to update.
+        case "cycle-launcher":
+            nav.setFont({
+                launcherSize: nextInList(launcherFontSizes, nav.launcherFontSize)
+            }); break
         }
     }
 
@@ -669,6 +683,9 @@ Item {
             const clk = n ? n.fontClock : (d.clock || "Caer")
             const vpn = n ? n.fontVpn : (d.vpn || "Caer")
             const utl = n ? n.fontUtil : (d.util || "Caer")
+            // Authored px, same as it is stored — the other ladders on this
+            // page show their raw value too (pitch, speed, grain).
+            const lsz = n ? Math.round(n.launcherFontSize) : 44
 
             return [
                 { label: "All UI Typography", value: p, action: "cycle-all" },
@@ -676,7 +693,8 @@ Item {
                 { label: "Clock & Date", value: clk, action: "cycle-clock" },
                 { label: "VPN Indicator", value: vpn, action: "cycle-vpn" },
                 { label: "Util Menu", value: utl, action: "cycle-util" },
-                { label: "Primary / Labels", value: p, action: "cycle-primary" }
+                { label: "Primary / Labels", value: p, action: "cycle-primary" },
+                { label: "Launcher Text", value: lsz + " px", action: "cycle-launcher" }
             ]
         }
         case "network": {
