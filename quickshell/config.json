@@ -25,7 +25,7 @@
   "ambience": {
     "enabled": true,
     "track": "Manami - Grounded 010.mp3",
-    "volume": 0.2
+    "volume": 0.15
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
   "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",

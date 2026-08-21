@@ -317,7 +317,65 @@ the writes and in the QML.**
 
 ---
 
-### [~] T-048: Network and Bluetooth as usable lists
+### [U] T-048: Network and Bluetooth as usable lists
+
+> ## Bluetooth half rebuilt 2026-08-21 — awaiting the user's look
+>
+> *"selecting bluetooth devices is difficult and feedback isn't good."* Both
+> halves of that were real, and the specifics came from looking at the page
+> with the user's own hardware in it: **two paired DualShocks, both named
+> "Wireless Controller", with nothing to tell them apart and no indication that
+> either was connected.**
+>
+> **What was wrong, in order of how much it hurt:**
+>
+> 1. **The devices were behind a drill-down.** The root showed `Devices — 2
+>    paired`, a COUNT where the useful fact is which device is connected, so
+>    connecting a pad was three activations. The devices are now the page:
+>    a `DEVICES` group, then `CONTROLS`.
+> 2. **`connected` was fetched and thrown away.** The backend had returned it
+>    all along; the root never showed it. Now on the row, in green.
+> 3. **Two rows, one name, no way to choose.** The backend now emits a `hint` —
+>    the MAC tail — **only on devices whose name collides with another**, so the
+>    ugly part appears exactly where it is needed and vanishes as soon as one is
+>    renamed.
+> 4. **Nothing could be renamed.** New `rename` action writing bluez's `Alias`
+>    over D-Bus, driven from the existing on-screen keyboard. Persists across
+>    reconnects and every other bluetooth tool sees it.
+> 5. **No icons.** Device-type glyphs now come from bluez's own `Icon` property.
+>
+> **The icons cost nothing, because the read got cheaper.** `get_bluetooth` was
+> `bluetoothctl show` plus three `bluetoothctl devices` calls — four process
+> spawns, four D-Bus connections — and could only reach `Icon` by reintroducing
+> the per-device `info` calls it had been rewritten to remove. One
+> `ObjectManager.GetManagedObjects` call returns Alias, Icon, Connected, Paired
+> AND the adapter's Powered in a single round trip. **Measured end to end: 56.7ms
+> -> 36.1ms.**
+>
+> ⚠ **Do not benchmark the four `bluetoothctl` calls on their own** and compare
+> them to the new function — that reads 20.6ms and omits the bash and python the
+> real function also pays. It was the first number taken here and it said the
+> opposite of the truth.
+>
+> ⚠ **`"${5:-}"` inside a shell function is the FUNCTION's positional
+> parameters, not the script's.** `settings.sh` documents this at `VALUE2` —
+> it is why `connect-with-password` was once unreachable — and writing `rename`
+> the wrong way reproduced it immediately. Use `VALUE2`.
+>
+> **Found but NOT fixed, outside this ticket**: `do_typography` still reads
+> `"${5:-}"` for its `field` argument (settings.sh, the typography block), which
+> by the same rule is always empty — so a non-primary font field cannot be set.
+> Raise a ticket if that matters; it was not touched here.
+>
+> **Verified live**, driving the real UI over IPC rather than reasoning about it:
+> renamed a device through the on-screen keyboard end to end and confirmed the
+> new name in bluez, watched both hints disappear the moment the names stopped
+> colliding, and stubbed `connected: true` in the backend to confirm the green
+> state renders (neither DualShock will wake without a PS-button press, so that
+> is the one thing not confirmed against real hardware).
+>
+> **Still open on this ticket**: the scan's progress feedback, unchanged, and
+> the user's own review at TV distance.
 
 > **REOPENED 2026-08-20 — the user's UAT: "48 let's come back to", and the
 > bluetooth half drew fresh complaints in the same pass:**

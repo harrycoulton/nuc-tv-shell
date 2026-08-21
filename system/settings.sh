@@ -331,48 +331,104 @@ do_network() {
 # --------------------------------------------------------------- bluetooth ---
 
 get_bluetooth() {
-    # THREE bluetoothctl calls, flat — not one per device.
+    # ONE D-Bus call for the whole adapter, devices and all.
     #
-    # This used to run `bluetoothctl devices` and then `bluetoothctl info <mac>`
-    # for EVERY device to find out which were connected. Each invocation opens a
-    # D-Bus connection and waits, so the cost grew with the number of paired
-    # devices and the util page sat on "Loading…" for longer the more you owned.
-    # `devices Paired|Connected` does the same job in a fixed two calls
-    # (confirmed working on this bluez, 2026-08-16).
-    local powered; powered="$(bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2; exit}')"
-    python3 -c "
+    # This used to be `bluetoothctl show` plus three `bluetoothctl devices`
+    # invocations, which was itself a fix for a worse version that ran
+    # `bluetoothctl info <mac>` per device. Every bluetoothctl invocation spawns
+    # a process AND opens its own D-Bus connection, so the flat version was
+    # still paying four of those per read.
+    #
+    # ObjectManager.GetManagedObjects returns every object with every property
+    # in a single round trip, and `--json=short` means python can read it
+    # directly instead of scraping columns.
+    #
+    # MEASURED, like for like, both functions end to end on this box with two
+    # paired devices: old 56.7ms median, new 36.1ms. (Do not compare the four
+    # bluetoothctl calls on their own against this — that is 20.6ms and omits
+    # the bash and python the real function also pays. It was the first number
+    # taken here and it said the opposite of the truth.)
+    #
+    # It also carries MORE: Alias, Icon, Connected, Paired and the adapter's
+    # Powered all come out of the same payload, where the old shape could only
+    # reach Icon by reintroducing the per-device `info` calls it had just been
+    # rewritten to remove.
+    busctl --json=short call org.bluez / \
+        org.freedesktop.DBus.ObjectManager GetManagedObjects 2>/dev/null \
+    | python3 -c "
 import json, sys
-powered = sys.argv[1] == 'yes'
 
-def parse(block):
-    # 'Device AA:BB:CC:DD:EE:FF Some Name'
-    out = {}
-    for line in block.splitlines():
-        parts = line.split(' ', 2)
-        if len(parts) >= 2 and parts[0] == 'Device':
-            out[parts[1]] = parts[2] if len(parts) > 2 else parts[1]
-    return out
+# bluez's own Icon vocabulary -> the shell's icon files (quickshell/icons).
+# Anything unrecognised gets the bluetooth rune rather than no icon, so a row
+# is never left with a hole where the others have a glyph.
+ICONS = {
+    'input-gaming':      'bt-gamepad',
+    'audio-headset':     'bt-headphones',
+    'audio-headphones':  'bt-headphones',
+    'audio-card':        'bt-speaker',
+    'audio-speakers':    'bt-speaker',
+    'multimedia-player': 'bt-speaker',
+    'input-keyboard':    'bt-keyboard',
+    'input-mouse':       'bt-mouse',
+    'input-tablet':      'bt-mouse',
+    'phone':             'bt-phone',
+    'computer':          'bt-computer',
+}
 
-paired    = parse(sys.argv[2])
-connected = parse(sys.argv[3])
-known     = parse(sys.argv[4])
+notice = sys.argv[1] if len(sys.argv) > 1 else ''
 
-devs = [{'mac': m, 'name': n, 'connected': m in connected} for m, n in paired.items()]
+try:
+    objs = json.load(sys.stdin)['data'][0]
+except Exception:
+    # bluez down, or no permission. Report it as off rather than as an error
+    # page: the row that matters then is 'Turn Bluetooth on'.
+    print(json.dumps({'powered': False, 'devices': [], 'discovered': [],
+                      'notice': notice}))
+    raise SystemExit
+
+def prop(iface, key, default=None):
+    v = iface.get(key)
+    return v.get('data') if isinstance(v, dict) else default
+
+powered = False
+devs, found = [], []
+
+for path, ifaces in objs.items():
+    ad = ifaces.get('org.bluez.Adapter1')
+    if ad is not None and prop(ad, 'Powered'):
+        powered = True
+    dv = ifaces.get('org.bluez.Device1')
+    if dv is None:
+        continue
+    mac = prop(dv, 'Address') or ''
+    if not mac:
+        continue
+    # Alias is what the user sees and what 'rename' writes; it falls back to
+    # Name in bluez itself, so it is always populated.
+    name = prop(dv, 'Alias') or prop(dv, 'Name') or mac
+    rec = {'mac': mac, 'name': name,
+           'icon': ICONS.get(prop(dv, 'Icon') or '', 'bt-generic'),
+           'connected': bool(prop(dv, 'Connected'))}
+    (devs if prop(dv, 'Paired') else found).append(rec)
+
+# ---- The disambiguating hint ----
+#
+# Two paired DualShocks both report 'Wireless Controller' and there is no way
+# to tell which row is which. The MAC tail is ugly, so it is shown ONLY on the
+# rows that actually collide — rename one and the hint disappears from it, and
+# once no name is duplicated the column is clean again.
+seen = {}
+for d in devs:
+    seen[d['name'].lower()] = seen.get(d['name'].lower(), 0) + 1
+for d in devs:
+    d['hint'] = d['mac'][-5:] if seen[d['name'].lower()] > 1 else ''
+
 devs.sort(key=lambda d: (not d['connected'], d['name'].lower()))
-
-# Seen during a scan but not paired — the candidates for 'add a new device'.
-# A device with no name of its own reports its MAC, which is not useful to
-# read but is at least selectable.
-found = [{'mac': m, 'name': n} for m, n in known.items() if m not in paired]
 found.sort(key=lambda d: d['name'].lower())
 
 print(json.dumps({'powered': powered, 'devices': devs,
-                  'discovered': found, 'notice': sys.argv[5]}))
-" "${powered:-no}" \
-  "$(bluetoothctl devices Paired 2>/dev/null)" \
-  "$(bluetoothctl devices Connected 2>/dev/null)" \
-  "$(bluetoothctl devices 2>/dev/null)" \
-  "$NOTICE"
+                  'discovered': found, 'notice': notice}))
+" "$NOTICE"
 }
 
 do_bluetooth() {
@@ -403,6 +459,33 @@ do_bluetooth() {
         disconnect)
             [ -z "$VALUE" ] && return
             bluetoothctl disconnect "$VALUE" >/dev/null 2>&1
+            ;;
+        rename)
+            # Two paired DualShocks both call themselves "Wireless Controller".
+            # Alias is bluez's own user-facing override for Name — it persists
+            # across reconnects, `bluetoothctl devices` and GetManagedObjects
+            # both report it, so setting it is all that is needed.
+            #
+            # Written over D-Bus rather than with bluetoothctl: `set-alias`
+            # applies to whatever device is SELECTED in interactive mode and has
+            # no reliable "set alias of <mac>" form. The property write needs no
+            # sudo — verified on this box, the session user may write it.
+            #
+            # VALUE is the MAC, VALUE2 the new name. Use VALUE2, NOT "${5:-}"
+            # — inside a function those are the FUNCTION's positional
+            # parameters and always empty. See the comment on VALUE2 at the top
+            # of this file; connect-with-password was unreachable for exactly
+            # this reason, and writing it the wrong way here reproduced it.
+            [ -z "$VALUE" ] && return
+            NEWNAME="$VALUE2"
+            [ -z "$NEWNAME" ] && { NOTICE="No name entered"; get_bluetooth; return; }
+            DEVPATH="/org/bluez/hci0/dev_$(printf '%s' "$VALUE" | tr ':' '_')"
+            if busctl set-property org.bluez "$DEVPATH" \
+                    org.bluez.Device1 Alias s "$NEWNAME" >/dev/null 2>&1; then
+                NOTICE="Renamed to $NEWNAME"
+            else
+                NOTICE="Could not rename that device"
+            fi
             ;;
         forget)
             # `remove` un-pairs and drops the device entirely, which is what

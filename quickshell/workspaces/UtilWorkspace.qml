@@ -58,6 +58,16 @@ Item {
     // every key, because a D-pad cannot be in two places at once.
     property bool keyboardOpen: false
     property string pendingSsid: ""
+
+    // ---- What the modal keyboard is being used FOR ----
+    //
+    // "password" (join a Wi-Fi network) or "rename" (set a bluetooth device's
+    // Alias). Both need the same full-width modal and the same key routing;
+    // only the title, the prompt and what happens on accept differ, so they
+    // share one OnScreenKeyboard rather than getting one each.
+    property string kbMode: "password"
+    property string kbTarget: ""      // the SSID, or the device MAC
+    property string kbSubject: ""     // what to put in the title
     property int catIndex: 1
     property int rowIndex: 0
     property string busy: ""
@@ -744,45 +754,45 @@ Item {
             }
 
             const devs = d.devices || []
-            const live = devs.filter(x => x.connected)
 
-            // ---- Root ----
-            if (panelPage !== "list") {
-                return [
-                    { label: "Devices", kind: "drill", action: "__drill",
-                      value: live.length ? live[0].name : (devs.length + " paired"),
-                      connected: live.length > 0 },
-                    { label: "Controls", kind: "header", value: "", action: "" },
-                    { kind: "action",
-                      label: b === "scan" ? "Scanning…" : "Add a new device",
-                      value: "", action: b === "scan" ? "" : "__scan" },
-                    { label: "Turn Bluetooth off", kind: "toggle",
-                      value: "", action: "toggle", confirm: true }
-                ]
-            }
-
-            // ---- The list, grouped ----
+            // ---- T-048: the devices ARE the page ----
+            //
+            // They used to sit behind a "Devices — 2 paired" drill-down, so
+            // connecting a controller was Enter (Devices), Enter (the device),
+            // Enter (Connect) — three activations for the only thing anyone
+            // comes to this page to do, and the root showed a COUNT where the
+            // useful information is which device is connected.
+            //
+            // The backend already sorts connected first, so one DEVICES group
+            // with the state on each row reads better here than the old
+            // Connected/Paired split: with two controllers that split was two
+            // headers for one row each.
             const out = []
-            const paired = devs.filter(x => !x.connected)
 
-            if (live.length) {
-                out.push({ label: "Connected", kind: "header", value: "", action: "" })
-                for (const item of live) out.push({
-                    kind: "device", label: item.name, value: "connected",
-                    action: "__item", arg: item.mac
+            out.push({ label: "Devices", kind: "header", value: "", action: "" })
+
+            if (devs.length) {
+                for (const item of devs) out.push({
+                    kind: "device",
+                    // `hint` is the MAC tail, and the backend sets it ONLY on
+                    // devices whose name collides with another — two DualShocks
+                    // both called "Wireless Controller". Rename one and it goes.
+                    label: item.hint ? (item.name + "  ·  " + item.hint) : item.name,
+                    value: item.connected ? "connected" : "",
+                    icon: item.icon || "bt-generic",
+                    action: "__item", arg: item.mac, deviceName: item.name
                 })
-            }
-            if (paired.length) {
-                out.push({ label: "Paired", kind: "header", value: "", action: "" })
-                for (const item of paired) out.push({
-                    kind: "device", label: item.name, value: "",
-                    action: "__item", arg: item.mac
-                })
-            }
-            if (!devs.length) {
-                out.push({ label: "Nothing paired yet — scan from the previous page",
+            } else {
+                out.push({ label: "Nothing paired yet — use Add a new device below",
                            kind: "header", value: "", action: "" })
             }
+
+            out.push({ label: "Controls", kind: "header", value: "", action: "" })
+            out.push({ kind: "action",
+                       label: b === "scan" ? "Scanning…" : "Add a new device",
+                       value: "", action: b === "scan" ? "" : "__scan" })
+            out.push({ label: "Turn Bluetooth off", kind: "toggle",
+                       value: "", action: "toggle", confirm: true })
             return out
         }
         case "vpn":
@@ -928,6 +938,11 @@ Item {
             out.push(it.value === "connected"
                 ? { label: "Disconnect", action: "disconnect", arg: it.arg }
                 : { label: "Connect", action: "connect", arg: it.arg })
+            // Two paired DualShocks both report "Wireless Controller" from the
+            // factory and there is no other way to tell the rows apart. This
+            // writes bluez's own Alias, so it sticks across reconnects and
+            // every other bluetooth tool sees it too.
+            out.push({ label: "Rename this device", action: "__rename", arg: it.arg })
             out.push({ label: "Forget this device", action: "forget", arg: it.arg, confirm: true })
             return out
         }
@@ -1007,7 +1022,12 @@ Item {
         if (r.action === "__item") {
             disarm()
             listReturnIndex = rowIndex
-            itemReturnPage = (panelPage === "scan") ? "scan" : "list"
+            // Whatever page we came from, including the section ROOT ("").
+            // This used to collapse everything that was not "scan" into
+            // "list" — fine while every device list lived on a list page, but
+            // T-048 put bluetooth's devices on the root, and backing out of one
+            // would have landed on an empty list page.
+            itemReturnPage = panelPage
             selectedItem = r
             pushPage("item")
             return
@@ -1016,7 +1036,21 @@ Item {
         // Password entry is modal, not a backend call.
         if (r.action === "__password") {
             disarm()
+            kbMode = "password"
+            kbTarget = r.arg
+            kbSubject = r.arg
             pendingSsid = r.arg
+            keyboard.reset()
+            keyboardOpen = true
+            return
+        }
+
+        // Renaming a bluetooth device — same modal, different verb.
+        if (r.action === "__rename") {
+            disarm()
+            kbMode = "rename"
+            kbTarget = r.arg
+            kbSubject = selectedItem ? (selectedItem.deviceName || selectedItem.label) : ""
             keyboard.reset()
             keyboardOpen = true
             return
@@ -1716,10 +1750,45 @@ Item {
                                     Behavior on color { ColorAnimation { duration: 120 } }
                                 }
 
+                                // ---- Device type icon (T-048) ----
+                                //
+                                // Only rows that carry an `icon` get one — the
+                                // bluetooth device rows. The category column
+                                // next door deliberately uses Blob markers
+                                // instead, because it would need nine icons
+                                // that do not exist; here the icon is real
+                                // information (which of these is the gamepad,
+                                // which the headphones) and bluez tells us the
+                                // type, so it earns its place.
+                                Image {
+                                    id: rowIcon
+                                    visible: !!rowCard.row && !!rowCard.row.icon
+                                             && !rowCard.isHeader
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.sf(36)
+                                    width: Theme.sf(58)
+                                    height: Theme.sf(58)
+                                    opacity: rowReveal.lateProgress
+                                             * (rowCard.focused ? 1.0 : 0.72)
+                                    source: (rowCard.row && rowCard.row.icon)
+                                        ? Qt.resolvedUrl("../icons/" + rowCard.row.icon + ".svg")
+                                        : ""
+                                    // Rendered at the size it is drawn at, the
+                                    // same as Tile.qml — an SVG scaled up from
+                                    // its natural size goes soft on the TV.
+                                    sourceSize.width: Theme.sf(58)
+                                    sourceSize.height: Theme.sf(58)
+                                    smooth: true
+                                    asynchronous: true
+                                }
+
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left
-                                    anchors.leftMargin: rowCard.isHeader ? Theme.sf(14) : Theme.sf(36)
+                                    anchors.leftMargin: rowCard.isHeader ? Theme.sf(14)
+                                                      : rowIcon.visible ? Theme.sf(126)
+                                                                        : Theme.sf(36)
                                     width: rowCard.width * 0.60
                                     elide: Text.ElideRight
                                     opacity: rowReveal.lateProgress
@@ -1833,7 +1902,8 @@ Item {
             id: kbTitle
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.contentTop
-            text: "Join " + root.pendingSsid
+            text: root.kbMode === "rename" ? ("Rename " + root.kbSubject)
+                                            : ("Join " + root.kbSubject)
             color: Theme.bone
             font.family: Theme.fontPrimary
             font.pixelSize: Theme.sf(52)
@@ -1844,17 +1914,26 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: kbTitle.y + Theme.sf(96)
             width: Math.min(parent.width - 2 * root.padX, Theme.sf(1900))
-            prompt: "password"
+            prompt: root.kbMode === "rename" ? "new name" : "password"
+            doneLabel: root.kbMode === "rename" ? "rename" : "connect"
 
             onAccepted: (value) => {
                 root.keyboardOpen = false
                 if (value.length === 0) {
-                    root.notice = "No password entered"
+                    root.notice = root.kbMode === "rename" ? "No name entered"
+                                                           : "No password entered"
                     return
                 }
-                // Straight to the backend: this is the one action that carries
-                // a second argument.
-                root.act("connect-with-password", root.pendingSsid, value)
+                // Both of these carry a SECOND argument to the backend, which
+                // reads it as VALUE2 — never as "${5:-}" inside a function,
+                // where the positional parameters are the function's own and
+                // always empty. That bug made connect-with-password unreachable
+                // once already; see settings.sh's comment on VALUE2.
+                if (root.kbMode === "rename") {
+                    root.act("rename", root.kbTarget, value)
+                } else {
+                    root.act("connect-with-password", root.kbTarget, value)
+                }
                 root.popPage()
             }
 

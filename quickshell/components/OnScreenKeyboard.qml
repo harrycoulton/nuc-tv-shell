@@ -61,12 +61,18 @@ Item {
                                     : (shifted ? lettersUpper : lettersLower)
 
     // The function row, as objects so a key can be wide and carry an action.
+    // What the accept key says. It was hardcoded to "connect" when Wi-Fi was
+    // the only caller; T-048 made this keyboard rename bluetooth devices too,
+    // and a rename that offers you "connect" is exactly the "feedback isn't
+    // good" the user reopened that ticket for.
+    property string doneLabel: "connect"
+
     readonly property var funcRow: [
         { id: "shift",  label: kb.symbolMode ? "abc" : (kb.shifted ? "ABC" : "abc"), span: 1.4 },
         { id: "sym",    label: kb.symbolMode ? "123" : "#+=",                        span: 1.4 },
         { id: "space",  label: "space",                                              span: 3.0 },
         { id: "back",   label: "delete",                                             span: 1.8 },
-        { id: "done",   label: "connect",                                            span: 2.0 },
+        { id: "done",   label: kb.doneLabel,                                          span: 2.0 },
         { id: "cancel", label: "cancel",                                             span: 1.6 }
     ]
 
