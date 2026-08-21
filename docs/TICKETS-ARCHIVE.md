@@ -3817,3 +3817,48 @@ been declared fixed three times. If it returns, that readout is the first thing
 to look at — and if it says `grab:Y` with `rg` climbing, the suspect is the
 POINTER, not the grab (`follow_mouse` is unset, Hyprland defaults to 1, and the
 Rii has a touchpad).
+
+---
+
+### [x] T-068: The PC dock eats clicks across the whole bottom strip
+
+> **CLOSED 2026-08-21 — the user: *"Yep works"*.**
+
+*"I can't click on apps where the UI is same height as app dock. Looks like app
+dock owns full width or smth."* — the user's guess, and it was exactly right.
+
+`taskbarInputRegion` was bound to the **surface**: full screen width, the whole
+~187px band. The only clickable thing is the dock plate floating in the middle
+of it, so everything left and right of the plate, and the bands above and below
+it, was transparent, hit-testable and owned by the shell. Any app UI in that
+strip was unreachable.
+
+**Fix**: sized from `PCTaskbar`'s exported `plateX/plateY/plateWidth/
+plateHeight`, so the region follows the plate as it animates with the app pills.
+One Region, resized, never assigned `null` — T-053's finding still holds.
+
+**Kept live in `app_running` too**, which the ticket had left as an open
+decision. The dock's minimise and close buttons are how the user manages a
+RUNNING app — T-055's workaround was literally "open an app, then close or
+minimise the app" from this dock — so emptying the region when an app opens
+would remove the only reason those buttons exist.
+
+#### The instrument matters here, and the obvious one is useless
+
+⚠ **Watching keyboard focus move under `follow_mouse` measures NOTHING.**
+Hyprland focuses the window under the cursor regardless of which layer surface
+owns the pointer, so the before and after cases were identical and **both looked
+like a pass**. That was a wrong verification, caught only by running the A/B.
+
+**The cursor SHAPE is the honest instrument** — it changes only if the app is
+really receiving pointer events, and `grim -c` captures it.
+
+| point in the strip | before | after |
+|---|---|---|
+| outside the plate | plain arrow — the shell had the pointer | I-beam — the app has it |
+| on the plate | pointing hand | pointing hand |
+
+Two kitty windows tiled on the PC workspace, both reaching into the strip. A
+scan at x = 300/500/700/1100/1500/1700 after the dock narrowed reads I-beam,
+I-beam, hand, hand, I-beam, I-beam — the boundary tracks the plate. Clicking `-`
+on a pill still parks that window on ws99, so the controls work through it.

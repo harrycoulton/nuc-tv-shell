@@ -633,96 +633,6 @@ something it cannot observe.
 
 ---
 
-### [U] T-068: The PC dock eats clicks across the whole bottom strip
-
-> **BUILT 2026-08-21.** The input region is now sized from the dock plate's
-> painted bounds instead of the surface's, via `plateX/plateY/plateWidth/
-> plateHeight` exported from `PCTaskbar` — so it follows the plate as it
-> animates wider and narrower with the app pills.
->
-> **Kept live in `app_running` too**, which the ticket left open. The dock's
-> minimise and close buttons are how the user manages a RUNNING app — T-055's
-> whole workaround was "open an app, then close or minimise the app" from this
-> dock — so a region that emptied when an app opened would remove the only
-> reason those buttons exist. Plate-sized costs the app nothing but the plate.
->
-> **Verified by CURSOR SHAPE, with a real pointer**, which is the only thing
-> that actually measures pointer delivery here. Two kitty windows tiled on the
-> PC workspace, both reaching into the bottom strip:
->
-> | point | before | after |
-> |---|---|---|
-> | over the app, above the strip | I-beam | I-beam |
-> | in the strip, outside the plate | **plain arrow — shell swallowed it** | **I-beam — app owns it** |
-> | in the strip, on the plate | pointing hand | pointing hand |
->
-> Then a scan across the strip at x = 300/500/700/1100/1500/1700 after the dock
-> had narrowed: I-beam, I-beam, hand, hand, I-beam, I-beam — the boundary moved
-> with the plate. And the minimise button still works through it: clicking `-`
-> on a pill parked that window on ws99.
->
-> ⚠ **The obvious test does NOT work.** Watching keyboard focus move with
-> `follow_mouse` measures nothing — Hyprland focuses the window under the cursor
-> regardless of which layer surface owns the pointer, so the before and after
-> cases were identical and both looked like a pass. The cursor shape is the
-> honest instrument: it changes only if the app itself is receiving the pointer.
-> `grim -c` includes the cursor, which is what makes it readable.
-
-> **Raised by the user 2026-08-20**: *"I can't click on apps where the UI is
-> same height as app dock. Looks like app dock owns full width or smth."*
-
-**The user's guess is exactly right, and it is visible in the source.**
-`shell.qml`'s `taskbarWindow` is anchored `bottom + left + right` — full screen
-width — and its height is the whole dock strip (~187px). Its input region is:
-
-```qml
-Region {
-    id: taskbarInputRegion
-    width:  nav.isPCWorkspace ? taskbarWindow.width  : 0
-    height: nav.isPCWorkspace ? taskbarWindow.height : 0
-}
-```
-
-So on the PC workspace the surface claims pointer input across **the entire
-width of the screen and the entire height of the strip**, while the thing the
-user can actually click is much smaller: `PCTaskbar.qml`'s dock plate is
-`horizontalCenter`-anchored with `width: Math.min(parent.width - s(120),
-contentRow.implicitWidth + s(80))` and sits inside `s(40)` margins. Everything
-to the left and right of that plate — and the bands above and below it — is
-transparent, hit-testable, and belongs to the shell. Any app UI that happens to
-sit in that strip is unreachable.
-
-**What to do**:
-- **Size the region to the dock's painted bounds, not the surface's.** Bind the
-  Region's `x`/`y`/`width`/`height` to the dock plate's geometry mapped into the
-  window, so the click target is the plate and nothing else.
-- **Empty the region while an app is running**, not just while off the PC
-  workspace. `PCTaskbar` is already `visible: nav.isPCWorkspace`, but the region
-  only tests the workspace — so with an app up on the PC workspace the strip
-  still swallows input for a dock that may not be the thing the user is aiming
-  at. Decide deliberately whether the dock should stay clickable over a running
-  app; if yes, the region should still be plate-sized.
-- ⚠ **Keep ONE Region for the surface's lifetime and resize it — never assign
-  `mask: null`.** This is T-053's hard-won finding, documented in place at
-  `shell.qml`: Quickshell applies an input region at creation and when a Region
-  is assigned, but assigning `null` later does **not** clear a region already
-  applied. That bug cost the dock every pointer event it should have had.
-- ⚠ **Check the keyboard grab separately.** `taskbarWindow` holds the shell's
-  exclusive grab (T-053), and on Hyprland 0.56.2 an exclusive layer surface
-  captures **pointer** input as well as keyboard. In `app_running` the grab is
-  released (`keyboardFocus: None`), so the input region is the live suspect for
-  the user's report — but confirm which of the two is eating the click before
-  changing either, and do not "fix" the grab: one surface owns it, always.
-
-**Acceptance**: with an app open on the PC workspace whose own UI reaches into
-the bottom strip, every part of that UI outside the dock plate is clickable, and
-the dock's pills / minimise / close still work where the plate actually is.
-
-**Dependencies**: none, but read T-053 in `docs/TICKETS-ARCHIVE.md` first — it is
-the same surface and the same class of bug.
-
----
-
 ### [U] T-072: The PC dock isn't made of glass
 
 > **Raised by the user 2026-08-21**: *"the app dock isn't liquid glass like
@@ -786,5 +696,57 @@ first.
 
 **Dependencies**: none. Overlaps T-068 (same file, same surface, but that one is
 about the input region, not the paint) and feeds T-060.
+
+---
+
+### [ ] T-073: Background music doesn't fade out when an app plays sound
+
+> **Raised by the user 2026-08-21**: *"background music doesn't fade out when
+> apps play sound. When playing YouTube for example through either our yt app
+> or YouTube on Chrome, the bg music should fade out."*
+
+**The mechanism is already there and the CONDITION is wrong.** `SoundManager`
+has `fadeIn()` / `fadeOut()` and a `wantsRandomOnResume` flag for exactly this.
+What decides is `shouldAmbientPlay()`:
+
+```qml
+if (nav.state === "app_running") {
+    // Terminals and the PC desktop are ambient-friendly.
+    if (nav.isTerminalWorkspace || nav.isPCWorkspace) return true
+    // Kodi / YouTube / Mixxx / Steam own the audio, so we get out of the way.
+    return false
+}
+```
+
+That is a **workspace** test standing in for an **audio** question, and it is
+wrong the moment anything on the PC workspace makes a sound — which is exactly
+the user's Chrome/YouTube case. `isPCWorkspace` is true, so ambient keeps
+playing over the top of it.
+
+**What to do**:
+- **Key off actual audio, not workspace identity.** Quickshell's Pipewire
+  service is already in this tree (`VolumePopup.qml` and `UtilWorkspace.qml`
+  both `import Quickshell.Services.Pipewire`), so the shell can see other
+  clients' streams. "Is any sink input other than ours playing?" is the real
+  question, and it answers Chrome, the kiosks, Kodi, Steam and anything future
+  without a per-app list.
+- Keep the workspace rule only as a fallback if the stream check is unavailable,
+  and say so in place — a silent fallback that reinstates the bug is worse than
+  none.
+- ⚠ **The shell's own ambient stream must be excluded** from that check or it
+  will fade itself out and then, once faded, decide it can come back. Watch for
+  an oscillation there; that is the obvious first bug in this design.
+- ⚠ **Check the yt-app case separately.** The kiosk launches on the Media
+  workspace, where `shouldAmbientPlay()` already returns false in `app_running`,
+  so on paper that half should already work. The user reported both, so either
+  it does not, or something else keeps ambient alive there. **Reproduce before
+  assuming which.**
+- UI sound effects (nav ticks, back) are a separate path and are not in scope.
+
+**Acceptance**: start YouTube in Chrome on the PC workspace — ambient fades out
+within a beat. Stop it / close it — ambient fades back in. Same for the YouTube
+kiosk tile and for Kodi. No oscillation while an app is playing.
+
+**Dependencies**: none.
 
 ---
