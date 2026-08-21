@@ -57,6 +57,17 @@ import time
 EVENT_FORMAT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
 
+# linux/input-event-codes.h
+EV_KEY = 0x01          # buttons — always a human
+EV_ABS = 0x03          # axes — a human only if it MOVED, see Watcher.drain
+
+# How far an axis must move before it counts as someone touching the pad.
+# Measured on a real DualShock resting untouched: sticks dither by exactly 1
+# unit on a 0-255 axis, indefinitely. 8 is comfortably above that noise floor
+# and far below any deliberate stick movement, which crosses tens of units
+# between consecutive reports.
+STICK_DEADZONE = 8
+
 # The user asked for 22 minutes.
 DEFAULT_IDLE_SECONDS = 22 * 60
 
@@ -227,6 +238,8 @@ class Watcher:
         self.fds = {}
         self.last_active = time.monotonic()
         self.unreadable = False
+        # Last seen value per EV_ABS axis code, for the deadzone in drain().
+        self.axis = {}
 
     def open_nodes(self, nodes):
         for path in nodes:
@@ -246,7 +259,32 @@ class Watcher:
         return bool(self.fds)
 
     def drain(self, ready_fds):
-        """Consume pending events; any event at all counts as the pad being used."""
+        """Consume pending events; decide whether any of them was a HUMAN.
+
+        ---- Why this is not "any event at all" ----
+
+        It was, and that was wrong on real hardware in a way no virtual pad
+        could ever have shown. A DualShock sitting untouched on a table emits
+        ~144 events/second: its analogue sticks rest at centre and dither by
+        ONE unit on a 0-255 axis. Measured on this box, 6 seconds untouched:
+
+            ABS_X   125<->126   ABS_Y  128<->129 (286)   ABS_RY 125<->126 (195)
+
+        So `last_active` was reset on every sweep and that pad could NEVER idle
+        out. It stayed connected indefinitely while the other one — which does
+        not jitter — disconnected correctly at 22 minutes. One pad worked, one
+        did not, from identical code.
+
+        The virtual gamepad this daemon was originally verified against only
+        emits what the test tells it to, so it was silent when idle and every
+        acceptance criterion passed. Physical potentiometers are never silent.
+
+        ---- The rule ----
+
+        EV_KEY (a button) is always a human. EV_ABS counts only if the axis
+        moved further than STICK_DEADZONE from where it last was. EV_SYN and
+        EV_MSC are framing and never count on their own.
+        """
         touched = False
         for path, fd in list(self.fds.items()):
             if fd not in ready_fds:
@@ -256,8 +294,18 @@ class Watcher:
                     data = os.read(fd, EVENT_SIZE * 64)
                     if not data:
                         break
-                    if len(data) >= EVENT_SIZE:
-                        touched = True
+                    for off in range(0, len(data) - EVENT_SIZE + 1, EVENT_SIZE):
+                        _, _, etype, code, value = struct.unpack(
+                            EVENT_FORMAT, data[off:off + EVENT_SIZE])
+                        if etype == EV_KEY:
+                            touched = True
+                        elif etype == EV_ABS:
+                            prev = self.axis.get(code)
+                            # Always store, so a slow drift re-baselines instead
+                            # of accumulating into a false trigger.
+                            self.axis[code] = value
+                            if prev is not None and abs(value - prev) >= STICK_DEADZONE:
+                                touched = True
                     if len(data) < EVENT_SIZE * 64:
                         break
             except BlockingIOError:
