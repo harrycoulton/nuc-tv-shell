@@ -317,7 +317,49 @@ the writes and in the QML.**
 
 ---
 
-### [ ] T-060: Polish pass — the PC workspace and the util menu
+### [~] T-060: Polish pass — the PC workspace and the util menu
+
+> **Glass over apps: FIXED 2026-08-21, awaiting UAT.** The rest of this ticket
+> — the user's overall "polish is lacking" impression — has not been started.
+
+> **Raised by the user 2026-08-21, for the polish pass**: *"check glass over
+> apps still showing the desktop bg"*.
+>
+> **This was a real defect with a known cause, not a look-and-see item.** Every
+> `LiquidGlass` consumer samples the shell's OWN quarter-scale copy of the
+> wallpaper (`Backdrop` -> `GlassBackdrop`), never what is actually on screen —
+> a Wayland client cannot read what the compositor drew behind it. Most callers
+> get away with it because they unmap in `app_running`. The two that did NOT:
+>
+> - **`Notice.qml`** — deliberately a bar-window citizen so VPN/bluetooth
+>   toasts are visible WHILE an app runs (T-051). That is exactly when it
+>   refracted a wallpaper that is not on screen.
+> - **`VolumePopup.qml`** — permanently-mapped Overlay, by design, so the OSD
+>   appears over media players.
+>
+> **The hypothesis in this ticket was right and the fix was the small one.**
+> `nuc-tv-shell-notice` and `nuc-tv-shell-volume` are registered in
+> `hyprland/config/hyprglass.lua` (`mask_threshold = 0.02`, the bar's value,
+> for the same reason — both are large, almost entirely transparent surfaces
+> with one small pill in them), and both components dropped their
+> `LiquidGlass` for the selector bar's `pillBody` gradient, exactly as the dock
+> did under T-072. The two dead `Backdrop` + `GlassBackdrop` pairs came out of
+> `shell.qml` with them, which is **two full-surface blur passes off an Iris
+> 640** — the volume one ran permanently (`active: true`), and the notice one
+> was frozen in `app_running`, i.e. in precisely the state the toast exists for.
+>
+> **Verified over a running app, not over the wallpaper** — that distinction is
+> the whole ticket. On the terminal workspace in `app_running`, the terminal's
+> own text is visibly bent and blurred through both pills. A client-side
+> `LiquidGlass` cannot do that at all, so it is proof the compositor is doing
+> the refraction. `docs/GLASS.md`'s "Which glass is which" now carries the
+> rule this came down to: **a `LiquidGlass` caller must unmap in
+> `app_running`; a surface that stays mapped goes in `hyprglass.lua`.**
+>
+> ⚠ Screenshot timing trap, for whoever tests the OSD next: `grim` takes ~250ms
+> and the reveal takes ~300ms, so the capture fired immediately after `wpctl`
+> lands BEFORE the pill is drawn. Two runs of that read as "the OSD never
+> appears at all". Take the second and third frames, not the first.
 
 "Overall polish is lacking a little especially in the PC space and also in the
 utils menu."

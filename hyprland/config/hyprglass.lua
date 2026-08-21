@@ -130,6 +130,27 @@ hg.layer("nuc-tv-shell-bar",     { mask_threshold = 0.02 })
 hg.layer("nuc-tv-shell-taskbar", { mask_threshold = 0.02 })
 hg.layer("rofi",                 { mask_threshold = 0.05 })
 
+-- ---- The two surfaces that are on screen WHILE AN APP RUNS (T-060) ----
+--
+-- nuc-tv-shell-notice   overlay   (the VPN/bluetooth toast)
+-- nuc-tv-shell-volume   overlay   (the volume OSD)
+--
+-- Both were built with a QML `LiquidGlass` and both were wrong for the same
+-- reason the PC dock was wrong under T-072: LiquidGlass samples the shell's
+-- OWN quarter-scale copy of the wallpaper, never what the compositor drew.
+-- Every other LiquidGlass caller gets away with that because they all unmap in
+-- `app_running`. These two are deliberately mapped in exactly that state --
+-- the toast so a VPN notice is visible while GeForce NOW runs (T-051), the OSD
+-- so the volume bar appears over a media player -- so they were the only two
+-- that spent their whole working life refracting a wallpaper that was not on
+-- screen, and they read as dark slabs over the app. The user: "check glass
+-- over apps still showing the desktop bg".
+--
+-- Same mask_threshold as the bar, and for the same reason: both are large,
+-- almost entirely transparent surfaces with one small pill floating in them.
+hg.layer("nuc-tv-shell-notice",  { mask_threshold = 0.02 })
+hg.layer("nuc-tv-shell-volume",  { mask_threshold = 0.02 })
+
 -- Explicit excludes. Whitelisting via hg.layer() should already leave these
 -- out, but both of these would be actively bad if they ever got glassed —
 -- they are fullscreen and opaque, so the effect would frost the whole screen.
