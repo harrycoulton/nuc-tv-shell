@@ -8,7 +8,10 @@
 // - Minimized tray at the right end: dim italic pills, click to bring back.
 //   Minimize without this is a one-way trip — nothing else in the shell ever
 //   looks at the shelf workspace.
-// Follows Dune/Liquid-Glass styling: #D4C5A9 warm desert cream, #0B0D0B dark glass surface.
+// Dune/Liquid-Glass styling: #D4C5A9 warm desert cream on real glass. The
+// glass is hyprglass's, at the compositor — see dockPill below. Until T-072
+// (2026-08-21) this line was only half true: the palette was right and the
+// plate was an opaque Rectangle.
 
 import QtQuick
 import "root:/"
@@ -44,9 +47,37 @@ Item {
         width: Math.min(parent.width - Theme.s(120), contentRow.implicitWidth + Theme.s(80))
         radius: height / 2
 
-        color: Qt.rgba(0.043, 0.051, 0.043, 0.94)
-        border.width: 1.5
-        border.color: Qt.rgba(0.831, 0.773, 0.663, 0.25)
+        // ---- T-072: the dock is made of glass now ----
+        //
+        // The user: "the app dock isn't liquid glass like everything else."
+        // Correct, and the cause was not a missing effect — it was this fill.
+        // It was `Qt.rgba(0.043, 0.051, 0.043, 0.94)`, i.e. 94% opaque.
+        //
+        // `nuc-tv-shell-taskbar` has been registered with hyprglass since
+        // 2026-08-15 (hyprglass.lua, mask_threshold 0.02) exactly as
+        // `nuc-tv-shell-bar` is, so the compositor WAS refracting behind this
+        // surface the whole time. The dock then painted a near-opaque slab on
+        // top of it and threw all of it away. One surface in the shell looked
+        // flat, and it was the only one with an opaque plate.
+        //
+        // So the fix is to get out of the way: the same translucent gradient
+        // the selector bar's `pillBody` uses, in its focused values, since the
+        // dock is only ever on screen when the PC workspace is. Keep the
+        // bottom stop's alpha well above the 0.02 mask threshold or hyprglass
+        // stops treating the pill as glass at all.
+        //
+        // ⚠ Do NOT "fix" this by adding a QML `LiquidGlass` here. That was
+        // built first and reverted: LiquidGlass samples the shell's own copy
+        // of the WALLPAPER, so over a running app — which is most of what the
+        // PC workspace is for — it refracts a wallpaper that is not on screen
+        // and reads as a dark slab again. hyprglass refracts what is actually
+        // behind the surface, and it costs this shell nothing on an Iris 640.
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(0.831, 0.773, 0.663, 0.075) }
+            GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.46) }
+        }
+        border.width: 1
+        border.color: Qt.rgba(0.831, 0.773, 0.663, 0.17)
 
         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
 

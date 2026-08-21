@@ -767,53 +767,66 @@ the same surface and the same class of bug.
 
 ---
 
-### [ ] T-072: The PC dock isn't made of glass
+### [U] T-072: The PC dock isn't made of glass
 
 > **Raised by the user 2026-08-21**: *"the app dock isn't liquid glass like
-> everything else"*.
+> everything else"* — **built the same day, awaiting their look at it.**
 
-**Confirmed in the source, not a matter of taste.** `PCTaskbar.qml`'s header
-claims it "follows Dune/Liquid-Glass styling", but it only borrows the
-*palette*. The dock plate is a plain `Rectangle` with a flat fill:
+**The dock had glass all along and was painting over it.** `nuc-tv-shell-taskbar`
+has been registered with hyprglass since 2026-08-15 (`hyprglass.lua`,
+`mask_threshold = 0.02`), exactly as `nuc-tv-shell-bar` is, so the compositor was
+refracting behind that surface the whole time. `dockPill` then painted
+`Qt.rgba(0.043, 0.051, 0.043, 0.94)` — 94% opaque — on top and threw all of it
+away. One surface in the shell looked flat, and it was the only one with an
+opaque plate.
 
-```qml
-color: Qt.rgba(0.043, 0.051, 0.043, 0.94)
-border.width: 1.5
-border.color: Qt.rgba(0.831, 0.773, 0.663, 0.25)
-```
+The fix is to get out of the way: `dockPill` now wears the same translucent
+gradient as `SelectorBar`'s `pillBody`, in its focused values.
 
-`PCTaskbar.qml` is the only surface in the shell that touches none of
-`LiquidGlass.qml`, `GlassReveal.qml` or `GlassBackdrop.qml` — `SelectorBar`,
-`Tile`, `Notice`, `VolumePopup`, `ContentGrid`, `UtilWorkspace` and
-`WindowReveal` all do. At 94% opacity it reads as a solid slab sitting on the
-wallpaper while everything above it refracts, which is exactly what the user is
-seeing.
+**The wrong fix, built first and reverted — worth the space, because it is the
+obvious one.** A QML `LiquidGlass` on `dockPill`, fed by its own quarter-scale
+`Backdrop` + `GlassBackdrop` in `shell.qml`. It worked, and it was wrong twice:
 
-**What to do**:
-- Give `dockPill` the same material the rest of the shell wears. `Notice.qml` is
-  the closest precedent and the most recent one: a plain rounded pill, no
-  `MultiEffect` mask needed, because `LiquidGlass`'s own `cornerRadius` /
-  `roundingPower` already clip a rounded rect. Read it before starting.
-- **`LiquidGlass` needs what is behind it.** Check what `source`, `globalX/Y`
-  and `rootWidth/Height` have to be bound to on a bottom-anchored surface — the
-  other callers are all top-anchored, and getting this wrong is how `WindowReveal`
-  ended up misaligned by 171px.
-- The `+ LAUNCH APP` button and the app pills are the same flat treatment. Decide
-  deliberately whether they become glass too or stay as solid controls **on**
-  the glass — the selector bar's bubbles are the reference for "interactive
-  element on a glass surface".
-- ⚠ **Read `docs/GLASS.md` first** (CLAUDE.md's pointer for any shader work),
-  and `docs/DESIGN.md` for the material spec.
+- **`LiquidGlass` samples the shell's own copy of the WALLPAPER**, never what is
+  actually on screen — a Wayland client cannot read what the compositor drew
+  behind it. Over a running app, which is most of what the PC workspace is for,
+  it refracted a wallpaper that was not there and read as a dark slab again.
+  Every other `LiquidGlass` caller gets away with this because they all unmap in
+  `app_running`. The dock does not.
+- It put a second full-surface blur and a `ShaderEffect` on an Iris 640 to
+  duplicate something the compositor was already doing for free.
 
-⚠ **This is a restyle of a surface the user has been living with, requested by
-them — not an addition to a finished surface.** That distinction matters here:
-T-024's VPN dot and T-046's util action row were both built and rejected on
-sight for adding an element. Changing this one's material is what was asked for;
-adding anything new to it while in there is not.
+⚠ **`SelectorBar` is not a `LiquidGlass` caller either**, and its own comment
+says so: the pill is "a translucent gradient that reads correctly against the
+near-black backdrop but genuinely does not refract anything behind it". It
+refracts on screen because **hyprglass** does it. Reading the QML alone and
+concluding the bar is made of `LiquidGlass` is how the wrong fix got built —
+check `hyprglass.lua` before adding a shader to any layer surface.
 
-**Acceptance**: the dock reads as the same material as the selector bar and the
-notice toast, in a screenshot taken over a bright wallpaper region and a dark
-one, and the user says so.
+The offset trap the ticket warned about was real, for what it is worth: the QML
+version needed the backdrop shifted by `winTop` on a bottom-anchored surface,
+and `offsetY: 0` — what every other caller passes — provably sampled the top of
+the screen (correlation +0.549 against the top band, −0.336 against the strip
+actually behind the dock, on a frozen background). None of that is in the tree
+any more; it is recorded so nobody re-derives it.
+
+**Verified**: refraction visible through the plate over both a dark and a bright
+region of the wallpaper, and over a running Chrome window where the reverted
+version failed. Bar and dock photograph as the same material in one frame.
+
+⚠ **`config.json` is NOT hot-watched.** Editing it does nothing until the next
+QML reload. Two rounds of screenshot comparison were invalid before this was
+noticed — the "frozen" background was still moving. Force a reload after
+touching it.
+
+**Left alone deliberately**: the `+ LAUNCH APP` button and the app pills keep
+their solid treatment, reading as controls **on** the glass rather than as glass
+— which is the selector bar's own arrangement. The bar's amber/violet edge
+hairline was not copied over either; both are additions to a surface rather than
+a material change, and this project's record on those is T-024 and T-046. Ask
+first.
+
+**Acceptance**: the user says it reads as the same material as the bar.
 
 **Dependencies**: none. Overlaps T-068 (same file, same surface, but that one is
 about the input region, not the paint) and feeds T-060.
