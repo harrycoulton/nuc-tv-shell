@@ -145,6 +145,15 @@ is `system/rofi-dune.rasi`**, not QML.
   occurrences of the literal text (a commit message, a heredoc). Get the pid
   first and kill that: `for p in $(ps -eo pid,args | grep 'foo[b]ar' | awk '{print $1}'); do kill $p; done`.
   This has bitten three times in one session.
+- **`nav home` and Escape CLOSE EVERY WINDOW on the active workspace.** Both
+  route to `returnToBar()`, which calls `closeAppsOnActiveWorkspace()`. Sending
+  either while the compositor is on the Terminal workspace kills the kitty your
+  own session is running in — and any other agent session sharing it. Move the
+  compositor somewhere harmless first (`hyprctl dispatch "hl.dsp.focus({
+  workspace = N })"`), and check `hyprctl activeworkspace` rather than the
+  shell's `nav dump`: the two can disagree, because a window elsewhere taking
+  focus drags the compositor with it while the shell still reports the
+  workspace it was asked for.
 - **`config.json` is not hot-watched.** Editing it changes nothing until the
   next QML reload, so a value you just set is NOT live and a screenshot taken
   against it is measuring the old one. Touch a `.qml` file to force the reload.
