@@ -1,0 +1,2 @@
+2026-08-16 21:22:20.040886766 +0200
+/home/camelandpigeon/.var/app/tv.kodi.Kodi/data

@@ -1,0 +1,44 @@
+[
+    {
+        "label": "On Deck",
+        "icon": "",
+        "path": "special://skin/extras/playlists/InProgressMovies.xsp",
+        "target": "videos",
+        "guid": "guid-277e5ce8"
+    },
+    {
+        "label": "In-Progress",
+        "icon": "",
+        "path": "special://skin/extras/playlists/InProgressEpisodes.xsp",
+        "target": "videos",
+        "guid": "guid-79f215cc"
+    },
+    {
+        "label": "New Movies",
+        "icon": "",
+        "path": "special://skin/extras/playlists/NewMovies.xsp",
+        "target": "videos",
+        "guid": "guid-dcc7d294"
+    },
+    {
+        "label": "New Shows",
+        "icon": "",
+        "path": "special://skin/extras/playlists/NewShows.xsp",
+        "target": "videos",
+        "guid": "guid-dd16e692"
+    },
+    {
+        "label": "Recent Shows",
+        "icon": "",
+        "path": "special://skin/extras/playlists/RecentTvShows.xsp",
+        "target": "videos",
+        "guid": "guid-7cd6c9ba"
+    },
+    {
+        "label": "Top 250",
+        "icon": "",
+        "path": "special://skin/extras/playlists/Top250Movies.xsp",
+        "target": "videos",
+        "guid": "guid-008e8be7"
+    }
+]
