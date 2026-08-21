@@ -1,18 +1,36 @@
 /**
- * rofi-dune.rasi — Normal TV-scale list-style Rofi configuration.
- * Clean, standard vertical list: search bar at top, 1 column, icon on left, label on right.
- * Palette: #070807 near-black, #ECE7DC bone cream, #BDB76B khaki accent.
+ * rofi-dune.rasi — the PC workspace's launcher, in the shell's own material.
+ *
+ * ---- AUTHORED AT 4K, LIKE EVERY OTHER SURFACE (T-060) ----
+ *
+ * Every size below is a 4K (2160-tall) authored value, exactly as the QML
+ * authors its sizes and passes them through `Theme.s()`. `app-launcher.sh`
+ * reads the focused monitor's height and passes the scaled values back in as
+ * `-theme-str`, so this file is the authored source and the script is the
+ * `Theme.s()`.
+ *
+ * Before T-060 this was the ONE surface in the shell sized in raw screen
+ * pixels. It was tuned by hand at 1080p, so a display-mode change — T-066 did
+ * exactly that on 2026-08-20 — would have left the launcher alone at the old
+ * size while every other surface followed.
+ *
+ * ⚠ Running `rofi -theme` on this file WITHOUT the script renders it at 4K
+ * scale. Go through `system/app-launcher.sh`.
+ *
+ * ---- The material ----
+ * `rofi` is registered with hyprglass (`hyprland/config/hyprglass.lua`,
+ * mask_threshold 0.05), so the compositor refracts what is really behind this
+ * window. Until T-060 every row then painted `#0E110EE6` — 90% opaque — on top
+ * and threw all of it away, which is precisely the fault T-072 found in the PC
+ * dock. Keep these fills TRANSLUCENT. Their alphas are the selector bar's and
+ * the dock's own values, so the bar, the dock and the launcher read as one
+ * material.
  */
 
-/* Rofi is not just an app menu — these are all real modes it ships with, and
- * they are reachable in place with Shift+Left / Shift+Right without leaving the
- * launcher. `combi` searches apps, commands and open windows at once, which is
- * the one to use when you do not want to think about which list a thing is in.
- *
- * system/app-launcher.sh takes a mode name, so a keybind or the shell can open
- * any of them directly. Modes NOT enabled: ssh (nothing to ssh to from the TV)
- * and recursivebrowser (filebrowser already walks directories and is far less
- * likely to hang on a big tree). */
+/* Modes: rofi is a general launcher, not just an app menu. Shift+Left /
+ * Shift+Right cycle them in place. Not enabled: ssh (nothing to ssh to from
+ * the TV) and recursivebrowser (filebrowser already walks directories and is
+ * far less likely to hang on a big tree). */
 configuration {
     modi:                       "drun,run,window,filebrowser,combi,keys";
     combi-modes:                "drun,run,window";
@@ -25,24 +43,32 @@ configuration {
     display-keys:               "KEYS";
     drun-display-format:        "{name}";
     window-format:              "{c}  {t}";
-    font:                       "Space Grotesk 24";
+    font:                       "Space Grotesk 52";
 }
 
 * {
-    /* Translucent, not near-opaque. The shell keeps its wallpaper drawn behind
-     * the launcher now, so this reads as glass over the desert rather than as a
-     * black slab. Do not push it much lower — the list has to stay legible at
-     * couch distance over an arbitrary photograph. */
-    bg:                         #070807CC;
-    surface:                    #0E110EE6;
-    surface-alt:                #161A16E6;
     bone:                       #D4C5A9;
     bone-dim:                   #D4C5A980;
     khaki:                      #BDB76B;
     khaki-light:                #D4C98A;
-    ink:                        #0A0C0B;
-    border-col:                 #D4C5A933;
-    
+
+    /* The plate. The dock's own bottom gradient stop is rgba(0.027, 0.035,
+     * 0.031, 0.46); this is that colour, a little lighter, because the rows
+     * add their own fill on top of it. */
+    plate:                      #07090766;
+
+    /* Row fill and hairline: `PCTaskbar`'s launch button wears bone at 0.12
+     * with a 0.30 border, and the dock pill's border is bone at 0.17. These
+     * sit in the same range on purpose. */
+    row:                        #D4C5A91A;
+    row-edge:                   #D4C5A92B;
+
+    /* Focus. NOT a solid bone slab — that is what this was, and it was the
+     * brightest, flattest element in the whole shell. Everywhere else in here
+     * focus is a khaki edge over a light wash of the surface, never a filled
+     * block, and the palette reserves bone for text. */
+    row-sel:                    #D4C5A938;
+
     background-color:           transparent;
     text-color:                 @bone;
 }
@@ -52,27 +78,43 @@ window {
     location:                   center;
     anchor:                     center;
     fullscreen:                 false;
-    width:                      1000px;
-    /* Tall enough for 9 rows. `lines` alone does nothing here: fixed-height is
-     * on, so the window height is what actually caps the list, and at 680px the
-     * control centre's last two entries were cut off. */
-    height:                     830px;
+
+    /* Smaller than it was (was 1000x830 at 1080p, i.e. 2000x1660 authored).
+     * The old height existed to fit 9 rows for a "control centre" mode that
+     * NOTHING in this tree calls any more — the util workspace replaced it —
+     * so the launcher was being sized for a consumer that no longer exists.
+     * Five rows is what an app list you filter by typing actually needs, and
+     * the height is sized to exactly five rather than guessed — leave a row's
+     * worth of slack and you get an empty band of plate under the last entry.
+     *
+     * The arithmetic, all in AUTHORED px, for when this is retuned:
+     *   row pitch   = icon + 2*element-padding-v + 2*border = icon + 60
+     *   listview    = 2*listview-padding + 5*pitch + 4*listview-spacing
+     *   height      = 2*window-padding + inputbar + mainbox-spacing + listview
+     * With icon 108 that is 168*5 + 420 = 1260. Change the icon size or the
+     * element padding and this number has to move with it. */
+    width:                      1640px;
+    height:                     1260px;
     x-offset:                   0px;
-    y-offset:                   0px;
+
+    /* Centred on the screen, this used to open UNDERNEATH the selector bar.
+     * Nudged down so it is centred in the band BETWEEN the bar and the PC
+     * dock instead of on the whole screen. */
+    y-offset:                   68px;
 
     enabled:                    true;
     margin:                     0px;
-    padding:                    28px;
+    padding:                    52px;
     border:                     1px solid;
-    border-radius:              24px;
-    border-color:               @border-col;
-    background-color:           @bg;
+    border-radius:              60px;
+    border-color:               @row-edge;
+    background-color:           @plate;
     cursor:                     "default";
 }
 
 mainbox {
     enabled:                    true;
-    spacing:                    18px;
+    spacing:                    36px;
     margin:                     0px;
     padding:                    0px;
     background-color:           transparent;
@@ -81,13 +123,13 @@ mainbox {
 
 inputbar {
     enabled:                    true;
-    spacing:                    16px;
+    spacing:                    32px;
     margin:                     0px;
-    padding:                    16px 20px;
+    padding:                    36px 52px;
     border:                     1px solid;
-    border-radius:              16px;
-    border-color:               @border-col;
-    background-color:           @surface;
+    border-radius:              44px;
+    border-color:               @row-edge;
+    background-color:           @row;
     text-color:                 @bone;
     children:                   [ "prompt", "entry" ];
 }
@@ -96,7 +138,7 @@ prompt {
     enabled:                    true;
     background-color:           transparent;
     text-color:                 @khaki;
-    font:                       "IBM Plex Mono Bold 22";
+    font:                       "IBM Plex Mono Bold 48";
 }
 
 entry {
@@ -104,20 +146,19 @@ entry {
     background-color:           transparent;
     text-color:                 @bone;
     cursor:                     text;
-    /* Generic: this theme is used by the app launcher AND the control centre,
-     * so "Search applications..." was wrong half the time. The prompt on the
-     * left already says which list you are in. */
+    /* Generic: the prompt on the left already says which list you are in. */
     placeholder:                "Type to filter...";
     placeholder-color:          @bone-dim;
-    font:                       "Space Grotesk 24";
+    font:                       "Space Grotesk 52";
 }
 
 listview {
     enabled:                    true;
     columns:                    1;
-    /* 9 fits the control centre's longest top-level menu without scrolling,
-     * which matters more here than on a TV app list you filter by typing. */
-    lines:                      9;
+    /* `fixed-height` is on, so the WINDOW height is what actually caps the
+     * list — `lines` alone does nothing here. Kept in step with the height
+     * above so the two do not drift apart. */
+    lines:                      5;
     cycle:                      true;
     dynamic:                    true;
     scrollbar:                  false;
@@ -125,38 +166,41 @@ listview {
     reverse:                    false;
     fixed-height:               true;
     fixed-columns:              true;
-    
-    spacing:                    8px;
+
+    spacing:                    20px;
     margin:                     0px;
-    padding:                    4px 0px;
+    padding:                    8px 0px;
     background-color:           transparent;
     cursor:                     "default";
 }
 
 element {
     enabled:                    true;
-    spacing:                    20px;
+    spacing:                    44px;
     margin:                     0px;
-    padding:                    12px 18px;
+    padding:                    28px 40px;
     border:                     1px solid;
-    border-radius:              14px;
-    border-color:               transparent;
-    background-color:           @surface;
+    border-radius:              36px;
+    border-color:               @row-edge;
+    background-color:           @row;
     text-color:                 @bone;
     orientation:                horizontal;
     cursor:                     pointer;
 }
 
+/* Khaki edge + a wash, not a fill. The border is 2px so the focused row still
+ * reads as focused from the couch without the slab. */
 element selected.normal {
-    background-color:           @bone;
-    text-color:                 @ink;
+    background-color:           @row-sel;
+    text-color:                 @bone;
+    border:                     2px solid;
     border-color:               @khaki-light;
 }
 
 element-icon {
     background-color:           transparent;
     text-color:                 inherit;
-    size:                       44px;
+    size:                       108px;
     cursor:                     inherit;
     vertical-align:             0.5;
 }
@@ -168,5 +212,5 @@ element-text {
     cursor:                     inherit;
     vertical-align:             0.5;
     horizontal-align:           0.0;
-    font:                       "Space Grotesk Medium 22";
+    font:                       "Space Grotesk Medium 52";
 }
