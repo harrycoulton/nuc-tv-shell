@@ -219,6 +219,33 @@ over-refracts small elements — **this, not the icon size itself, is what kille
 the effect on the selector icons.** It was all rim and no body because every
 pixel was inside the bezel.
 
+## Which glass is which: hyprglass vs LiquidGlass
+
+**Not every glass surface in this shell is `LiquidGlass.qml`, and the bar is
+not.** `SelectorBar`'s pill is a plain translucent gradient — its own comment
+says it "genuinely does not refract anything behind it". It refracts on screen
+because **hyprglass** does it at the compositor, keyed on the layer surface's
+namespace in `hyprland/config/hyprglass.lua`.
+
+Which to reach for:
+
+- **A layer surface** (bar, dock, rofi) — hyprglass. Register the namespace and
+  keep the QML fill TRANSLUCENT. It refracts what is really behind the surface,
+  including running app windows, and costs this shell nothing.
+- **An element inside a surface** (tiles, bubbles, the notice toast) — the
+  compositor cannot see those, so they use `LiquidGlass` against the shell's own
+  blurred wallpaper copy.
+
+⚠ **`LiquidGlass` never samples what is on screen.** A Wayland client cannot
+read what the compositor drew behind it. Every current caller gets away with
+that because they all unmap in `app_running`. **The PC dock does not** — putting
+a `LiquidGlass` on it (tried under T-072, reverted) refracts a wallpaper that is
+not there and reads as a dark slab over any running app.
+
+So: **check `hyprglass.lua` before adding a shader to a layer surface.** The
+effect may already be there, hidden under an opaque fill — which is precisely
+what T-072 turned out to be.
+
 ## It needs something to refract
 
 Refraction of a uniform field is invisible: a smooth dark gradient, bent, is

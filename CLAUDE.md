@@ -133,6 +133,9 @@ logic there.
 
 ## Working on this box
 
+- **`config.json` is not hot-watched.** Editing it changes nothing until the
+  next QML reload, so a value you just set is NOT live and a screenshot taken
+  against it is measuring the old one. Touch a `.qml` file to force the reload.
 - **`touch` does not reload Quickshell** — it logs "Ignoring file change with
   unchanged content". Edit real content or append a changing comment.
 - Live instance: `quickshell list --all`, then
