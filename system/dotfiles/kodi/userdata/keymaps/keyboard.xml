@@ -1,0 +1,10 @@
+<keymap>
+  <global>
+    <keyboard>
+      <!-- Return to TV Dashboard Hub from Kodi -->
+      <explorer>System.Exec("/home/camelandpigeon/tv-launcher/focus-dashboard.sh")</explorer>
+      <browser_home>System.Exec("/home/camelandpigeon/tv-launcher/focus-dashboard.sh")</browser_home>
+      <h id="mod">System.Exec("/home/camelandpigeon/tv-launcher/focus-dashboard.sh")</h>
+    </keyboard>
+  </global>
+</keymap>

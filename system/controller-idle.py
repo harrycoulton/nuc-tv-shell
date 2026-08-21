@@ -82,8 +82,35 @@ GAMING_CLASS_RE = re.compile(
 GAMING_TITLE_RE = re.compile(r"^GeForce NOW.*$")
 
 
+# ---- Where this daemon's log actually goes ----
+#
+# autostart.lua starts it with `hl.exec_cmd`, which gives it NO stdout: fd 1 and
+# fd 2 are both /dev/null. So every log line below — including the
+# `watching <name> (<MAC>)` line T-065 names as its own verification step — went
+# straight into the void, and the ticket's instructions could not be followed at
+# all. Found 2026-08-21 by reading /proc/<pid>/fd rather than by looking for the
+# log, because there was no log to look for.
+#
+# So write a file as well as stdout. XDG_RUNTIME_DIR to sit beside quickshell's
+# own log and be cleared on logout, with /tmp as the fallback for a hand-run.
+# Failing to open it must never take the daemon down — a controller that stops
+# being disconnected is a worse outcome than a missing log.
+_LOG_PATH = os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "controller-idle.log")
+try:
+    _LOG_FILE = open(_LOG_PATH, "a", buffering=1)
+except OSError:
+    _LOG_FILE = None
+
+
 def log(msg):
-    print(f"controller-idle: {msg}", flush=True)
+    line = f"controller-idle: {msg}"
+    print(line, flush=True)
+    if _LOG_FILE is not None:
+        try:
+            _LOG_FILE.write(f"{time.strftime('%H:%M:%S')} {line}\n")
+        except OSError:
+            pass
 
 
 def read_input_devices():
