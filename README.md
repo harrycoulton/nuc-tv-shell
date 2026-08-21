@@ -5,9 +5,6 @@ Arrow-key only, driven from the sofa with a Rii i8 mini keyboard. No mouse, no
 desktop metaphor — a selector bar of glass bubbles across the top, a grid of app
 tiles below, six workspaces.
 
-Aesthetic: *Dune meets Apple Liquid Glass* — desert at night, where the
-interactive elements are the rare water.
-
 <!-- A screenshot belongs here. `grim -o DP-1 shot.png` from the box. -->
 
 ## What's in here
