@@ -884,6 +884,19 @@ Item {
                     ? normalizeAddress(addr) : ""
             } else if (event.name === "closewindow" || event.name === "movewindow") {
                 Qt.callLater(refreshOpenApps)
+            } else if (event.name === "closelayer" && (event.data || "").indexOf("rofi") >= 0) {
+                // Compositor-level and launcher-agnostic ON PURPOSE.
+                //
+                // rofi has three ways in: PCTaskbar's + LAUNCH APP button, Down
+                // on an empty PC workspace, and `Super + D` in binds.lua. The
+                // Super+D bind execs system/app-launcher.sh DIRECTLY, so
+                // `appLauncherProcess` never runs and its `onExited` never
+                // fires — the first T-055 fix lived entirely in that handler
+                // and therefore could not touch that path at all.
+                //
+                // This event comes from Hyprland, so it fires for all three.
+                rofiMaybeUp = false
+                regrabKeyboard()
             } else if (event.name === "custom" && event.data === "focusbar") {
                 returnToBar()
             }
@@ -1199,7 +1212,7 @@ Item {
                 // Compare against the baseline instead. `windowCountAtLaunch`
                 // is taken in beginAppLaunch(), so this is "did a window appear
                 // while rofi was up", which is the actual question.
-                if (state === "selector") return
+                // Something launched: the app owns the screen now, leave it.
                 if (liveWindowCountOnActiveWorkspace() > windowCountAtLaunch) return
 
                 // Deliberately NOT returnToBar(): that closes every app on the
@@ -1212,12 +1225,21 @@ Item {
                 // late, the openwindow handler promotes straight back to
                 // app_running and focuses it — which it could not do if the app
                 // had been SIGTERMed on the way past.
-                const from = state
-                if (soundMgr) soundMgr.playBack()
-                keyboardReleased = false
-                state = "selector"
-                requestBarFocus()
-                logTransition(from, "selector", "(launcher dismissed, nothing new opened)")
+                if (state !== "selector") {
+                    const from = state
+                    if (soundMgr) soundMgr.playBack()
+                    state = "selector"
+                    requestBarFocus()
+                    logTransition(from, "selector", "(launcher dismissed, nothing new opened)")
+                }
+
+                // ⚠ OUTSIDE the `state !== "selector"` guard, and that placement
+                // is the whole point. This used to `return` early when the state
+                // was already "selector" — but "already selector" is precisely
+                // the case where changing the state re-asserts nothing and the
+                // user is left holding a dead remote. Ask for the grab either
+                // way; regrabKeyboard() is a no-op in app_running.
+                regrabKeyboard()
             })
         }
     }
@@ -1576,6 +1598,52 @@ Item {
         if (n <= 0) return 1
         if (n <= 3) return n        // single row for small counts
         return Math.ceil(Math.sqrt(n)) // squarish grid otherwise
+    }
+
+    // ---- Taking the keyboard grab back (T-055) ----
+    //
+    // `WlrLayershell.keyboardFocus` is a BINDING, and Quickshell sends the
+    // layer surface's keyboard-interactivity request when that binding's VALUE
+    // CHANGES. A shell already sitting in "selector" is already Exclusive, so
+    // nothing re-evaluates and nothing is sent.
+    //
+    // That is the literal sense in which "nothing re-asserts the grab": there
+    // was no assertion left to make. `state = "selector"` re-asserts NOTHING
+    // when the state is already "selector" — which is why the first fix worked
+    // on the paths that happened to be in app_running and did nothing at all on
+    // the paths that were not.
+    //
+    // rofi holds the keyboard while it is up. When it goes, Hyprland has no
+    // reason to hand the grab back to a surface that has not asked for it, so
+    // the arrows go nowhere until a click re-focuses the surface. That is the
+    // user's report, word for word.
+    //
+    // So force the value to change: drop to None for one tick and let it come
+    // back Exclusive. Either way round that is a real reconfigure of the
+    // surface, which is the thing that was missing.
+    property int regrabSeq: 0
+
+    Timer {
+        id: regrabTimer
+        interval: 1
+        repeat: false
+        onTriggered: {
+            keyboardReleased = false
+            regrabSeq++
+            // ⚠ The counter is load-bearing, not decoration. The qslog DEDUPES
+            // identical lines, so a bare "grab re-asserted" would be invisible
+            // from the second occurrence on — and repeated occurrences are
+            // exactly what this needs to be verified against.
+            console.log("regrab #" + regrabSeq + ": keyboard grab re-asserted")
+        }
+    }
+
+    function regrabKeyboard() {
+        // An app genuinely owns the keyboard in this state; taking it back here
+        // would be the Kodi black-screen bug from the other direction.
+        if (state === "app_running") return
+        keyboardReleased = true
+        regrabTimer.restart()
     }
 
     function logTransition(from, to, extra) {

@@ -528,7 +528,60 @@ elsewhere; every one lands on the PC workspace.
 
 ### [U] T-055: The bar doesn't take control back after rofi exits — **CRITICAL**
 
-> ## ROOT-CAUSED AND FIXED 2026-08-21. Awaiting the user's press on the Rii.
+> ## STILL FAILING after the first fix — second cause found 2026-08-21
+>
+> The user, on the real remote: *"55 not complete, issue still persists."* The
+> first fix below is real and verified, and it was not the whole bug.
+>
+> **Second cause: `state = "selector"` re-asserts nothing when the state is
+> already `"selector"`.** `WlrLayershell.keyboardFocus` is a BINDING, and
+> Quickshell sends the layer surface's keyboard-interactivity request when that
+> binding's VALUE changes. A shell already in `selector` is already `Exclusive`,
+> so nothing re-evaluates and nothing is sent. rofi took the keyboard; Hyprland
+> has no reason to give it back to a surface that never asked.
+>
+> That is what "nothing re-asserts the grab" has literally meant all along — and
+> it is why the first fix worked on the paths that happened to pass through
+> `app_running` (where the state genuinely changes) and did nothing whatever on
+> the paths that did not.
+>
+> **The path it could never reach**: `Super + D` in `binds.lua` execs
+> `system/app-launcher.sh` **directly**. `launchAppLauncher()` never runs,
+> `appLauncherProcess` never runs, and its `onExited` — where the entire first
+> fix lived — never fires. If that is how the user opens the launcher, the first
+> fix was inert for them.
+>
+> **Now fixed at the compositor's own signal.** `closelayer>>rofi` arrives from
+> Hyprland regardless of who started rofi, so it covers all three entry points
+> (dock button, Down, Super+D). It calls `regrabKeyboard()`, which forces the
+> binding to change value — `None` for one tick, then back to `Exclusive` — so a
+> real request goes out. It is a no-op in `app_running`, where an app legitimately
+> owns the keyboard.
+>
+> **Verified through libinput on all three paths**, with a *sequence-numbered*
+> log line (`regrab #N`) because the qslog dedupes identical lines and a bare
+> message would be invisible from the second occurrence on:
+>
+> | path | result |
+> |---|---|
+> | `app-launcher.sh` direct (= Super+D) -> Esc -> Left | `regrab #1`, `RII-KEY-DETECTED`, ws changed |
+> | dock button -> Esc -> Left | `regrab #2/#3`, ws 5 -> 4 |
+> | dock button -> Enter (launch) | Chrome opens on ws5, survives, no bounce |
+>
+> ⚠ **Still `[U]`.** Two fixes have now been called complete on this ticket and
+> the second one is the one the user disproved. **Ask which of the three ways
+> they open the launcher** before believing this is closed — and if it still
+> fails, the next suspect is the pointer, not the grab: `follow_mouse` is
+> unset (Hyprland default 1) and the Rii has a touchpad, so a cursor sitting
+> over a window could be re-taking focus after the layer surface asks for it.
+>
+> ⚠ Noticed while testing, NOT this ticket: dismissing rofi on an empty PC
+> workspace leaves the shell on the **Terminal** workspace (5 -> 6), because
+> Hyprland hands focus to the only real window on the box. Same family as T-054.
+>
+> ---
+>
+> ## First fix, 2026-08-21 — real, verified, and insufficient on its own
 >
 > **It was suspect (a) — nothing asked for the grab back.** Not the grab owner,
 > not a dead seat focus. `appLauncherProcess.onExited` decided whether to
