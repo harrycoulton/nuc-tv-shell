@@ -3729,3 +3729,91 @@ transition between presses rather than restarting it.
 `Theme.revealStagger` before changing any of these numbers.
 
 ---
+
+---
+
+### [x] T-055: The bar doesn't take control back after rofi exits — **CRITICAL**
+
+> **CLOSED 2026-08-21 — the user, on the physical Rii: *"Works!!"***
+>
+> Open since 2026-08-15, reopened once, and **three different mechanisms were
+> proposed before the right one**. The user disproved two of them on hardware.
+> That record is the reason this entry is long.
+
+*"needing to click on waybar to control it again after exiting rofi."*
+("waybar" means the **selector bar** — there is no Waybar on this box.)
+
+#### What it actually was
+
+**Nothing ever asked for the keyboard back.**
+
+`WlrLayershell.keyboardFocus` is a **binding**, and Quickshell sends the layer
+surface's keyboard-interactivity request when that binding's **value changes**.
+rofi holds the keyboard while it is up; when it goes, Hyprland has no reason to
+hand the grab to a surface that never asked. So:
+
+- `state = "selector"` re-asserts **nothing** when the state is already
+  `"selector"` — there is no value change, so no request is sent. This is the
+  literal sense in which "nothing re-asserts the grab", and it went unnoticed
+  for three attempts because it looks like a state fix.
+- Fixed by `regrabKeyboard()`: force the value to change — `None` for one beat,
+  then back to `Exclusive` — hooked to Hyprland's own **`closelayer>>rofi`**
+  event so it is independent of who started rofi.
+
+#### The three wrong turns, in order
+
+1. **T-053's grab-owner change** (`f9b5441`, moving the grab from `barWindow` to
+   `taskbarWindow`). Measured fine on a virtual keypress; **disproven on the
+   real remote**. Irrelevant: no surface was asking, so which surface would have
+   held it never came into play.
+2. **The window-count test in `appLauncherProcess.onExited`.** It restored the
+   bar only when `liveWindowCountOnActiveWorkspace() === 0`, which answers "did
+   the launcher start something?" **only** when the launcher was opened over an
+   empty workspace. Real and worth fixing — replaced by a `windowCountAtLaunch`
+   baseline — but not the whole bug. **Also confined to a handler that
+   `Super + D` never reaches**, since that bind execs `app-launcher.sh` directly.
+3. **A 1ms re-grab pulse.** QML property writes inside one frame are coalesced
+   and Quickshell commits layer-surface state at frame boundaries, so `None` and
+   back inside a single ~16ms frame can be committed as **no net change** — the
+   compositor is never told anything. **A pulse the compositor cannot observe is
+   not a re-assert.** Now 90ms, about five frames.
+
+#### The lessons, which are the point of keeping this
+
+- **`vinput.py` never reproduced the user's failure**, on either of their two
+  paths, before the fix or after it. It is the libinput path and it is still not
+  the Rii. Every "verified" claim on this ticket that rested on it was wrong.
+- **The user's WORKAROUND was better evidence than any measurement taken here.**
+  *"Nothing works — only click launch app, open an app, then close or minimise
+  the app."* Two things fell out of that sentence: clicking the bar does **not**
+  recover it (so the original report's own description was stale), and what does
+  is a state change lasting many frames. That is what condemned the 1ms pulse.
+  **Ask how the user recovers, not just what breaks.**
+- **Ask which entry point they use.** rofi has three (`+ LAUNCH APP`, Down on an
+  empty PC workspace, `Super + D`) and they behave differently. Two attempts
+  were spent fixing a path the user does not use.
+- **A bug that "does not reproduce" may be one the test cannot reach.** Down on
+  the PC workspace with a window open *focuses that window* rather than opening
+  rofi, so the broken path needed a mouse click on the dock — and no automated
+  test had ever clicked it.
+
+#### Verification
+
+Through `vinput.py` on all three entry points — `app-launcher.sh` direct
+(= Super+D), the dock button with an app already running, and Down on an empty
+PC workspace — each ending in a real arrow key changing the workspace with
+`RII-KEY-DETECTED` logged and no click in between. Launching still works: the
+app opens on ws5, the app already running is not closed, and there is no bounce
+back to the bar. **Then confirmed by the user on the physical remote**, which is
+the only verification on this ticket that ever counted.
+
+#### The diagnostic stays
+
+The bar's debug readout carries `grab:Y|n` (the live value of the taskbar's
+`keyboardFocus` binding) and `rg:N` (the re-assert count). Added to settle this
+ticket, **kept deliberately**: a photo of a dead bar distinguishes "the shell
+asked and Hyprland refused" from "the shell never asked", and this bug has now
+been declared fixed three times. If it returns, that readout is the first thing
+to look at — and if it says `grab:Y` with `rg` climbing, the suspect is the
+POINTER, not the grab (`follow_mouse` is unset, Hyprland defaults to 1, and the
+Rii has a touchpad).

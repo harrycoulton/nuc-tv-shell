@@ -8,7 +8,29 @@ workspace order, and carried long superseded investigations as if they were live
 
 ## Right now
 
-### T-055 is root-caused and fixed — 2026-08-21
+### T-055 is CLOSED — 2026-08-21, confirmed on the physical remote
+
+The user: **"Works!!"** It took **three** proposed mechanisms, two of which they
+disproved on hardware, and the full arc is in `docs/TICKETS-ARCHIVE.md` under
+T-055. The one-line version: **`WlrLayershell.keyboardFocus` is a binding, and
+`state = "selector"` re-asserts nothing when the state is already `"selector"`.**
+Nothing ever asked Hyprland for the keyboard back. `regrabKeyboard()` now forces
+the binding's value to change, hooked to the compositor's own `closelayer>>rofi`
+so it does not care which of rofi's three entry points was used.
+
+Three things from it worth carrying forward:
+
+- **`vinput.py` never reproduced the user's failure** — not before the fix, not
+  after. It is the libinput path and it is still not the Rii. Every claim on
+  this ticket that rested on it was wrong.
+- **The user's workaround was better evidence than any local measurement.**
+  "Only click launch app, open an app, then close or minimise the app" is what
+  condemned a 1ms re-grab pulse: what works for them is a state change lasting
+  many frames, and QML coalesces sub-frame property writes into no net change at
+  all. **Ask how they recover, not just what breaks.**
+- The bar's debug readout now carries `grab:Y|n` and `rg:N`, deliberately kept.
+
+### The earlier write-up of the same ticket — 2026-08-21
 
 The critical one. **The bar never asked for the keyboard grab back**, and the
 reason it looked unfixable is that every test had been driving the one path
