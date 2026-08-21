@@ -87,7 +87,6 @@ THEME_STR="
 window {
     width: $(S 1640)px;
     height: $(S 1260)px;
-    y-offset: $(S 68)px;
     padding: $(S 52)px;
     border-radius: $(S 60)px;
 }

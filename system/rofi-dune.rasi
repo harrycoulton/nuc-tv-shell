@@ -104,10 +104,12 @@ window {
     height:                     1260px;
     x-offset:                   0px;
 
-    /* Centred on the screen, this used to open UNDERNEATH the selector bar.
-     * Nudged down so it is centred in the band BETWEEN the bar and the PC
-     * dock instead of on the whole screen. */
-    y-offset:                   68px;
+    /* ⚠ NO y-offset, and do not add one back expecting it to work. At 1080p
+     * this window is screen-centred at y=225, which clears the bar pill
+     * (ends ~150) and the dock (starts 939) on its own — the RESIZE is what
+     * fixed the overlap, not a nudge. rofi's own `y-offset` does not behave
+     * predictably on this build: measured against `hyprctl layers`, 34px moved
+     * the surface not at all and 200px moved it 87px. */
 
     enabled:                    true;
     margin:                     0px;

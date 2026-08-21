@@ -411,8 +411,59 @@ not a defect list.
 >   ⚠ **The two files must move together** — a value authored in the rasi but
 >   not overridden in the script stays at 4K scale.
 > - **P5 — it opened underneath the selector bar.** Centred on a 1080p screen
->   its top edge landed inside the bar pill. Now centred in the band between the
->   bar and the dock.
+>   its top edge landed inside the bar pill. **The resize alone fixed it**: at
+>   820x630 the window sits at y=225, clearing the bar pill (ends ~150) and the
+>   dock (starts 939). A `y-offset` was tried first and removed — measured
+>   against `hyprctl layers`, rofi moved the surface 0px for a 34px offset and
+>   87px for a 200px one, so it is not a knob to trust on this build.
+
+> ## The launcher's arrival — BUILT 2026-08-21, awaiting UAT
+>
+> The user: *"give rofi the animation that terminal has"*.
+>
+> ⚠ **It cannot have that mechanism, and the reason matters.** The terminal's
+> animation is `WindowReveal.qml`: a droplet-shaped HOLE grown in a cover the
+> shell paints over the window. That works only because a Hyprland window is on
+> a layer BELOW our grid. **Rofi is a layer surface on `overlay`, created after
+> every surface we own** — confirmed on hardware, `hyprctl layers` puts it last
+> in level 3 — so it draws on top of the shell and there is nothing we can
+> cover it with.
+>
+> What does transfer is the principle, which `GLASS.md` says is the whole
+> effect anyway: the glass shader has no time uniform, so the "dissolve" is a
+> static material on a rect whose GEOMETRY moves, and the rim's refraction
+> sweeping over the background IS the animation. Rofi is registered with
+> hyprglass, so animating its geometry produces that sweep from the same
+> shader. It is a scaling rectangle rather than an opening circle, but it is
+> the same mechanism doing the visible work.
+>
+> Implemented as `animation = "popin 35%"` on the existing `rofi-glass`
+> `hl.layer_rule` — **targeted**, so the shell's own bar and grid keep the
+> global 85%: those map once at boot, and a deep pop-in there would make the
+> whole shell lurch onto the screen at startup. That is T-028's call, not this
+> ticket's.
+>
+> **Measured, not eyeballed.** `grim` is far too slow to catch a 360ms
+> animation, so the duration was stretched to 2s and the plate's width read off
+> each frame by finding the blurred (low horizontal-gradient) span — the
+> animated halftone background defeats a plain frame diff. It grew
+> **325 -> 471 -> 775 -> 825 -> 831px** against a settled 818, that overshoot
+> being `nucOutBack` doing its job. Restored to 3.6 afterwards.
+>
+> ### ⚠ `speed` is a DURATION in deciseconds. Higher is SLOWER.
+>
+> `animations.lua` said the opposite in its own comments ("higher is quicker"),
+> and that inverted **every "deliberately faster" exit in the file**: `layersOut`
+> at 6 was 600ms against `layersIn`'s 360ms — the dismiss was nearly twice the
+> length of the open, which is exactly the "reads as lag" the comment was
+> trying to avoid. Caught by the stretch test above: speed 20 gave two seconds
+> of animation, not a twentieth of a second.
+>
+> `layersOut` is 2.4 (240ms) now. **`windowsIn`/`windowsOut` and
+> `fadeIn`/`fadeOut` still carry the inverted numbers and were left alone** —
+> different surface class, `windowsOut` runs while `WindowReveal`'s droplet
+> contracts over a dying window (T-025), and retuning app-close feel wants a
+> ticket and a look at the TV rather than a drive-by.
 > - **P6 — `+ LAUNCH APP` stayed lit under the open launcher.** It steps back to
 >   0.32 while rofi is up. That needed a signal the shell did not have:
 >   `rofiMaybeUp` was set only by the shell's own launch path, so `Super + D`
