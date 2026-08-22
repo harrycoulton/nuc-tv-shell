@@ -52,8 +52,13 @@ drawn at 2× so the type and blob edges stay crisp when scaled down.
   `border-radius` 8-value form; in QML express as a superellipse/SDF or a shader mask).
 - **No ribbed glass in the mockup.** It was removed — CSS can't do it convincingly. Do it
   properly with `hyprglass` / a QML shader at the compositor and UI layer.
-- **Halftone dither** rides over the whole frame and over each tile blob (7px dot grid,
-  overlay blend, low opacity). Keep it — it is what stops the glass reading as Apple.
+- ~~**Halftone dither**~~ **REMOVED, 2026-08-23.** The doc argued to keep it ("it is what
+  stops the glass reading as Apple"), and it was built: a 7px bone dot grid over the frame
+  and an 8px one into each tile blob. On the actual 55" panel at couch distance it reads as
+  a CRT shadow mask, not as print texture — the user rejected it on sight on 2026-08-14 and
+  again on 2026-08-23. It was switched off in 2026-08-14 and *stayed visible* for nine days
+  because `ContentGrid` rebound the frame instance's `visible`, overriding the kill switch;
+  the code, the `Theme` knobs and the two textures are now gone. Do not re-add it.
 - **Top bar**: floating pill, glass, hairline border. Height 276px focused → 200px dimmed,
   blur 42 → 68px, saturate 1.1 → 0.6, and it lifts 16px on dim. Icons sit **bare in the bar**
   — no bubble container. Selected icon inverts to near-black `#0A0C0B` (140ms delay, so the

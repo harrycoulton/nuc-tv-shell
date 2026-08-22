@@ -425,8 +425,8 @@ Scope {
         // NEVER opaque. This surface used to paint a flat near-black band the
         // full width of the screen, which is precisely the "dark strip along
         // the top" the pill was supposed to float over — and because the band
-        // was flat while the backdrop below it carried a gradient and the
-        // halftone, the join between them read as a hard seam.
+        // was flat while the backdrop below it carried a gradient (and, at the
+        // time, the halftone dither), the join read as a hard seam.
         //
         // With this transparent, the grid surface below is now full-height (it
         // no longer gets pushed down by an exclusive zone), so on grid

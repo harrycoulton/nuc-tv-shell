@@ -151,11 +151,6 @@ Item {
                     GradientStop { position: 1.0; color: Qt.rgba(0.027, 0.035, 0.031, 0.52) }
                 }
             }
-
-            Halftone {
-                anchors.fill: parent
-                variant: "tile"
-            }
         }
 
         // Mask source for the above. Rendered white into its own layer and
