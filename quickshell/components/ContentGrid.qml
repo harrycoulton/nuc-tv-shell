@@ -204,15 +204,6 @@ Item {
 
     readonly property alias backdropSource: glassBackdrop.output
 
-    // Halftone over the whole frame — but not over the hole. It is drawn on top
-    // of the backdrop rather than inside it, so during a window reveal it would
-    // lay the shell's dot pattern across the app showing through.
-    Halftone {
-        anchors.fill: parent
-        variant: "frame"
-        visible: !contentGrid.revealingWindow
-    }
-
     // ---- Workspace page transition ----
     //
     // Hyprland's own `workspaces` animation leaf CANNOT do this, and it is worth
