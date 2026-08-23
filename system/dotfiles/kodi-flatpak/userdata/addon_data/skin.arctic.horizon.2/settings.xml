@@ -1,8 +1,8 @@
 <settings>
-    <setting id="tmdbhelper.enablecolors" type="bool">false</setting>
-    <setting id="tmdbhelper.enablecurrentwindowimages" type="bool">false</setting>
     <setting id="tmdbhelper.enabledesaturate" type="bool">false</setting>
     <setting id="home.enableshowmorewidget" type="bool">false</setting>
+    <setting id="tmdbhelper.enablecurrentwindowimages" type="bool">false</setting>
+    <setting id="tmdbhelper.enablecolors" type="bool">false</setting>
     <setting id="ratings.hideall" type="bool">false</setting>
     <setting id="ratings.disableoscar" type="bool">false</setting>
     <setting id="widgets.expandedfooter" type="bool">false</setting>

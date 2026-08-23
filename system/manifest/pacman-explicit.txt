@@ -157,6 +157,7 @@ realtime-privileges
 rebuild-detector
 reflector
 ripgrep
+rofi
 rsync
 s-nail
 sg3_utils
