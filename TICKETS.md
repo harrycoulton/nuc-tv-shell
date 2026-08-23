@@ -378,6 +378,25 @@ do not run them.
   the NUC's soldered BGA this is a SODIMM socket, so 3200 is an actual option.
 - **`extensions/force-h264` stays.** Vega 7 has no hardware AV1 decode, so the
   reason it exists is unchanged.
+- **Kodi's VAAPI switches were tuned around the Iris Plus 640 and are wrong for
+  Vega 7.** Read out of the live flatpak profile 2026-08-23 — these four are
+  the only non-default `videoplayer.*` values in `guisettings.xml`:
+
+  | setting | now | on the WO4 |
+  |---|---|---|
+  | `videoplayer.usevaapimpeg2` | true | keep |
+  | `videoplayer.usevaapivp9`   | **false** | **true** — Vega 7 decodes VP9 |
+  | `videoplayer.usevaapihevc`  | **false** | **true** — and HEVC |
+  | `videoplayer.usevaapiav1`   | false | **stays false**, no AV1 on Vega 7 |
+
+  Left as they are, the new iGPU's decoder sits idle and the 5600H software-
+  decodes everything. Change them in the FLATPAK profile
+  (`~/.var/app/tv.kodi.Kodi/data`) — that is the one the tile opens — then
+  re-run `system/capture-config.sh` so the repo carries the new values.
+- **`audiooutput.passthroughdevice` is `ALSA:hdmi:CARD=PCH,DEV=1|HDA Intel PCH`
+  — an Intel string that will not exist on the WO4.** Passthrough is currently
+  `false`, so nothing breaks on day one; it just has to be re-picked before
+  passthrough is ever turned on.
 
 **Acceptance criteria**:
 - [ ] Boots from the transplanted SSD to the Quickshell bar with no manual step
@@ -389,6 +408,9 @@ do not run them.
 - [ ] Network up, VPN reconnects UK with kill switch on, `nordvpn status` clean
 - [ ] Both controllers re-paired and working in PCSX2
 - [ ] Kodi, Chromium kiosks, Steam, PCSX2, Dolphin all launch
+- [ ] Kodi opens the FLATPAK profile with the skin and sources intact, and
+      `./system/testing/test-kodi-probe.sh` passes (the webserver password has
+      to be re-entered by hand — the repo redacts it)
 - [ ] Sustained-load clocks checked — a 45W H-part in a mini-PC chassis is a
       real thermal question, just a different one from the NUC's
 - [ ] The old Samsung SSD is intact and untouched as a rollback

@@ -67,35 +67,104 @@ for d in fish kitty; do
 done
 
 # ---------------------------------------------------------------------- kodi
+# BOTH profiles, and the FLATPAK is the one that matters.
+#
+# ⚠ Until 2026-08-23 this section restored only ~/.kodi — the NATIVE profile —
+# while apps/launch-kodi.sh has DEFAULT_FLAVOUR="flatpak" and launches
+# ~/.var/app/tv.kodi.Kodi/data. So a restored box came up with the skin and
+# sources sitting in a profile nothing opens, and a stock Kodi on the tile.
+# It is the same fault capture-config.sh fixed on 2026-08-21 for the capture
+# half; the restore half was simply never brought into line. If you change the
+# profile layout, change it in BOTH files.
 step "Kodi settings"
-if [ -d "$DOT/kodi/userdata" ]; then
-    if [ -e "$HOME/.kodi/userdata" ]; then
+
+restore_kodi() {
+    local src="$1" dst="$2" label="$3"
+
+    [ -d "$src/userdata" ] || { say "kodi ($label): nothing captured at $src, skipped"; return 0; }
+
+    if [ -e "$dst/userdata" ]; then
         run "mkdir -p '$BACKUP'"
-        run "cp -r '$HOME/.kodi/userdata' '$BACKUP/kodi-userdata'"
-        say "backed up existing ~/.kodi/userdata"
+        run "cp -r '$dst/userdata' '$BACKUP/kodi-userdata-$label'"
+        say "kodi ($label): backed up existing $dst/userdata"
     fi
-    run "mkdir -p '$HOME/.kodi/userdata'"
-    run "cp -r '$DOT/kodi/userdata/.' '$HOME/.kodi/userdata/'"
-    say "restored Kodi settings and skin config"
-    say "⚠ addons are NOT in the repo — see system/dotfiles/kodi/addons-installed.txt"
-    say "⚠ logins are NOT in the repo — see 'What was deliberately left out' below"
+    run "mkdir -p '$dst/userdata'"
+    run "cp -r '$src/userdata/.' '$dst/userdata/'"
+    say "kodi ($label): restored settings, sources and skin config"
+    [ -f "$src/addons-installed.txt" ] \
+        && say "kodi ($label): $(wc -l < "$src/addons-installed.txt") addons to reinstall, listed in $(realpath --relative-to="$REPO" "$src")/addons-installed.txt"
+    [ -f "$src/CAPTURED-FROM.txt" ] \
+        && say "kodi ($label): captured $(head -1 "$src/CAPTURED-FROM.txt" | cut -d. -f1)"
+    return 0
+}
+
+# The flatpak profile only exists once the flatpak has been installed and run
+# at least once; restoring into a directory Kodi has never created is harmless
+# (it reads what is there on first start) but say so, because "restored" into
+# a path no Kodi ever opens is exactly the failure this section had.
+if [ ! -d "$HOME/.var/app/tv.kodi.Kodi" ]; then
+    say "⚠ the flatpak Kodi is not installed yet — flatpak install flathub tv.kodi.Kodi"
+    say "  restoring into its profile path anyway; it is read on first start"
 fi
+
+restore_kodi "$DOT/kodi-flatpak" "$HOME/.var/app/tv.kodi.Kodi/data" "flatpak"
+restore_kodi "$DOT/kodi"         "$HOME/.kodi"                      "native"
+
+say "⚠ the TILE launches the FLATPAK (apps/launch-kodi.sh, DEFAULT_FLAVOUR)"
+say "⚠ addons are NOT in the repo — only the list of which ones to reinstall"
+say "⚠ logins are NOT in the repo — see 'What was deliberately left out' below"
+say "⚠ the video DATABASE is not captured: watched states and resume points do"
+say "  not come across. sources.xml does, so a library re-scan rebuilds the rest."
+
+# ------------------------------------------------- the webserver password
+# Not a note at the end — it is checked, because forgetting it breaks the VPN
+# guard silently. capture-config.sh blanks services.webserverpassword (public
+# repo), and vpn/nord-monitor.sh + vpn/vpn-exception.sh authenticate with it to
+# ask Kodi whether something is playing before they rotate or drop the tunnel.
+# Since 2026-08-23 a refused probe counts as "playing" so nothing is torn down
+# under a stream — but that means an unset password leaves the VPN unable to
+# rotate whenever Kodi is open. Set it and both behave properly again.
+# On a dry run, read the file that WOULD be put in place rather than the one
+# already on disk — otherwise a box whose live password is fine reports "fine"
+# about a restore that is about to blank it.
+if [ "$APPLY" = 1 ]; then
+    gs_list="$HOME/.var/app/tv.kodi.Kodi/data/userdata/guisettings.xml $HOME/.kodi/userdata/guisettings.xml"
+else
+    gs_list="$DOT/kodi-flatpak/userdata/guisettings.xml $DOT/kodi/userdata/guisettings.xml"
+fi
+for gs in $gs_list; do
+    [ -f "$gs" ] || continue
+    pw=$(grep -oP '(?<=<setting id="services.webserverpassword">)[^<]*' "$gs" 2>/dev/null | head -1)
+    if [ -z "${pw:-}" ]; then
+        say ""
+        say "⚠ ACTION: Kodi's webserver password will be blank in the $(basename "$(dirname "$(dirname "$gs")")") profile"
+        say "  Set it in Kodi: Settings > Services > Control > Password."
+        say "  Until you do, the VPN monitor cannot tell whether Kodi is playing"
+        say "  and will refuse to rotate the exit while Kodi is open."
+        say "  Verify afterwards with: ./system/testing/test-kodi-probe.sh"
+    fi
+done
 
 # -------------------------------------------------------------------- manual
 step "Manual steps — these need root or a login, so do them yourself"
 cat <<'MANUAL'
-  1. Packages:
-       sudo pacman -S --needed - < system/packages.txt
+  1. Packages — use setup.sh, NOT a bare pacman. packages.txt carries `aur:`
+     and `flatpak:` prefixes and pacman chokes on both; setup.sh sorts them:
+       ./system/setup.sh
 
-  2. Autologin straight to the shell (T-028). Add initial_session to
-     /etc/greetd/config.toml, leaving default_session alone:
+     The three flatpaks are most of what this box does (Kodi, PCSX2, GeForce
+     NOW), and the Kodi settings restored above are useless without the Kodi
+     flatpak. system/manifest/ is the generated record of what is really
+     installed here — packages.txt is the readable bootstrap list.
 
-       [initial_session]
-       command = "/usr/bin/start-hyprland"
-       user    = "YOUR_USER"
+  2. Autologin straight to the shell (T-028) — closed 2026-08-23, and there is
+     a script for it now:
+       sudo ./system/t028-apply.sh          # adds greetd's initial_session
+       sudo ./system/t028-apply.sh --revert # undoes it, from its own backup
 
-       sudoedit /etc/greetd/config.toml
-       sudo systemctl restart greetd     # ends the current graphical session
+     Then power off and on. Do NOT `systemctl restart greetd` to test it: that
+     kills the session without exercising the boot path at all. After the boot:
+       ./system/t028-verify.sh
 
   3. NordVPN — log in once, then the monitor takes over:
        nordvpn login
@@ -118,8 +187,12 @@ What was deliberately left out, because this repo is PUBLIC:
   - The ITV (viwx) session token and the iPlayer login
   - Everything under ~/.kodi/userdata/addon_data except skin settings —
     that is where Trakt OAuth and any debrid API keys live
-  Carry those across by hand, or copy ~/.kodi/userdata/addon_data directly
-  between machines over the network. Do not commit them.
+  - The video database: watched states and resume points. Rebuildable by a
+    library re-scan, since sources.xml IS captured.
+  Carry those across by hand, or copy the live profile's userdata/addon_data
+  directly between machines over the network — for the FLATPAK that is
+  ~/.var/app/tv.kodi.Kodi/data/userdata/addon_data, which is the one the tile
+  runs. Do not commit them.
 MANUAL
 
 echo
