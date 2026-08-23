@@ -335,7 +335,7 @@
     <setting id="videoscreen.stereoscopicmode" default="true">0</setting>
     <setting id="videoscreen.preferedstereoscopicmode" default="true">100</setting>
     <setting id="videoscreen.noofbuffers" default="true">3</setting>
-    <setting id="audiooutput.audiodevice">ALSA:default|Default ALSA Output (currently PulseAudio Sound Server) ()</setting>
+    <setting id="audiooutput.audiodevice">ALSA:default|Default ALSA Output (currently PulseAudio Sound Server)</setting>
     <setting id="audiooutput.channels" default="true">1</setting>
     <setting id="audiooutput.config" default="true">2</setting>
     <setting id="audiooutput.volumesteps" default="true">90</setting>
@@ -350,7 +350,7 @@
     <setting id="audiooutput.guisoundvolume" default="true">100</setting>
     <setting id="lookandfeel.soundskin" default="true">resource.uisounds.kodi</setting>
     <setting id="audiooutput.passthrough" default="true">false</setting>
-    <setting id="audiooutput.passthroughdevice">ALSA:hdmi:CARD=PCH,DEV=1|HDA Intel PCH (PCH)</setting>
+    <setting id="audiooutput.passthroughdevice">ALSA:hdmi:CARD=PCH,DEV=1|HDA Intel PCH</setting>
     <setting id="audiooutput.ac3passthrough" default="true">true</setting>
     <setting id="audiooutput.ac3transcode" default="true">false</setting>
     <setting id="audiooutput.eac3passthrough" default="true">false</setting>
