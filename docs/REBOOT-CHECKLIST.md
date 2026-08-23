@@ -3,9 +3,18 @@
 Everything that could only be proven by a real reboot, in the order worth
 checking. Written 2026-08-16.
 
-Four tickets are waiting on this: **T-021** (hyprglass persistence), **T-028**
+Four tickets were waiting on this: **T-021** (hyprglass persistence), **T-028**
 (boot-to-shell), and the boot halves of **T-049** (land on Media) and the ws5
 layout fix.
+
+> **T-028 closed 2026-08-23** — the autologin below is applied and the box boots
+> straight to the shell. The manual instructions are kept as the record of what
+> was changed, but `system/t028-apply.sh` is now the way to do it (and
+> `--revert` is the way to undo it). After any cold boot,
+> `system/t028-verify.sh` checks the whole chain in one go — autologin, VPN,
+> the shell processes, a real output, hyprglass, six workspaces, boot time —
+> and appends the result to `system/testing/t028-boot-log.txt`. Run that first;
+> the list below is for whatever it flags.
 
 > **Read the escape hatches at the bottom first.** `Super+1`..`Super+6` were
 > removed today (T-020), so the only way to a given workspace is now through the

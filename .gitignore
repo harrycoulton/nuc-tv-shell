@@ -10,3 +10,6 @@ venv/
 # config.json's `ambience.track` names a file in audio/ambience/; the shell
 # falls back to silence if it is missing, so a fresh clone still runs.
 audio/ambience/*.mp3
+audio/ambience/*.webm
+audio/ambience/*.m4a
+audio/ambience/*.opus

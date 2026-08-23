@@ -100,6 +100,24 @@ vpn_exception_live_holder_exists() {
 # Kodi playback check — credentials read from whichever profile exists rather
 # than hardcoded, so no password lands in the repo.
 # ---------------------------------------------------------------------------
+# Returns 0 = playing, 1 = not playing. "Cannot tell" counts as PLAYING.
+#
+# ⚠ Folding "cannot tell" into PLAYING is a 2026-08-23 fix, and it is the whole
+# point of this function's shape. `system/capture-config.sh` BLANKS
+# services.webserverpassword before it is committed, because this repo is
+# public. So on any box restored from a clone the password is empty, every
+# probe comes back 401, and the old code read that as "not playing" — then
+# rotated or dropped the tunnel mid-stream. A false NEGATIVE, which is exactly
+# why nothing would ever have reported it: the guard just silently stopped
+# guarding. Whoever restores a box has to re-enter that password by hand
+# (system/restore.sh prints the step); until they do, this errs toward leaving
+# playback alone.
+#
+# Told apart by the HTTP status rather than by a process name, because the
+# flatpak and native Kodis do not present the same one:
+#   200            the webserver answered — trust the body
+#   401 and other  Kodi is up and rejecting our credentials — CANNOT TELL
+#   000 / empty    nothing listening — not running, or webserver off
 kodi_is_playing() {
     local gs user pass
     for gs in "$HOME/.var/app/tv.kodi.Kodi/data/userdata/guisettings.xml" \
@@ -110,14 +128,39 @@ kodi_is_playing() {
         [ -n "$user" ] && break
     done
     [ -n "${user:-}" ] || return 1
-
-    local resp
-    resp=$(curl -s --max-time 4 -u "$user:$pass" -H 'Content-Type: application/json' \
+    local resp code json
+    # -w appends the status on its own line, so one request answers both
+    # "did it reply" and "what did it say".
+    resp=$(curl -s --max-time 4 -w '\n%{http_code}' -u "$user:$pass" \
+        -H 'Content-Type: application/json' \
         -d '{"jsonrpc":"2.0","id":1,"method":"Player.GetActivePlayers"}' \
         http://127.0.0.1:8080/jsonrpc 2>/dev/null)
-    # Non-empty result array == something is playing.
-    echo "$resp" | grep -q '"result":\[{' && return 0
-    return 1
+    code=${resp##*$'\n'}
+    json=${resp%$'\n'*}
+
+    case "$code" in
+        200)
+            # The webserver answered. A non-empty result array == playing.
+            # Tolerant of whitespace: Kodi answers compact, but a pattern that
+            # only matches compact JSON is one formatting change away from
+            # silently reporting "not playing" forever.
+            echo "$json" | grep -Eq '"result":[[:space:]]*\[[[:space:]]*\{' && return 0
+            return 1
+            ;;
+        000|"")
+            # Nothing listening: Kodi is not running, or its webserver is off.
+            # NOT playing, and it has to stay that way — a box that never runs
+            # Kodi must still be able to rotate and drop the VPN.
+            return 1
+            ;;
+        *)
+            if [ "${KODI_PROBE_WARNED:-0}" != 1 ]; then
+                log "Kodi webserver refused the probe (HTTP $code) — treating playback as ACTIVE so nothing is torn down under it. Re-enter the webserver password in Kodi: Settings > Services > Control."
+                KODI_PROBE_WARNED=1
+            fi
+            return 0
+            ;;
+    esac
 }
 
 # 0 = blocked, 1 = fine, 2 = could not tell

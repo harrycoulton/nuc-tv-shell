@@ -13,12 +13,17 @@
 # since ~/.config/hypr on this machine currently holds live, working config,
 # not a placeholder.
 #
-# Steps 6-8 (config symlinks, autologin, Hyprland-on-tty1) swap out your
-# LIVE desktop config/boot behaviour. They're gated behind --with-configs
-# and skipped by default, because until T-006/T-007 build out the real
-# hyprland/ Lua modules, the repo's copy is just a placeholder — symlinking
-# it in now would blank your working config (recoverably, via backup, but
-# still disruptive). Run with --with-configs once T-006/T-007 are done.
+# Steps 6-7 (config symlinks, and the greetd autologin) swap out your LIVE
+# desktop config and boot behaviour, so they are gated behind --with-configs
+# and skipped by default. T-006/T-007 are long done and the repo's hyprland/
+# is the real config now, so --with-configs is the normal way to run this on a
+# NEW box; the gate remains because on an EXISTING one it replaces a working
+# desktop. Step 7 changes what happens at boot — read its note first.
+#
+# ⚠ 2026-08-23: step 7 no longer writes a getty@tty1 override and there is no
+# step 8. This box boots through greetd and the login shell is fish; the old
+# steps configured a getty that never runs and a ~/.zprofile that does not
+# exist. See step 7.
 WITH_CONFIGS=0
 for arg in "$@"; do
   [ "$arg" = "--with-configs" ] && WITH_CONFIGS=1
@@ -51,14 +56,24 @@ fi
 
 # --- 4. Packages from packages.txt --------------------------------------
 log "Installing packages from $PACKAGES_FILE..."
+#
+# ⚠ packages.txt has THREE prefixes, not two. Until 2026-08-23 this loop knew
+# only `aur:`, so `flatpak:tv.kodi.Kodi` fell through to the pacman list,
+# pacman errored on an unknown target, and `set -euo pipefail` (above) killed
+# the whole script right here. Kodi, PCSX2 and GeForce NOW are the three apps
+# that are most of what this box does, and they are all flatpaks — so setup.sh
+# aborted before installing any of them, every time.
 official_pkgs=()
 aur_pkgs=()
+flatpak_pkgs=()
 while IFS= read -r line; do
   line="${line%%#*}"                 # strip comments
   line="$(echo -n "$line" | xargs)"  # trim whitespace
   [ -z "$line" ] && continue
   if [[ "$line" == aur:* ]]; then
     aur_pkgs+=("${line#aur:}")
+  elif [[ "$line" == flatpak:* ]]; then
+    flatpak_pkgs+=("${line#flatpak:}")
   else
     official_pkgs+=("$line")
   fi
@@ -72,6 +87,33 @@ fi
 if [ "${#aur_pkgs[@]}" -gt 0 ]; then
   log "AUR packages: ${aur_pkgs[*]}"
   yay -S --needed --noconfirm "${aur_pkgs[@]}"
+fi
+
+# --- 4b. Flatpaks ----------------------------------------------------------
+# Installed --user, matching how they are installed on this box: `flatpak list`
+# here reports them as user installs, and the Kodi profile the tile actually
+# opens is ~/.var/app/tv.kodi.Kodi/data, which is the user-install location.
+# A --system install would put the profile somewhere restore.sh does not write.
+if [ "${#flatpak_pkgs[@]}" -gt 0 ]; then
+  if ! command -v flatpak >/dev/null 2>&1; then
+    log "Installing flatpak itself..."
+    sudo pacman -S --needed --noconfirm flatpak
+  fi
+  log "Flatpaks: ${flatpak_pkgs[*]}"
+  flatpak remote-add --user --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo
+  for app in "${flatpak_pkgs[@]}"; do
+    if flatpak info "$app" >/dev/null 2>&1; then
+      log "  $app already installed."
+      continue
+    fi
+    # GeForce NOW is not on flathub — system/manifest/flatpak-apps.txt records
+    # the origin of each, and NVIDIA ships its own remote.
+    if ! flatpak install --user --noninteractive flathub "$app"; then
+      log "  WARNING: $app is not on flathub — check system/manifest/flatpak-apps.txt"
+      log "           for its origin and add that remote, then re-run."
+    fi
+  done
 fi
 
 # --- 5. Enable services --------------------------------------------------
@@ -100,7 +142,7 @@ for svc in NetworkManager nordvpnd; do
 done
 
 if [ "$WITH_CONFIGS" -ne 1 ]; then
-  log "Skipping config symlinks / autologin / Hyprland-on-tty1 (pass --with-configs to run them, once T-006/T-007 are done)."
+  log "Skipping config symlinks and the greetd autologin (pass --with-configs to run them)."
   log "Done. Re-run any time — every step is idempotent."
   exit 0
 fi
@@ -126,32 +168,42 @@ log "Linking configs..."
 link_config "$HOME/.config/hypr" "$REPO_DIR/hyprland"
 link_config "$HOME/.config/quickshell" "$REPO_DIR/quickshell"
 
-# --- 7. Autologin on tty1 --------------------------------------------------
-AUTOLOGIN_DIR="/etc/systemd/system/getty@tty1.service.d"
-AUTOLOGIN_CONF="$AUTOLOGIN_DIR/autologin.conf"
-if [ -f "$AUTOLOGIN_CONF" ] && grep -q "autologin $USER" "$AUTOLOGIN_CONF" 2>/dev/null; then
-  log "Autologin already configured for $USER."
+# --- 7. Autologin — greetd, NOT getty --------------------------------------
+#
+# ⚠ Steps 7 and 8 used to write a getty@tty1 autologin override and append an
+# `exec Hyprland` block to ~/.zprofile. BOTH were wrong about this box, and
+# T-028 (closed 2026-08-23) is what established that:
+#
+#   - the login prompt is GREETD, which is enabled and running. There was no
+#     getty@tty1 override here at all, so the old step 7 was configuring a
+#     mechanism that never ran.
+#   - the login shell is FISH. There is no ~/.zprofile and nothing would ever
+#     have read the block step 8 appended to it.
+#   - greetd's own `initial_session` is the autologin, and it runs
+#     /usr/bin/start-hyprland — which is the Exec= line in
+#     /usr/share/wayland-sessions/hyprland.desktop, and Hyprland's real parent
+#     in the live process tree.
+#
+# system/autologin.conf is left in the tree unused rather than deleted; it is
+# the getty fragment the old step 7 wrote.
+#
+# The work now lives in system/t028-apply.sh, which preflights the session
+# command before touching anything, backs the config up, keeps
+# [default_session] intact so logout still reaches the greeter, and has
+# --revert. Do not reimplement it here.
+if [ -x "$REPO_DIR/system/t028-apply.sh" ]; then
+  log "Autologin (greetd initial_session) — handing off to system/t028-apply.sh..."
+  sudo "$REPO_DIR/system/t028-apply.sh"
+  log "  Autologin applied. It takes effect on the next COLD BOOT — do not"
+  log "  restart greetd to test it; that ends the session without exercising"
+  log "  the boot path. Afterwards, run: ./system/t028-verify.sh"
 else
-  log "Configuring autologin for $USER on tty1..."
-  sudo mkdir -p "$AUTOLOGIN_DIR"
-  sed "s/__USER__/$USER/" "$REPO_DIR/system/autologin.conf" | sudo tee "$AUTOLOGIN_CONF" >/dev/null
-  sudo systemctl daemon-reload
+  log "WARNING: system/t028-apply.sh missing — autologin NOT configured."
 fi
 
-# --- 8. Launch Hyprland on tty1 login --------------------------------------
-ZPROFILE="$HOME/.zprofile"
-touch "$ZPROFILE"
-if grep -q "exec Hyprland" "$ZPROFILE" 2>/dev/null; then
-  log ".zprofile already launches Hyprland."
-else
-  log "Adding Hyprland autostart to $ZPROFILE..."
-  cat >> "$ZPROFILE" <<'EOF'
-
-# Launch Hyprland automatically on tty1 login (nuc-tv-shell)
-if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
-  exec Hyprland
-fi
-EOF
-fi
+# --- 8. Starting Hyprland --------------------------------------------------
+# Nothing to do. greetd's initial_session runs /usr/bin/start-hyprland
+# directly, and Hyprland's own autostart.lua brings up Quickshell. There is no
+# shell profile in this path at all — see the note in step 7.
 
 log "Done. Re-run any time — every step is idempotent."
