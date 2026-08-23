@@ -21,7 +21,9 @@ user on the real hardware, not by a measurement taken here.
 |---|---|---|
 | **T-073** | ambient music doesn't duck for app audio | raised 2026-08-21, not started |
 | ~~T-060~~ | polish pass, PC + util | **CLOSED 2026-08-21** — "ok its fine as is". Full arc in the archive |
-| T-028 / T-029 / T-030 | Phase 6 hardening | boot-to-shell, resilience, perf audit |
+| ~~T-028~~ | boot-to-shell | **CLOSED 2026-08-23** — "t-028 verified". Cold boot to the shell, no login prompt, 26.2s |
+| T-029 / T-030 | Phase 6 hardening, what is left of it | resilience, perf audit |
+| **T-076** | migrate to the Peladn WO4 | raised 2026-08-22, not started. The pre-swap fallback initramfs is the blocker |
 
 **The glass over running apps is real glass now (T-060, 2026-08-21).** The
 notice toast and the volume OSD were the last two surfaces refracting the
@@ -63,10 +65,37 @@ pad could never idle out while the user's other pad worked from identical code.
 **The virtual `/dev/uinput` gamepad it was verified against is silent when idle,
 because it only emits what the test tells it to.** Full arc in the archive.
 
-**T-028 is the biggest remaining piece** and it wants a session where the user
-is sat at the box: it needs a root edit to `/etc/greetd/config.toml` that only
-they can apply, plus three cold reboots to accept — each of which kills the
-Claude session and the terminal workspace with it.
+### T-028 is closed — 2026-08-23, on a real cold boot
+
+**The box now boots straight to the Media tile with no login prompt.** greetd's
+`initial_session` runs `/usr/bin/start-hyprland` as `camelandpigeon`;
+`[default_session]` is untouched, so logging out still lands on the greeter and
+this is an autologin rather than a one-way door. The root edit was applied by
+the user via `system/t028-apply.sh` (which also has `--revert`, restoring from
+its own timestamped backup).
+
+`system/t028-verify.sh` checks one boot against the acceptance criteria and
+appends the result to `system/testing/t028-boot-log.txt`. The recorded boot —
+2026-08-23 12:39 — passed all 11: autologin config, session owner, VPN
+connected to `uk2339` in the UK, quickshell + nord-monitor + watchdog alive, a
+real output (`DP-1`, not the headless placeholder), hyprglass loaded, 6
+workspaces, **26.249s** total.
+
+Two hedges worth keeping:
+
+- **One clean boot is logged, not the three the ticket asked for**, and "no
+  login prompt appeared" plus "the Rii i8 navigates all six workspaces" are
+  eyeball criteria the user confirmed rather than anything recorded. Nothing
+  post-hoc distinguishes an autologin from a manual login completed seconds
+  earlier — the config check is as close as a script gets. Run
+  `system/t028-verify.sh` after any future cold boot; it counts the clean ones.
+- **11.3s of the 26.2s is firmware.** Over 40% of the boot is the NUC's own
+  POST and no change in this repo touches it. T-076's box swap will move that
+  number more than anything software can.
+
+The util page's first-paint beat, carried into T-028 from T-060, was **not**
+part of what was verified — it was never measured. If it still shows on
+arrival at ws4 it needs its own ticket.
 
 ### T-055 is CLOSED — 2026-08-21, confirmed on the physical remote
 

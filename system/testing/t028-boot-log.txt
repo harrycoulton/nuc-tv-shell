@@ -1,0 +1,18 @@
+==============================================================
+T-028 cold boot check — 2026-08-23 12:39:21
+kernel: 7.1.8-1-cachyos   uptime: up 1 minute
+Startup finished in 11.309s (firmware) + 3.411s (loader) + 920ms (kernel) + 2.542s (initrd) + 8.066s (userspace) = 26.249s 
+--------------------------------------------------------------
+  PASS  greetd initial_session set   present in /etc/greetd/config.toml
+  PASS  session owned by user        session 1: Name=camelandpigeon Service=greetd
+  PASS  VPN connected                Connected (uk2339.nordvpn.com)
+  PASS  VPN exit is UK               United Kingdom
+  PASS  quickshell running           pid 767
+  PASS  nord-monitor.sh running      pid 769
+  PASS  quickshell-watchdog running  pid 768
+  PASS  real output present          DP-1
+  PASS  hyprglass loaded             1 plugin match
+  PASS  6 workspaces present         6 found: 1 2 3 4 5 6 
+  PASS  boot under 30s               26.249s total
+--------------------------------------------------------------
+11 passed, 0 failed

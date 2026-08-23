@@ -4445,3 +4445,177 @@ both pads in `/proc/bus/input/devices`.
 **Note for anyone changing the threshold**: `GAMING_CHECK_AFTER` (60s) must stay
 comfortably under `DEFAULT_IDLE_SECONDS`, or the gaming-app check never runs
 before a pad is already eligible to drop.
+
+---
+
+### [x] T-028: Boot-to-shell pipeline
+
+**CLOSED 2026-08-23 — "t-028 verified", the user's call.** Cold boot reaches
+the TV shell with no login prompt and no manual step. `system/t028-apply.sh`
+applied the privileged half (greetd `initial_session`); `system/t028-verify.sh`
+checked the boot against the criteria and appended the result to
+`system/testing/t028-boot-log.txt`.
+
+The logged boot, 2026-08-23 12:39 — **11 checks, 0 failures**:
+
+| | |
+|---|---|
+| greetd `initial_session` | present in `/etc/greetd/config.toml` |
+| session owner | session 1, `Name=camelandpigeon`, `Service=greetd` |
+| VPN | Connected, `uk2339.nordvpn.com`, United Kingdom |
+| quickshell / nord-monitor / watchdog | pids 767 / 769 / 768 |
+| real output | `DP-1` (not the headless placeholder) |
+| hyprglass | loaded |
+| workspaces | 6 present: 1 2 3 4 5 6 |
+| boot time | **26.249s** — 11.3s firmware + 3.4s loader + 0.9s kernel + 2.5s initrd + 8.1s userspace |
+
+⚠ **The three-boot criterion has one boot behind it, not three.** The user's
+verdict closed the ticket; the log holds a single clean run, and the two
+eyeball-only criteria — no login prompt appeared, and arrow-key nav on the Rii
+i8 itself — rest on the user's word rather than on anything recorded. Both
+scripts stay in the tree: running `system/t028-verify.sh` after any future cold
+boot appends another block and it counts the clean ones for you.
+
+⚠ **26.2s is under the 30s criterion but not by much, and 11.3s of it is
+firmware** — over 40% of the boot is the NUC's own POST, which nothing in this
+repo can touch. T-076 (the Peladn WO4 swap) is likely to move this number more
+than any software change would.
+
+**Also unfinished, and NOT what the user verified**: the util-page first-paint
+beat carried in from T-060 (the bar switches to ws4 while the page is still
+absent). It was never measured — see the carried-in note preserved below. If it
+still shows, it needs its own ticket; `Theme.revealStagger` / `revealIn` are
+shared by every page, so a change there moves all of them.
+
+**Boot time**: 26.249s to a usable shell. Stretch goal (<15s) not met.
+
+---
+
+#### The original ticket, as it stood
+
+_The ticket text as it stood when it closed. The acceptance boxes below are
+unticked because that is how the file read — the verdict is the block above._
+
+> **Carried in from T-060's polish pass, the user's call 2026-08-21**: the util
+> page takes a visible beat to materialise on arrival — a frame caught the
+> selector bar already switched to ws4 with the whole page still absent, so the
+> bar's highlight and the page's own reveal are not arriving together. It is a
+> first-paint problem rather than a styling one, which is why it belongs here
+> and not in T-060. **Measure it before changing anything** — one frame is not
+> a measurement, and `Theme.revealStagger` / `revealIn` are shared by every
+> page, so a change here moves all of them.
+
+> **2026-08-20, the user: *"28 not done yet."*** Confirmed still open in both
+> UAT passes that day — the earlier verdict was "isn't there yet". Not started
+> against, not partially accepted: treat the acceptance criteria below as all
+> outstanding.
+
+> **UAT: a real cold boot.** The greetd autologin change (below) is written out
+> exactly and needs root, so it is the user's to apply. The shell half — landing
+> on Media — is built and verified by restarting Quickshell (T-049), but the
+> boot path itself differs and is unverified.
+
+> ## ⚠ The autologin step below is written against the wrong mechanism
+>
+> Step 2 says "`getty@tty1` auto-logs in the user". **That is not how this box
+> boots.** Checked 2026-08-16: there is no `getty@tty1.service.d` override at
+> all, and the login prompt is **greetd**, which is `enabled` and running, with
+> the session type reported by `loginctl` as `Service=greetd, Type=wayland`.
+> Chasing a getty override would have found nothing to fix.
+>
+> **The user's requirement, 2026-08-16: "we don't want to login at boot — just
+> straight to the media tile."** The shell half of that is done (T-049 lands on
+> Media). This is the other half.
+>
+> **The change — needs root, so it is the user's to apply.** greetd's
+> `initial_session` is exactly an autologin: it runs once at boot, and
+> `default_session` (the greeter) still takes over on logout, so there is a way
+> back in rather than a one-way door.
+>
+> `/etc/greetd/config.toml` currently reads:
+>
+> ```toml
+> [terminal]
+> vt = 1
+>
+> [default_session]
+> command = "/usr/bin/noctalia-greeter-session"
+> user = "greeter"
+> ```
+>
+> Add an `initial_session` block, leaving the rest alone:
+>
+> ```toml
+> [terminal]
+> vt = 1
+>
+> [initial_session]
+> command = "/usr/bin/start-hyprland"
+> user = "camelandpigeon"
+>
+> [default_session]
+> command = "/usr/bin/noctalia-greeter-session"
+> user = "greeter"
+> ```
+>
+> `/usr/bin/start-hyprland` is not a guess — it is the `Exec=` line in
+> `/usr/share/wayland-sessions/hyprland.desktop` and it matches the live
+> process tree (`start-hyprland` is Hyprland's parent, pid 910).
+>
+> ```bash
+> sudoedit /etc/greetd/config.toml     # or: sudo nano /etc/greetd/config.toml
+> sudo systemctl restart greetd        # ⚠ ends the current graphical session
+> ```
+>
+> **Verify after the next boot**: no login prompt, and `loginctl` shows the
+> session owned by `camelandpigeon` rather than `greeter`.
+>
+> Keep a way to recover before doing this — a bad `command` here means the box
+> boots to nothing. `Ctrl+Alt+F2` for a TTY still works, and the config is
+> plain text.
+
+**Description**: Complete boot-to-TV-shell pipeline. Power on the NUC -> CachyOS boots -> auto-login -> Hyprland starts -> Quickshell starts -> VPN is connected -> TV shell is usable. No manual steps.
+
+**What to do**:
+- Verify the full chain:
+  1. systemd boots, `nordvpnd.service` starts
+  2. `getty@tty1` auto-logs in the user
+  3. `.zprofile` launches Hyprland
+  4. Hyprland `exec-once` starts Quickshell
+  5. Quickshell renders the TV shell
+  6. `nord-monitor.service` is running, VPN is connected
+- Fix any gaps in the chain
+- Measure boot time (power button to usable TV shell)
+- Consider: add a splash/loading screen if boot takes > 15s to TV shell
+
+**Acceptance criteria**:
+- [ ] Cold boot (power off -> power on) reaches TV shell with zero manual interaction
+- [ ] VPN is connected by the time the TV shell is visible
+- [ ] `nordvpn status` shows "Connected" to UK
+- [ ] Quickshell is responsive (can navigate with arrow keys)
+- [ ] All 6 workspaces accessible
+- [ ] Boot to usable shell in < 30s (stretch: < 15s)
+- [ ] Tested with 3 consecutive reboots — all successful
+
+**Tests**:
+```bash
+# Full reboot test (run 3 times):
+sudo reboot
+
+# After boot, immediately run:
+echo "Boot test at $(date)"
+nordvpn status | grep "Status"
+pgrep quickshell && echo "Quickshell: running" || echo "Quickshell: NOT RUNNING"
+hyprctl monitors | head -5
+cat /tmp/vpn-status.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'VPN: {d[\"connected\"]}, Server: {d[\"server\"]}')"
+
+# Measure boot time:
+systemd-analyze
+systemd-analyze blame | head -10
+# Identify slowest services
+```
+
+**Dependencies**: T-002, T-003, T-009
+
+---
+

@@ -12,6 +12,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Services.Pipewire
 import Quickshell.Hyprland
 import "components"
 
@@ -149,6 +150,28 @@ Scope {
         function close(address: string): string {
             nav.closeApp(address)
             return "ok: close " + address
+        }
+
+        // TEMPORARY (T-073) — what does Quickshell's Pipewire service actually
+        // expose about other clients' streams? Remove once T-073 is settled.
+        function pwdump(): string {
+            const out = []
+            const nodes = (Pipewire.nodes && Pipewire.nodes.values) ? Pipewire.nodes.values : []
+            for (let i = 0; i < nodes.length; i++) {
+                const n = nodes[i]
+                if (!n) continue
+                out.push({
+                    name: n.name === undefined ? "<none>" : String(n.name),
+                    desc: n.description === undefined ? "<none>" : String(n.description),
+                    isStream: n.isStream === undefined ? "<none>" : n.isStream,
+                    isSink: n.isSink === undefined ? "<none>" : n.isSink,
+                    ready: n.ready === undefined ? "<none>" : n.ready,
+                    hasAudio: n.audio !== undefined && n.audio !== null,
+                    props: n.properties === undefined ? "<none>"
+                           : Object.keys(n.properties).slice(0, 40)
+                })
+            }
+            return JSON.stringify({ count: nodes.length, nodes: out }, null, 1)
         }
 
         function soundStatus(): string {

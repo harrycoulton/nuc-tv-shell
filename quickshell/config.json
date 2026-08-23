@@ -2,8 +2,8 @@
   "//background": "Animated Y2K procedural shader background. Variants: Drape, Moiré, Photocopy, Hexfield, Warp, Vortex, Weave. Inks: Mono, Duotone, Sand, Riso CMY, Heatmap.",
   "background": {
     "type": "animated",
-    "variant": "Moiré",
-    "ink": "Duotone",
+    "variant": "Drape",
+    "ink": "Heatmap",
     "pitch": 1.5,
     "speed": 0.25,
     "grain": 1,
@@ -26,7 +26,7 @@
   "ambience": {
     "enabled": true,
     "track": "Manami - Grounded 010.mp3",
-    "volume": 0.25
+    "volume": 0.5
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
   "wallpaper": "/home/camelandpigeon/nuc-tv-shell/quickshell/wallpapers/dunes.jpg",

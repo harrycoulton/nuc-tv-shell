@@ -15,3 +15,4 @@ To repopulate, drop mp3s in here and add their filenames to
 Currently on the box:
 - `Manami - Grounded 010.mp3`
 - `Batu - Long Strange Dream.mp3`
+- `Raica - Relaxing Experimental Ambient Mix Vol. 3.mp3`

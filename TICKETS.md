@@ -41,131 +41,6 @@ one closed is in the archive:
 
 ## Phase 6: System Hardening
 
-### [ ] T-028: Boot-to-shell pipeline
-
-> **Carried in from T-060's polish pass, the user's call 2026-08-21**: the util
-> page takes a visible beat to materialise on arrival — a frame caught the
-> selector bar already switched to ws4 with the whole page still absent, so the
-> bar's highlight and the page's own reveal are not arriving together. It is a
-> first-paint problem rather than a styling one, which is why it belongs here
-> and not in T-060. **Measure it before changing anything** — one frame is not
-> a measurement, and `Theme.revealStagger` / `revealIn` are shared by every
-> page, so a change here moves all of them.
-
-> **2026-08-20, the user: *"28 not done yet."*** Confirmed still open in both
-> UAT passes that day — the earlier verdict was "isn't there yet". Not started
-> against, not partially accepted: treat the acceptance criteria below as all
-> outstanding.
-
-> **UAT: a real cold boot.** The greetd autologin change (below) is written out
-> exactly and needs root, so it is the user's to apply. The shell half — landing
-> on Media — is built and verified by restarting Quickshell (T-049), but the
-> boot path itself differs and is unverified.
-
-> ## ⚠ The autologin step below is written against the wrong mechanism
->
-> Step 2 says "`getty@tty1` auto-logs in the user". **That is not how this box
-> boots.** Checked 2026-08-16: there is no `getty@tty1.service.d` override at
-> all, and the login prompt is **greetd**, which is `enabled` and running, with
-> the session type reported by `loginctl` as `Service=greetd, Type=wayland`.
-> Chasing a getty override would have found nothing to fix.
->
-> **The user's requirement, 2026-08-16: "we don't want to login at boot — just
-> straight to the media tile."** The shell half of that is done (T-049 lands on
-> Media). This is the other half.
->
-> **The change — needs root, so it is the user's to apply.** greetd's
-> `initial_session` is exactly an autologin: it runs once at boot, and
-> `default_session` (the greeter) still takes over on logout, so there is a way
-> back in rather than a one-way door.
->
-> `/etc/greetd/config.toml` currently reads:
->
-> ```toml
-> [terminal]
-> vt = 1
->
-> [default_session]
-> command = "/usr/bin/noctalia-greeter-session"
-> user = "greeter"
-> ```
->
-> Add an `initial_session` block, leaving the rest alone:
->
-> ```toml
-> [terminal]
-> vt = 1
->
-> [initial_session]
-> command = "/usr/bin/start-hyprland"
-> user = "camelandpigeon"
->
-> [default_session]
-> command = "/usr/bin/noctalia-greeter-session"
-> user = "greeter"
-> ```
->
-> `/usr/bin/start-hyprland` is not a guess — it is the `Exec=` line in
-> `/usr/share/wayland-sessions/hyprland.desktop` and it matches the live
-> process tree (`start-hyprland` is Hyprland's parent, pid 910).
->
-> ```bash
-> sudoedit /etc/greetd/config.toml     # or: sudo nano /etc/greetd/config.toml
-> sudo systemctl restart greetd        # ⚠ ends the current graphical session
-> ```
->
-> **Verify after the next boot**: no login prompt, and `loginctl` shows the
-> session owned by `camelandpigeon` rather than `greeter`.
->
-> Keep a way to recover before doing this — a bad `command` here means the box
-> boots to nothing. `Ctrl+Alt+F2` for a TTY still works, and the config is
-> plain text.
-
-**Description**: Complete boot-to-TV-shell pipeline. Power on the NUC -> CachyOS boots -> auto-login -> Hyprland starts -> Quickshell starts -> VPN is connected -> TV shell is usable. No manual steps.
-
-**What to do**:
-- Verify the full chain:
-  1. systemd boots, `nordvpnd.service` starts
-  2. `getty@tty1` auto-logs in the user
-  3. `.zprofile` launches Hyprland
-  4. Hyprland `exec-once` starts Quickshell
-  5. Quickshell renders the TV shell
-  6. `nord-monitor.service` is running, VPN is connected
-- Fix any gaps in the chain
-- Measure boot time (power button to usable TV shell)
-- Consider: add a splash/loading screen if boot takes > 15s to TV shell
-
-**Acceptance criteria**:
-- [ ] Cold boot (power off -> power on) reaches TV shell with zero manual interaction
-- [ ] VPN is connected by the time the TV shell is visible
-- [ ] `nordvpn status` shows "Connected" to UK
-- [ ] Quickshell is responsive (can navigate with arrow keys)
-- [ ] All 6 workspaces accessible
-- [ ] Boot to usable shell in < 30s (stretch: < 15s)
-- [ ] Tested with 3 consecutive reboots — all successful
-
-**Tests**:
-```bash
-# Full reboot test (run 3 times):
-sudo reboot
-
-# After boot, immediately run:
-echo "Boot test at $(date)"
-nordvpn status | grep "Status"
-pgrep quickshell && echo "Quickshell: running" || echo "Quickshell: NOT RUNNING"
-hyprctl monitors | head -5
-cat /tmp/vpn-status.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'VPN: {d[\"connected\"]}, Server: {d[\"server\"]}')"
-
-# Measure boot time:
-systemd-analyze
-systemd-analyze blame | head -10
-# Identify slowest services
-```
-
-**Dependencies**: T-002, T-003, T-009
-
----
-
 ### [ ] T-029: Error handling & resilience
 
 **Description**: Make the system resilient to crashes. If any component dies, it should auto-recover without manual intervention.
@@ -368,5 +243,164 @@ within a beat. Stop it / close it — ambient fades back in. Same for the YouTub
 kiosk tile and for Kodi. No oscillation while an app is playing.
 
 **Dependencies**: none.
+
+---
+### [ ] T-076: Migrate to the Peladn WO4 (Ryzen 5 5600H / Vega 7)
+
+Raised 2026-08-22. The user has bought a **Peladn WO4, Ryzen 5 5600H, 6c/12t,
+45W, Radeon Vega 7 (7 CU)** to replace the NUC7i5BNK (i5-7260U, 2c/4t, 15W,
+Iris Plus 640). This ticket is the swap itself. What to *do* with the extra
+headroom afterwards is T-070 and T-030, both of which need rewriting against
+the new chip — see "Downstream" below.
+
+**The plan is a straight SSD transplant**, not a reinstall. The install is far
+more portable than it looks, and this was verified rather than assumed:
+
+- `/etc/fstab` is **entirely UUID-based** — no `/dev/` paths anywhere.
+- The kernel cmdline carries **no Intel-specific parameters**: `nowatchdog
+  nvme_load=YES splash loglevel=3`. Nothing to strip.
+- `MONITOR1 = ""` in `hyprland/config/variables.lua` — the Hyprland wildcard.
+  `monitors.lua` and `workspaces.lua` both key off it, so **no live config
+  names `DP-1`**. Every `DP-1` in the tree is a comment or the `edid-decode`
+  path. The shell does not care which connector the TV lands on.
+- `linux-firmware-amdgpu` is **already installed**.
+- Everything is on the one NVMe (btrfs `@`/`@home`/… subvols, plus the ESP on
+  `nvme0n1p1`), so the disk carries the bootloader with it.
+
+⚠ **Physical check first**: the NUC's drive is an M.2 2280 NVMe (Samsung
+MZVL8256HFJD, 238GB). Confirm the WO4's slot is also M.2 2280 NVMe before
+committing to this plan.
+
+⚠ **The old SSD is the rollback.** The WO4 ships with its own 512GB drive.
+Keep that drive aside and **do not wipe the Samsung** — if the transplant goes
+wrong the recovery is "put it back in the NUC", and that only works if nothing
+has touched it.
+
+---
+
+#### Part 1 — Do these BEFORE the swap, while the old box still boots
+
+This is the part that actually matters. All three of these are things the
+running system cannot fix for itself once it is inside the new box.
+
+**1. Add a fallback initramfs — this is the real blocker.**
+
+`/etc/mkinitcpio.conf` has `autodetect` in `HOOKS`, and
+`/etc/mkinitcpio.d/*.preset` lists `PRESETS=('default')` only. **There is no
+fallback image.** So the only initramfs on the box contains modules for *this*
+hardware: `kms` pulled `i915` and nothing else, and `plymouth` expects early
+KMS to work. Booting that on a Vega 7 risks a black screen with no console to
+fix it from.
+
+Both preset files already carry the fallback lines, commented out, so this is
+an uncommenting job rather than an authoring one:
+
+    sudo sed -i \
+      -e "s/^PRESETS=('default')$/PRESETS=('default' 'fallback')/" \
+      -e 's/^#fallback_image=/fallback_image=/' \
+      -e 's/^#fallback_options=/fallback_options=/' \
+      /etc/mkinitcpio.d/linux-cachyos.preset \
+      /etc/mkinitcpio.d/linux-cachyos-lts.preset
+
+    sudo mkinitcpio -P
+    sudo grub-mkconfig -o /boot/grub/grub.cfg
+
+`fallback_options="-S autodetect"` is the whole point of the exercise — `-S`
+**skips** the autodetect hook, so the fallback image carries every module
+instead of only the ones this box happens to need. Leave `#fallback_config` and
+`#fallback_uki` commented: the first correctly defaults to
+`/etc/mkinitcpio.conf`, and the second would build a unified kernel image, which
+is not how this box boots.
+
+`grub-mkconfig` is not optional here — without it GRUB never generates the
+fallback menu entries, and the image exists with no way to select it.
+
+⚠ **Verify before shutting down**: `/boot/initramfs-linux-cachyos-fallback.img`
+exists and is **substantially larger** than the default image (if it is the same
+size, `-S autodetect` did not take and the image is worthless for this
+migration). Then confirm the fallback entry is really in the GRUB menu, under
+Advanced options. Boot **that entry** on the new box for the first boot;
+regenerate normally once it is up.
+
+**2. Install the AMD microcode and Vulkan driver.**
+
+    sudo pacman -S amd-ucode vulkan-radeon lib32-vulkan-radeon
+
+Only `intel-ucode` and `vulkan-intel` are installed today. `vulkan-radeon` is
+not optional — **PCSX2 is on `Renderer = 14` (Vulkan)** and will not start
+without it, and there is no network-free way to install it after the swap.
+Leave the Intel packages installed; they cost nothing and preserve the rollback.
+
+**3. Regenerate GRUB so it picks up `amd-ucode`.**
+
+    sudo grub-mkconfig -o /boot/grub/grub.cfg
+
+**4. Disable Secure Boot in the WO4's firmware** before the first boot. This
+install is not signed.
+
+⚠ Per the project's hard rule, **hand every `sudo` line above to the user** —
+do not run them.
+
+#### Part 2 — Expected on first boot, in the order it will bite
+
+- **Network interfaces get new names.** `eno1` / `wlan0` today; the WO4 has
+  **dual 2.5GbE plus WiFi 6**, so expect `enp*`/`wlp*`. ⚠ **NordVPN's kill
+  switch is on and autoconnect is UK** — if it binds before the new NIC is up,
+  the box can come up with no reachable network. Have the WiFi credentials to
+  hand as the second path in, and be ready to `nordvpn set killswitch off`
+  from the TV's own keyboard. Check whether the 2.5GbE is Realtek and whether
+  the in-tree `r8169` claims it.
+- **The two DualShock controllers need re-pairing.** `/var/lib/bluetooth` is
+  keyed by the *adapter* MAC and the adapter is new, so the pairings recorded
+  in `docs/BACKLOG.md` (`90:FB:A6:BD:C6:02`, `7A:E4:9D:05:06:07`) will not
+  carry over.
+- **`intel_pstate` becomes `amd_pstate`.** The box currently sits on governor
+  `powersave` with EPP `performance`. That combination does not transfer, and
+  BACKLOG's open question — *does GameMode actually take the governor while a
+  game is running* — has to be re-asked from scratch. Check `gamemoded -s` and
+  read the governor **mid-session**.
+- **The `card1-DP-1` sysfs path will renumber.** Anything doing `edid-decode
+  /sys/class/drm/card1-DP-1/edid` needs the card index re-read, not assumed.
+- **`intel_gpu_top` is gone** — T-030's profiling commands need `radeontop`.
+
+#### Part 3 — Decisions to re-open once it is stable
+
+- **The display mode is no longer forced by the GPU.** 1080p was chosen for
+  legibility (T-066) but was *also* carrying a 44% cut in pixel load. Vega 7 is
+  roughly 2x the Iris Plus 640, so 1440p is back on the table on legibility
+  grounds alone. ⚠ **If the mode changes, all five
+  `--force-device-scale-factor` sites invalidate together** — the four
+  launchers plus `system/chrome-flags.conf`. This is the trap the kiosks fell
+  into twice; do not make it three.
+- **Check the RAM.** Vega 7 is memory-bandwidth-starved and some WO4 configs
+  ship DDR4-2666. Confirm speed *and* that it is genuinely dual-channel
+  (`sudo dmidecode -t memory`) — single-channel roughly halves the iGPU. Unlike
+  the NUC's soldered BGA this is a SODIMM socket, so 3200 is an actual option.
+- **`extensions/force-h264` stays.** Vega 7 has no hardware AV1 decode, so the
+  reason it exists is unchanged.
+
+**Acceptance criteria**:
+- [ ] Boots from the transplanted SSD to the Quickshell bar with no manual step
+- [ ] `lsmod | grep amdgpu` loaded; `vulkaninfo --summary` reports Vega 7
+- [ ] Shell renders correctly on the TV — bar reserved strip, grid, mercury,
+      animated background, all glass shaders
+- [ ] All six workspaces reachable **using the Rii remote itself**, not just
+      via IPC (see the standing rule — IPC passing is not evidence)
+- [ ] Network up, VPN reconnects UK with kill switch on, `nordvpn status` clean
+- [ ] Both controllers re-paired and working in PCSX2
+- [ ] Kodi, Chromium kiosks, Steam, PCSX2, Dolphin all launch
+- [ ] Sustained-load clocks checked — a 45W H-part in a mini-PC chassis is a
+      real thermal question, just a different one from the NUC's
+- [ ] The old Samsung SSD is intact and untouched as a rollback
+
+**Downstream**: **T-070 needs rewriting** — its whole premise is "GPU headroom
+the CPU cannot use", which inverts on a 6-core Zen 3 part. On the 5600H the
+order becomes `EECycleRate -1 -> 0` first (reclaim the accuracy, the underclock
+is no longer needed), then MTVU (newly viable with 6 cores; it was never
+realistic on 2), then `upscale_multiplier 1 -> 3`, then
+`accurate_blending_unit 1 -> 2/3`. **T-030's targets are also stale** — they
+were written against "consistent 60fps on the Intel Iris Plus 640 at 1080p".
+
+**Dependencies**: none. Blocks T-070, T-030.
 
 ---

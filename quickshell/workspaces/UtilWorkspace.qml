@@ -408,7 +408,8 @@ Item {
 
     readonly property var ambientTracks: [
         "Manami - Grounded 010.mp3",
-        "Batu - Long Strange Dream.mp3"
+        "Batu - Long Strange Dream.mp3",
+        "Raica - Relaxing Experimental Ambient Mix Vol. 3.mp3"
     ]
     readonly property var ambientVolumes: [0.05, 0.10, 0.15, 0.20, 0.25, 0.35, 0.50]
 
