@@ -684,7 +684,7 @@ before this ticket and still is. Open each app once and check it lands right.
 **Dependencies**: T-078. Blocks T-082.
 
 ---
-### [ ] T-080: Workspace icons in config, and roles instead of magic keys
+### [U] T-080: Workspace icons in config, and roles instead of magic keys
 
 Raised 2026-08-25. Two hardcoded tables, same fix.
 
@@ -723,6 +723,56 @@ is doubly stale — `dj` stopped being a key at T-064.)
 **Acceptance**: add a seventh workspace with a new icon by editing only
 `config.json`. Rename `util` to something else and the settings page still
 works and the VPN readout still reaches it.
+
+**Built 2026-08-25. Both acceptance criteria met on hardware.**
+
+- Workspaces carry `icon` (a path relative to `quickshell/`, any png/svg, or a
+  bare name resolved as `icons/<name>.svg` like tiles) and `role`.
+- `Theme.selectorIcon` deleted. `iconFor()` takes the workspace object; a
+  missing file falls back to `Theme.fallbackIcon` via `onStatusChanged`, and
+  warns, so a typo shows a wrong icon instead of a hole in the bar.
+- Roles: `settings`, `desktop`, `terminal`. Added `currentRoleIs()`,
+  `workspaceIdForRole()`, `switchToRole()`. **Only the three flag definitions
+  changed** — `isPCWorkspace`/`isUtilWorkspace`/`isMainTerminalWorkspace` — and
+  the ~35 call sites across the shell were already reading the flags, so they
+  needed no edits at all. `isTerminalWorkspace` stays TYPE-based on purpose:
+  "is this page a terminal layout" is a question about the type.
+- `ContentGrid`'s `key === "util"` and `VpnStatusIndicator`'s
+  `switchToKey("util")` now go by role.
+- Dead `type === "apps"` removed from all three places; it appears in no config.
+- `MediaWorkspace.qml`, `GamingWorkspace.qml`, `DJWorkspace.qml` deleted.
+
+⚠ **`system/app-launcher.sh` and `system/window-manager.sh` also had to move.**
+Both read `select(.key == "pc")` with jq — outside QML entirely, and a rename
+from the settings page would have sent every launched app to the wrong
+workspace. Now `select(.role == "desktop")` with the key as fallback. Uses
+`first(...)` because jq prints every match on its own line otherwise and the
+numeric guard rejects a multi-line result. **This is the coupling to check
+before adding another role**: grep the shell scripts, not just the QML.
+
+**Bug the tests caught**: `workspaceIdForRole(undefined)` returned the first
+role-LESS workspace, because most workspaces have no `role` and
+`list[i].role === undefined` is true for all of them. A caller passing a
+missing value would have landed on an arbitrary page instead of declining.
+Guarded at both ends.
+
+**Hardware verification** (live, over IPC):
+
+1. Baseline — Down on util → `grid` (settings), on pc → `app_running`
+   (launcher), on terminal → `app_running` (kitty). All three role-gated.
+2. **Renamed every role-carrying workspace** — `util`→`preferences`,
+   `pc`→`workbench`, `terminal`→`console` — live, no restart. All three
+   behaviours held, and `pc_workspace()` in the shell scripts still resolved 5.
+   Under the old key-based code all three would have silently stopped working.
+3. **Added a seventh workspace, config-only**, with a different icon and
+   **id 7 in bar position 4**. The bar walked 1 → 2 → 3 → **7** → 4, and a
+   window matching its tile landed on ws 7. A non-contiguous id sitting
+   mid-order is precisely what the pre-T-078 code could not represent.
+
+Config restored and confirmed identical to the pre-test backup.
+
+⚠ **Still [U]**: the icons were verified as *files resolving*, not as pixels on
+the TV. Confirm the bar looks right from the couch.
 
 **Dependencies**: T-078.
 

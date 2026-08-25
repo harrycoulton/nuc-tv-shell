@@ -319,7 +319,20 @@ Item {
                         anchors.centerIn: parent
                         width: cellItem.iconSize
                         height: cellItem.iconSize
-                        source: Qt.resolvedUrl("../" + Theme.iconFor(modelData.key))
+                        // The workspace object, not its key (T-080) — the icon
+                        // is a field on it now. onStatusChanged catches a path
+                        // that names a file which is not there and swaps in the
+                        // placeholder, so a typo in config.json is visible as a
+                        // wrong icon rather than as a gap in the bar.
+                        source: Qt.resolvedUrl("../" + (Theme.iconFor(modelData) || Theme.fallbackIcon))
+                        onStatusChanged: {
+                            if (status === Image.Error) {
+                                console.warn("SelectorBar: no icon at", source,
+                                             "for workspace", modelData.key,
+                                             "- falling back")
+                                source = Qt.resolvedUrl("../" + Theme.fallbackIcon)
+                            }
+                        }
                         sourceSize.width: cellItem.iconSize * 2
                         sourceSize.height: cellItem.iconSize * 2
                         fillMode: Image.PreserveAspectFit

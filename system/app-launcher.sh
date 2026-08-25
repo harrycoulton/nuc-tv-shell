@@ -55,9 +55,16 @@ THEME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rofi-dune.rasi"
 # here. This has now been wrong twice across two reorders (6 -> 4 -> 5) because
 # it was a literal in a file nobody thinks of as holding a workspace id. The
 # fallback is the current value, for the case where jq or the config is missing.
+# Asks by ROLE, falling back to the key (T-080). `role == "desktop"` is what
+# the workspace DOES; `key == "pc"` is what it is called, and a rename in the
+# settings page would silently send every launched app to the wrong workspace.
+# `first(...)` because jq would otherwise print every match on its own line and
+# the numeric guard below would reject the multi-line result outright.
 pc_workspace() {
     local id
-    id="$(jq -r '.workspaces[] | select(.key == "pc") | .id' \
+    id="$(jq -r 'first(.workspaces[] | select(.role == "desktop") | .id)
+                 // first(.workspaces[] | select(.key == "pc") | .id)
+                 // empty' \
           /home/camelandpigeon/nuc-tv-shell/quickshell/config.json 2>/dev/null)"
     case "$id" in ''|*[!0-9]*) echo 5 ;; *) echo "$id" ;; esac
 }

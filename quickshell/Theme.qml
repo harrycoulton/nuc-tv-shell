@@ -318,22 +318,29 @@ Singleton {
     readonly property int  revealInTerminal: 180
 
     // ---- Icon mapping ----
-    // The skin ships six selector icons named for the mockup's workspace keys;
-    // this project's live config.json uses its own keys and its own workspace
-    // numbering, which is plumbing and deliberately NOT being changed here.
-    // This table is the seam between the two. Six keys, no more: `dev` was
-    // retired with the ws7 scratch under T-064.
-    readonly property var selectorIcon: ({
-        "media":    "media",
-        "audio":    "audio",
-        "util":     "utilities",
-        "gaming":   "gaming",
-        "terminal": "terminal",
-        "pc":       "computer"
-    })
+    //
+    // A workspace's icon is a FIELD on the workspace in config.json (T-080).
+    // This used to be `selectorIcon`, a hardcoded six-entry key->name table
+    // into icons/skin/*.png, which meant adding a workspace required editing
+    // Theme.qml. Its own comment called itself "the seam between the two" —
+    // it was a lookup table standing in for a piece of data.
+    //
+    // Accepts either the workspace object or a bare icon string, and takes:
+    //   "icons/skin/media.png"  an explicit path, relative to quickshell/
+    //   "kodi"                  a bare name -> icons/kodi.svg, same as tiles
+    // Returns "" when there is nothing to show; callers fall back to
+    // `fallbackIcon` so a bad name degrades to a visible placeholder rather
+    // than an invisible hole in the bar.
+    readonly property string fallbackIcon: "icons/skin.svg"
 
-    function iconFor(key) {
-        const name = theme.selectorIcon[key]
-        return name ? ("icons/skin/" + name + ".png") : ""
+    function iconFor(wsOrIcon) {
+        if (!wsOrIcon) return ""
+        const icon = (typeof wsOrIcon === "string") ? wsOrIcon
+                                                    : (wsOrIcon.icon || "")
+        if (!icon) return ""
+        // A path (has a directory, or names its own extension) is used as-is.
+        if (icon.indexOf("/") >= 0 || /\.(png|svg|jpe?g|webp)$/i.test(icon))
+            return icon
+        return "icons/" + icon + ".svg"
     }
 }

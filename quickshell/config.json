@@ -44,12 +44,13 @@
     "deepOrange": "#C4753B",
     "duskPurple": "#6B4D8A"
   },
-  "//workspaces": "Workspace and tile definitions. ORDER IS THE ARRAY POSITION (T-078) - `id` is only the Hyprland workspace number and must not be renumbered to reorder. A tile's `match` list places its window: system/generate-hyprland-workspaces.sh turns it into Hyprland window rules for whichever workspace the tile sits in (T-079). Regexes here are Hyprland's, not Lua patterns.",
+  "//workspaces": "Workspace and tile definitions. ORDER IS THE ARRAY POSITION (T-078) - `id` is only the Hyprland workspace number and must not be renumbered to reorder. `icon` is a path relative to quickshell/ (any png/svg), or a bare name resolved as icons/<name>.svg. `role` gives a workspace its BEHAVIOUR - settings|desktop|terminal - so renaming or reordering one cannot break it (T-080); a workspace with no role is an ordinary page. A tile's `match` list places its window: system/generate-hyprland-workspaces.sh turns it into Hyprland window rules for whichever workspace the tile sits in (T-079).",
   "workspaces": [
     {
       "id": 1,
       "key": "media",
       "label": "Media",
+      "icon": "icons/skin/media.png",
       "type": "grid",
       "tiles": [
         {
@@ -126,6 +127,7 @@
       "id": 2,
       "key": "audio",
       "label": "Audio",
+      "icon": "icons/skin/audio.png",
       "type": "grid",
       "tiles": [
         {
@@ -162,6 +164,7 @@
       "id": 3,
       "key": "gaming",
       "label": "Gaming",
+      "icon": "icons/skin/gaming.png",
       "type": "grid",
       "tiles": [
         {
@@ -229,6 +232,8 @@
       "id": 4,
       "key": "util",
       "label": "Util",
+      "icon": "icons/skin/utilities.png",
+      "role": "settings",
       "type": "widgets",
       "widgets": [
         "volume",
@@ -240,6 +245,8 @@
       "id": 5,
       "key": "pc",
       "label": "PC",
+      "icon": "icons/skin/computer.png",
+      "role": "desktop",
       "type": "app-launcher"
     },
     {
@@ -247,6 +254,8 @@
       "id": 6,
       "key": "terminal",
       "label": "Terminal",
+      "icon": "icons/skin/terminal.png",
+      "role": "terminal",
       "type": "terminal-layout",
       "layout": "single-terminal"
     }

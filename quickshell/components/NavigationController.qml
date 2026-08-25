@@ -848,7 +848,7 @@ Item {
                     // 6 is the Terminal, so the launcher was being retired by
                     // windows opening on a workspace it has nothing to do with,
                     // and left mapped over the app it had just started.
-                    const pcWs = workspaceIdForKey("pc")
+                    const pcWs = workspaceIdForRole("desktop")
                     if (pcWs > 0 && (p[1] || "") === String(pcWs)
                             && (p[2] || "").toLowerCase() !== "rofi") {
                         closeRofi()
@@ -908,7 +908,7 @@ Item {
                     // something else now. The launched window is either on the
                     // workspace we are looking at or on the one the launcher
                     // targets, and both are asked for by key.
-                    const launchWs = workspaceIdForKey("pc")
+                    const launchWs = workspaceIdForRole("desktop")
                     if (addr.length > 0
                             && (wsName === String(activeWorkspace)
                                 || (launchWs > 0 && wsName === String(launchWs)))) {
@@ -1196,7 +1196,7 @@ Item {
         console.log("restoreApp: called with", address, "-> ws", activeWorkspace)
         if (!address) return
         // Fallback was a literal 6, from the order where that meant PC.
-        const pcWs = workspaceIdForKey("pc")
+        const pcWs = workspaceIdForRole("desktop")
         // Last resort is the FIRST configured workspace, not a literal 1 — with
         // ids decoupled from position (T-078) there is no guarantee a workspace
         // numbered 1 exists at all.
@@ -1223,7 +1223,7 @@ Item {
     // never showed up as apps opening on the wrong workspace. Observed live in
     // the compositor's own event stream, not reasoned about. Ask by key.
     function beginAppLaunch() {
-        const pcWs = workspaceIdForKey("pc")
+        const pcWs = workspaceIdForRole("desktop")
         if (pcWs > 0) {
             Hyprland.dispatch("hl.dsp.focus({workspace = " + pcWs + "})")
             activeWorkspace = pcWs
@@ -1624,6 +1624,47 @@ Item {
         return id
     }
 
+    // ---- Roles (T-080) ----
+    //
+    // A `role` is what a workspace DOES; `key` is what it is called. They were
+    // the same thing until now, which meant behaviour was bolted to a name:
+    // `key === "util"` gated the settings page, `key === "pc"` gated the dock
+    // and the launcher, `key === "terminal"` gated the terminal handling. So a
+    // workspace could be reordered freely but not renamed, and there could
+    // never be two of anything.
+    //
+    // Roles in use: "settings", "desktop", "terminal". A workspace with no role
+    // is an ordinary page and needs none — media, audio and gaming have none.
+    //
+    // Ask for a role when the question is "wherever X lives" (the VPN readout
+    // jumping to settings, the launcher needing the desktop). Ask for a key
+    // only when you genuinely mean one specific named workspace.
+    function currentRoleIs(role) {
+        if (!role) return false
+        const ws = currentWorkspaceConfig()
+        return !!(ws && ws.role && ws.role === role)
+    }
+
+    // ⚠ Both guards are load-bearing. Most workspaces have NO role, so their
+    // `role` is undefined — and a bare `list[i].role === role` therefore
+    // MATCHES every role-less page when called with undefined or "". A caller
+    // that passed a missing value would silently land on whichever ordinary
+    // page came first rather than declining. Caught by the T-080 tests.
+    function workspaceIdForRole(role) {
+        if (!role) return -1
+        const list = nav.workspaces || []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].role && list[i].role === role) return list[i].id
+        }
+        return -1
+    }
+
+    function switchToRole(role) {
+        const id = workspaceIdForRole(role)
+        if (id > 0) switchWorkspace(id)
+        return id
+    }
+
     // ---- Position vs identity (T-078) ----
     //
     // `id` used to mean three things at once: the Hyprland workspace number,
@@ -1665,8 +1706,12 @@ Item {
         return idForIndex(want)
     }
 
-    readonly property bool isPCWorkspace: currentKey === "pc"
-    readonly property bool isUtilWorkspace: currentKey === "util"
+    // Role-based since T-080, so renaming a workspace cannot silently turn its
+    // behaviour off. Every consumer reads these flags rather than the key, so
+    // this definition is the only place that had to change — ~35 call sites
+    // across the shell were already going through them.
+    readonly property bool isPCWorkspace: currentRoleIs("desktop")
+    readonly property bool isUtilWorkspace: currentRoleIs("settings")
     // The 3-pane Claude/asciiquarium/shell workspace specifically, NOT the dev
     // scratch — both are type "terminal-layout" but only this one is built by
     // terminal-layout.sh.
@@ -1674,16 +1719,22 @@ Item {
     // ws7 scratch became this, and the 3-pane ws5 was dropped. Do not
     // reintroduce a second key-based terminal flag; `isTerminalWorkspace`
     // (type === "terminal-layout") is the general test, this is the key one.
-    readonly property bool isMainTerminalWorkspace: currentKey === "terminal"
+    // The role, not the key. `isTerminalWorkspace` above stays TYPE-based —
+    // "is this page a terminal layout" is genuinely a question about the page's
+    // type, whereas this one means "the terminal workspace", which is a role.
+    readonly property bool isMainTerminalWorkspace: currentRoleIs("terminal")
 
     readonly property bool isGridWorkspace: {
         const ws = currentWorkspaceConfig()
-        return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "apps" || ws.type === "app-launcher"))
+        // "apps" was tested here and in two other places and appears in no
+        // config; it was an alias for "app-launcher" that never shipped.
+        // Removed T-080 — a type that cannot occur is a branch nobody can test.
+        return !!(ws && (ws.type === "grid" || ws.type === "widgets" || ws.type === "app-launcher"))
     }
 
     function currentTileCount() {
         const ws = currentWorkspaceConfig()
-        if (isPCWorkspace || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+        if (isPCWorkspace || (ws && ws.type === "app-launcher")) {
             return appsCount
         }
         return (ws && ws.tiles) ? ws.tiles.length : 0
@@ -1897,7 +1948,7 @@ Item {
                 // making Down do nothing until the next reboot.
                 focusWindowTitleTimer.pendingTitle = "nuc-(dev-)?terminal"
                 focusWindowTitleTimer.restart()
-            } else if (isPCWorkspace || (ws && (ws.type === "apps" || ws.type === "app-launcher"))) {
+            } else if (isPCWorkspace || (ws && ws.type === "app-launcher")) {
                 // Down on the PC workspace means "take me into this screen".
                 // What that means depends on whether anything is running:
                 //

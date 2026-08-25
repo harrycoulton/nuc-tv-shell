@@ -67,7 +67,8 @@ def grab(name):
                 return src[i:j+1]
     sys.exit("FAIL: unbalanced braces extracting %s()" % name)
 
-names = ["indexForId", "idForIndex", "idForStep", "workspaceIdForKey", "homeWorkspaceId"]
+names = ["indexForId", "idForIndex", "idForStep", "workspaceIdForKey",
+         "workspaceIdForRole", "homeWorkspaceId"]
 io.open(sys.argv[2], "w", encoding="utf-8").write("\n\n".join(grab(n) for n in names))
 print("extracted: " + ", ".join(n + "()" for n in names))
 PY
@@ -152,7 +153,44 @@ cat <<'BODY'
         eq("single: left clamps to self", idForStep(-1), 5)
         eq("single: right clamps to self", idForStep(1), 5)
 
-        // ---- 5. activeWorkspace no longer in the list (config edited live). ----
+        // ---- 5. Roles: behaviour survives a rename and a reorder (T-080). ----
+        // Before roles, `key === "util"` gated the settings page, so renaming
+        // the workspace turned the settings page off and the VPN readout's jump
+        // landed nowhere. Nothing threw; the button just stopped working.
+        nav.workspaces = [
+            { id: 1, key: "media" },
+            { id: 4, key: "util",     role: "settings" },
+            { id: 5, key: "pc",       role: "desktop" },
+            { id: 6, key: "terminal", role: "terminal" }
+        ]
+        eq("roles: settings found", workspaceIdForRole("settings"), 4)
+        eq("roles: desktop found", workspaceIdForRole("desktop"), 5)
+        eq("roles: terminal found", workspaceIdForRole("terminal"), 6)
+        eq("roles: an absent role declines", workspaceIdForRole("nonesuch"), -1)
+        eq("roles: a page with no role is not matched", workspaceIdForRole(undefined), -1)
+
+        // Rename every key, keep the roles. Everything role-driven must hold.
+        nav.workspaces = [
+            { id: 1, key: "films" },
+            { id: 4, key: "preferences", role: "settings" },
+            { id: 5, key: "workbench",   role: "desktop" },
+            { id: 6, key: "console",     role: "terminal" }
+        ]
+        eq("renamed: settings still reachable", workspaceIdForRole("settings"), 4)
+        eq("renamed: desktop still reachable", workspaceIdForRole("desktop"), 5)
+        eq("renamed: the OLD key is now absent", workspaceIdForKey("util"), -1)
+
+        // Reordered as well — role lookup is a scan, not a position.
+        nav.workspaces = [
+            { id: 6, key: "console",     role: "terminal" },
+            { id: 4, key: "preferences", role: "settings" },
+            { id: 1, key: "films" },
+            { id: 5, key: "workbench",   role: "desktop" }
+        ]
+        eq("renamed+reordered: settings still 4", workspaceIdForRole("settings"), 4)
+        eq("renamed+reordered: terminal still 6", workspaceIdForRole("terminal"), 6)
+
+        // ---- 6. activeWorkspace no longer in the list (config edited live). ----
         // Declining is what lets syncWorkspace re-seed from Hyprland instead of
         // stepping away from a workspace that does not exist.
         nav.workspaces = [ { id: 1, key: "a" }, { id: 2, key: "b" } ]

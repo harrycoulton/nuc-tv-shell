@@ -174,7 +174,10 @@ Item {
         // the wrong page. Resolve the id from the stable key instead, and do
         // nothing if there is no util workspace rather than guessing.
         onClicked: {
-            if (indicator.nav.switchToKey("util") > 0) indicator.nav.returnToBar()
+            // By ROLE, not by key (T-080): this means "wherever the settings
+            // page lives", so renaming the util workspace cannot break it. It
+            // was already burnt once by a literal switchWorkspace(3).
+            if (indicator.nav.switchToRole("settings") > 0) indicator.nav.returnToBar()
         }
     }
 }

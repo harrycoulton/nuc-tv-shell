@@ -69,7 +69,7 @@ Item {
     readonly property bool displayedIsTerminal:
         !!(workspaceConfig && workspaceConfig.type === "terminal-layout")
     readonly property bool displayedIsUtil:
-        !!(workspaceConfig && workspaceConfig.key === "util")
+        !!(workspaceConfig && workspaceConfig.role === "settings")
 
     // Columns come from the DISPLAYED page's tile count, not nav.gridColumns
     // (which tracks the selected one). Otherwise a 4-tile page on its way out
