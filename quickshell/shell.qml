@@ -67,6 +67,11 @@ Scope {
         }
 
         function gotoWorkspace(id: int): string {
+            // Validate against the configured list, not a range (T-078). This
+            // is the harness the reorder gets tested through, so it has to
+            // refuse a bad id out loud rather than parking activeWorkspace on
+            // a workspace that does not exist.
+            if (nav.indexForId(id) < 0) return "no such workspace: " + id
             nav.switchWorkspace(id)
             return "ok: workspace " + id
         }

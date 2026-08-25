@@ -156,7 +156,34 @@ Item {
         path: Qt.resolvedUrl("../config.json")
         blockLoading: true
         watchChanges: true
-        onFileChanged: reloadConfigTimer.restart()
+
+        // ---- `reload()` is not optional (T-078) ----
+        //
+        // `watchChanges` makes this emit `fileChanged`; it does NOT refresh the
+        // cached content on its own. Without the explicit `reload()`, the
+        // `text()` inside reloadConfig() hands back the copy read at STARTUP,
+        // for the life of the process.
+        //
+        // This was silently broken and did not look broken, because the only
+        // thing that edited config.json was the util menu — and those paths go
+        // through setBackground()/setFont()/setAmbience(), which set the QML
+        // properties directly and write the file as a side effect. The live UI
+        // updated from the property write, never from the reload. So every
+        // section that has a mutator appeared to work, and the one part with no
+        // mutator — `workspaces` — could not be changed without restarting the
+        // shell.
+        //
+        // Caught by T-078's on-hardware test: the reorder was correct on disk,
+        // the new navigation code was correct, and the shell still walked the
+        // OLD order until it was restarted. Exactly hard rule 3 — the passing
+        // unit test was not evidence the shell behaved.
+        //
+        // `blockLoading: true` makes the reload synchronous, so the debounced
+        // reloadConfig() that follows sees the new content.
+        onFileChanged: {
+            configFile.reload()
+            reloadConfigTimer.restart()
+        }
     }
 
     // Master continuous GPU shader clock — ensures all background and glass shaders
@@ -746,7 +773,11 @@ Item {
             return
         }
 
-        if (wsId >= 1 && wsId <= nav.workspaces.length && nav.activeWorkspace !== wsId) {
+        // "Is this one of ours", not "is it in 1..count" (T-078). The range
+        // test assumed contiguous ids in array order; with order decoupled from
+        // id it would reject a perfectly valid workspace whose number happens
+        // to sit above the list length.
+        if (nav.indexForId(wsId) >= 0 && nav.activeWorkspace !== wsId) {
             console.log("Syncing activeWorkspace from Hyprland:", wsId)
             nav.activeWorkspace = wsId
             nav.focusedTile = 0
@@ -1166,7 +1197,10 @@ Item {
         if (!address) return
         // Fallback was a literal 6, from the order where that meant PC.
         const pcWs = workspaceIdForKey("pc")
-        const ws = (activeWorkspace > 0) ? activeWorkspace : (pcWs > 0 ? pcWs : 1)
+        // Last resort is the FIRST configured workspace, not a literal 1 — with
+        // ids decoupled from position (T-078) there is no guarantee a workspace
+        // numbered 1 exists at all.
+        const ws = (activeWorkspace > 0) ? activeWorkspace : (pcWs > 0 ? pcWs : homeWorkspaceId())
         wmToggleProcess.command = ["/home/camelandpigeon/nuc-tv-shell/system/window-manager.sh", "restore", address, String(ws)]
         wmToggleProcess.running = false
         wmToggleProcess.running = true
@@ -1590,6 +1624,47 @@ Item {
         return id
     }
 
+    // ---- Position vs identity (T-078) ----
+    //
+    // `id` used to mean three things at once: the Hyprland workspace number,
+    // the position in the bar, and the sort order. That is why reordering was
+    // a renumber, and a renumber is what silently desynced windowrules.lua —
+    // see T-077 for the full write-up.
+    //
+    // Split, the rule is: ORDER IS THE ARRAY POSITION. `id` is the Hyprland
+    // number and nothing else, stable for the life of the workspace. Ids no
+    // longer have to be contiguous, ascending, or 1-based, and NOTHING may do
+    // arithmetic on one to reach a neighbour. Everything that used to add or
+    // subtract goes through these two.
+    //
+    // Both return -1 rather than clamping, so a caller that has fallen out of
+    // step declines instead of jumping somewhere arbitrary — the same contract
+    // as workspaceIdForKey above, for the same reason.
+    function indexForId(id) {
+        const list = nav.workspaces || []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id) return i
+        }
+        return -1
+    }
+
+    function idForIndex(i) {
+        const list = nav.workspaces || []
+        if (i < 0 || i >= list.length) return -1
+        return list[i].id
+    }
+
+    // "The workspace n places along from where we are." The clamp lives here,
+    // once, instead of at every call site — and it clamps the INDEX, which is
+    // the thing that is genuinely bounded by the list.
+    function idForStep(delta) {
+        const here = indexForId(nav.activeWorkspace)
+        if (here < 0) return -1
+        const list = nav.workspaces || []
+        const want = Math.max(0, Math.min(list.length - 1, here + delta))
+        return idForIndex(want)
+    }
+
     readonly property bool isPCWorkspace: currentKey === "pc"
     readonly property bool isUtilWorkspace: currentKey === "util"
     // The 3-pane Claude/asciiquarium/shell workspace specifically, NOT the dev
@@ -1797,11 +1872,14 @@ Item {
 
     function handleSelectorKey(key) {
         if (key === Qt.Key_Left) {
-            switchWorkspace(Math.max(1, activeWorkspace - 1))
+            // Steps the POSITION, not the id (T-078). `activeWorkspace - 1`
+            // only ever worked because ids happened to be contiguous and in
+            // array order; it is what forced a reorder to be a renumber.
+            const prev = idForStep(-1)
+            if (prev > 0) switchWorkspace(prev)
         } else if (key === Qt.Key_Right) {
-            // Clamp to the LAST configured workspace, not a literal. Ids are
-            // contiguous and in array order (CLAUDE.md), so length is the top id.
-            switchWorkspace(Math.min(workspaces.length, activeWorkspace + 1))
+            const next = idForStep(1)
+            if (next > 0) switchWorkspace(next)
         } else if (key === Qt.Key_Down || key === Qt.Key_Return || key === Qt.Key_Enter) {
             if (soundMgr) soundMgr.playNavTick()
             const ws = currentWorkspaceConfig()
