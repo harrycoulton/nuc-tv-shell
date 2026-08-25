@@ -73,7 +73,9 @@
           "icon": "youtube",
           "launch": {
             "type": "kiosk",
-            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-youtube.sh"
+            "url": "https://www.youtube.com/tv",
+            "profile": "youtube",
+            "userAgent": "tv"
           },
           "match": [
             {
@@ -91,7 +93,8 @@
           "icon": "channel4",
           "launch": {
             "type": "kiosk",
-            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-channel4.sh"
+            "url": "https://www.channel4.com",
+            "profile": "channel4"
           },
           "match": [
             {
@@ -109,7 +112,9 @@
           "icon": "mubi",
           "launch": {
             "type": "kiosk",
-            "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mubi.sh"
+            "url": "https://mubi.com",
+            "profile": "mubi",
+            "vpnException": true
           },
           "match": [
             {

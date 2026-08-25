@@ -2073,14 +2073,61 @@ Item {
         }
     }
 
+    // ---- What a tile actually runs (T-081) ----
+    //
+    // `launch.type` decides how the command is built:
+    //   "app"    -> launch.command, verbatim. Anything with its own script or
+    //               a plain binary ("steam -bigpicture", "nicotine").
+    //   "kiosk"  -> apps/launch-kiosk.sh, assembled from url/profile/
+    //               userAgent/vpnException. No `command` field at all.
+    //
+    // Kiosk tiles used to each name their own launch-<service>.sh, which were
+    // the same Chromium flag block three times over. TWO OF THE THREE had
+    // silently rotted — a comment inside the backslash-continuation chain cut
+    // Mubi and Channel 4 off after four flags, so both opened a bare browser
+    // with no URL and no --kiosk. Building the command from data means a new
+    // service is a config entry and there is one flag block to keep right.
+    //
+    // The result is interpolated into `sh -c "setsid ... &"`, so every value
+    // that comes from config.json is single-quoted here. A URL with a shell
+    // metacharacter in it would otherwise run as a command — and after T-082
+    // these fields are typed in from the couch.
+    function shellQuote(v) {
+        return "'" + String(v).replace(/'/g, "'\\''") + "'"
+    }
+
+    function commandForTile(tile) {
+        if (!tile || !tile.launch) return ""
+        const L = tile.launch
+
+        if (L.type === "kiosk") {
+            if (!L.url || !L.profile) {
+                console.warn("commandForTile:", tile.id,
+                             "is a kiosk tile but is missing url or profile —",
+                             "refusing to launch a browser with no page.")
+                return ""
+            }
+            let cmd = "/home/camelandpigeon/nuc-tv-shell/apps/launch-kiosk.sh"
+                    + " --profile " + shellQuote(L.profile)
+                    + " --url " + shellQuote(L.url)
+            if (L.userAgent) cmd += " --user-agent " + shellQuote(L.userAgent)
+            if (L.vpnException) cmd += " --vpn-exception"
+            return cmd
+        }
+
+        return L.command || ""
+    }
+
+
     // ---- Launching (T-013) ----
     function launchFocusedTile() {
         if (soundMgr) soundMgr.playLaunch()
         const ws = currentWorkspaceConfig()
         if (!ws || !ws.tiles || !ws.tiles[focusedTile]) return
         const tile = ws.tiles[focusedTile]
-        if (!tile.launch || !tile.launch.command) return
-        console.log("launchFocusedTile:", tile.label, "->", tile.launch.command, "on ws:", activeWorkspace)
+        const command = commandForTile(tile)
+        if (!command) return
+        console.log("launchFocusedTile:", tile.label, "->", command, "on ws:", activeWorkspace)
 
         // Do NOT jump to "app_running" here. That unmaps the grid and steps the
         // bar aside immediately, but the app's window doesn't exist yet —
@@ -2120,7 +2167,7 @@ Item {
             // shell entirely.
             tileLaunchProcess.command = [
                 "sh", "-c",
-                "setsid " + tile.launch.command + " >/dev/null 2>&1 </dev/null &"
+                "setsid " + command + " >/dev/null 2>&1 </dev/null &"
             ]
             tileLaunchProcess.running = true
         } else {
@@ -2135,7 +2182,7 @@ Item {
             // SIGTERM so the outgoing app shuts down cleanly.
             console.log("launchFocusedTile: workspace not empty — closing existing app first")
             closeAppsOnActiveWorkspace()
-            pendingLaunchCommand = tile.launch.command
+            pendingLaunchCommand = command
             relaunchTimer.restart()
         }
     }

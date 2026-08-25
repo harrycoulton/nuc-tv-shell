@@ -777,7 +777,7 @@ the TV. Confirm the bar looks right from the couch.
 **Dependencies**: T-078.
 
 ---
-### [ ] T-081: One kiosk launcher instead of a script per streaming service
+### [U] T-081: One kiosk launcher instead of a script per streaming service
 
 Raised 2026-08-25. `apps/launch-youtube.sh`, `launch-channel4.sh` and
 `launch-mubi.sh` are the same Chromium flag block three times over. They differ
@@ -811,6 +811,82 @@ they are the rollback.
 still hardware-decoding. Mubi still gets its VPN exception. Then add a fourth
 service (ITVX — the icon is already in `quickshell/icons/`) with a config entry
 and no new script.
+
+**Built 2026-08-25.**
+
+🔴 **THIS TICKET FOUND A LIVE BUG. MUBI AND CHANNEL 4 WERE BOTH BROKEN.**
+
+Both scripts had an explanatory comment placed INSIDE the backslash-continuation
+chain:
+
+    --password-store=basic \
+    # 1, not 2. The 2 was chosen when ...
+    --force-device-scale-factor=1 \
+
+Line continuation joins the lines *before* the `#` is considered, so everything
+from the comment onward was cut off. Both launched Chromium with **four flags
+and no `--kiosk --app=<url>` at all** — a bare browser window, no page, no
+VA-API, no h264 extension, and a window class of plain `Chromium` that the
+placement rules could not match. Bash then tried to execute the remaining flags
+as commands. `bash -n` parses it happily and exits 0.
+
+Introduced by `7de99da` ("kiosk launchers back to scale factor 1"), which
+touched all three and only got away with it in `launch-youtube.sh`. Verified by
+running each script's chromium invocation against a fake binary: youtube 14
+args, channel4 **4**, mubi **4**.
+
+This is the ticket's own argument. Three copies of one flag block meant three
+chances to rot and no single place to notice.
+
+**What shipped**
+
+- `apps/launch-kiosk.sh` — one launcher, taking `--profile`, `--url`,
+  `--user-agent`, `--vpn-exception`. Builds the flags as an **array**, so no
+  comment can truncate it, and a missing `--url` or `--profile` is a hard error
+  rather than a bare browser window.
+- Kiosk tiles carry structured fields (`url`, `profile`, `userAgent`,
+  `vpnException`) and **no `command` at all**. `NavigationController`'s new
+  `commandForTile()` builds it — one function, two call sites.
+- `shellQuote()` on every value from config.json. The command is interpolated
+  into `sh -c "setsid … &"`, and after T-082 these fields are typed in from the
+  couch — a URL with a `;` in it would otherwise run as a command.
+
+⚠ **The profile paths are the user's logins.** `~/.config/chromium-{youtube,
+channel4,mubi,geforcenow}` exist and hold live sessions; deriving anything else
+signs them out of everything, recoverable only by typing credentials on a TV
+with a remote. Asserted in the test.
+
+⚠ The three old scripts are **kept as the rollback** and nothing references
+them. Delete them only once the user has signed in to all three post-change.
+
+**Test**: `system/testing/test-tile-launch.sh` — extracts `commandForTile()` and
+`shellQuote()` verbatim and runs them under Qt's JS engine, then feeds the
+generated command lines to a fake `chromium` and asserts the real argv: `--kiosk`
+present, the URL passed, the **pre-existing** profile directory, hardware decode
+on, injection quoted, and a URL-less kiosk refusing to launch. 30 assertions.
+
+Cross-checked: the new launcher's argv for YouTube is **identical** to the old
+`launch-youtube.sh` (the one script that still worked), order-insensitive diff.
+
+**Hardware verification**
+
+- **Channel 4** launched from its tile: class `chrome-www.channel4.com__-Default`
+  (so the placement regex matches), title "Channel 4 | Stream & Watch Live TV",
+  landed on ws 1, full 13-flag command line. **It could not do any of this
+  before** — it opened a blank browser.
+- **YouTube** launched: class `chrome-www.youtube.com__tv-Default`, title
+  "YouTube on TV" — the TV UI, which YouTube only serves to the spoofed TV user
+  agent, so the `--user-agent tv` path is confirmed end to end.
+
+⚠ **Mubi was NOT launched, deliberately.** `--vpn-exception` drops the NordVPN
+tunnel, which this agent session's own API traffic runs over — a transition
+risked killing the session mid-change for marginal extra proof, since Mubi's
+exact argv (including `--vpn-exception`) is asserted in the test and Channel 4
+exercised the identical code path. **Mubi is the one thing the user must test.**
+
+⚠ **Still [U]**: nobody has confirmed the services are still LOGGED IN, which is
+the risk that matters. Open all three. The ITVX fourth-service test is also
+outstanding.
 
 **Dependencies**: T-079 for the window rule half.
 
