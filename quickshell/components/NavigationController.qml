@@ -298,6 +298,74 @@ Item {
         nav.config = Object.assign({}, nav.config, { ambience: cur })
     }
 
+    // ---- Workspaces, written from the settings page (T-082) ----
+    //
+    // Same shape as setBackground/setFont/setAmbience: set the property AND
+    // save. That is not belt-and-braces — until T-078 the file watcher never
+    // refreshed the cached content at all, and the reason nobody noticed was
+    // precisely that every settings path updated the live UI from the property
+    // write rather than from re-reading the file.
+    //
+    // Then, unlike the other three, this has a SECOND half: the Hyprland side
+    // is generated from this list (T-079), and static Lua does not re-read
+    // itself. Without the regenerate-and-reload the bar would show the new
+    // order while windows kept landing by the old one — the exact desync this
+    // whole workstream exists to remove, only now reachable from a menu.
+    //
+    // Returns false, and changes nothing, when the list would strand the user.
+    function setWorkspaces(list) {
+        if (!list || list.length === 0) {
+            console.warn("setWorkspaces: refusing an empty workspace list")
+            return false
+        }
+        // Losing the settings page means losing the only way back to this menu
+        // on a machine driven by a remote with no keyboard shortcut out.
+        let hasSettings = false
+        const seen = {}
+        for (let i = 0; i < list.length; i++) {
+            const w = list[i]
+            if (!w || typeof w.id !== "number" || w.id < 1) {
+                console.warn("setWorkspaces: refusing, bad id on entry", i)
+                return false
+            }
+            if (seen[w.id]) {
+                console.warn("setWorkspaces: refusing, duplicate id", w.id)
+                return false
+            }
+            seen[w.id] = true
+            if (w.role === "settings") hasSettings = true
+        }
+        if (!hasSettings) {
+            console.warn("setWorkspaces: refusing — no workspace carries the",
+                         "settings role, so there would be no way back to this menu")
+            return false
+        }
+
+        nav.config = Object.assign({}, nav.config, { workspaces: list })
+        saveConfig()
+        applyWorkspacesProcess.running = false
+        applyWorkspacesProcess.running = true
+        return true
+    }
+
+    // Regenerate the Hyprland half and reload it. Deliberately NOT a shell
+    // restart: reload-shell.sh would tear down the very menu the user is
+    // standing in. `hyprctl reload` re-reads the config without restarting the
+    // compositor, so windows and the live terminal session survive it.
+    Process {
+        id: applyWorkspacesProcess
+        command: ["sh", "-c",
+                  "/home/camelandpigeon/nuc-tv-shell/system/generate-hyprland-workspaces.sh"
+                  + " && hyprctl reload"]
+        onExited: (code) => {
+            if (code !== 0)
+                console.warn("setWorkspaces: generate/reload failed with", code,
+                             "- the bar and the compositor may now disagree")
+            else
+                console.log("setWorkspaces: Hyprland regenerated and reloaded")
+        }
+    }
+
     function setFont(opts) {
         if (!opts) return
         if (opts.primary !== undefined) fontPrimary = opts.primary

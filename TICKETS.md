@@ -891,7 +891,7 @@ outstanding.
 **Dependencies**: T-079 for the window rule half.
 
 ---
-### [ ] T-082: Workspace editor in the Util settings menu
+### [U] T-082: Workspace editor in the Util settings menu
 
 Raised 2026-08-25. What the user actually asked for. Everything above exists to
 make this safe to build.
@@ -936,6 +936,78 @@ with no keyboard shortcut out. Guard both.
 **Acceptance**: from the couch, with the remote only — reorder two workspaces,
 add a tile to Gaming, change a workspace icon, and have all three survive a
 reboot with windows still landing on the right pages.
+
+**Built 2026-08-25.**
+
+`{ key: "workspaces", label: "Workspaces" }` in the SHELL group. Root lists the
+workspaces in bar order with their position and program count; each drills into
+Move up / Move down / Rename / Icon, then its programs, then "Add a program…".
+Tiles drill again into Move earlier / Move later / Remove (confirm-gated). All
+of it arrow-key only; rename uses the existing on-screen keyboard.
+
+- `nav.setWorkspaces()` follows the `setBackground`/`setFont`/`setAmbience`
+  shape — set the property AND save — then **regenerates the Hyprland side and
+  `hyprctl reload`s**. Without that second half the bar would show the new order
+  while windows kept landing by the old one: the exact desync this workstream
+  removed, now reachable from a menu. `hyprctl reload`, never
+  `reload-shell.sh` — the latter would tear down the menu the user is standing
+  in.
+- **Guards, all tested**: an empty list, a list with no `settings`-role
+  workspace, a duplicate id, a missing id and a zero id are each refused and
+  change nothing. Losing the settings page means losing the only way back on a
+  machine with no keyboard shortcut out.
+- **Ids are never renumbered** — the editor only ever reorders the array.
+- Icons are **scanned** from `quickshell/icons/` on entry to the section, not
+  listed in code; a fixed list would rot exactly like the `Theme.selectorIcon`
+  table T-080 deleted. A workspace whose icon has been deleted recovers to a
+  real one on the next press instead of sticking.
+- "Add a program" reads `DesktopEntries`, strips Exec field codes (`%U`, `%f`,
+  …) which arrive as literal arguments and stop some apps starting, and
+  deliberately writes **no `match` list** — the window class is not knowable
+  until the app has run once, and a guessed regex that silently matches nothing
+  is worse than none.
+- Only `type: "grid"` workspaces offer tile editing; settings/desktop/terminal
+  pages build their own contents.
+
+**Two bugs found while driving it**
+
+1. The trailing "Changes apply immediately" footer was a **cursor trap**.
+   Returning from a sub-page restored the remembered row index, which landed on
+   that unselectable footer, and `seekRow` only moves between selectable rows —
+   so Up and Down both did nothing and the page was stuck. Footer removed.
+2. The underlying cause was more general and **predates this ticket**:
+   `popPage()` restored `listReturnIndex` with only a length clamp, so any page
+   that reshaped while you were away (a tile removed, a device gone) could drop
+   the cursor on a header. Added `nearestSelectableRow()`, which searches
+   outward, and used it on both pop paths.
+
+**Test**: `system/testing/test-workspace-editor.sh` — extracts
+`nav.setWorkspaces()` and the nine editor helpers verbatim and runs them under
+Qt's JS engine against a stub nav. 44 assertions covering reordering, the
+no-renumbering invariant, every guard, tile move/remove, add-a-program
+(slugging, dedupe, no invented match), rename leaving key and role alone, and
+icon cycling including a vanished icon.
+
+**Hardware verification** — driven through the real menu over IPC, on the live
+shell:
+
+- Focused Gaming, activated **Move up**. `config.json` became
+  `[1 Media, 3 Gaming, 2 Audio, …]` — **ids untouched** — the generator ran on
+  its own, `workspaces_generated.lua` became `WORKSPACE_IDS = { 1, 3, 2, 4, 5, 6 }`,
+  Hyprland reloaded, and the shell's bar then walked 1 → 3 → 2 → 4.
+- **Move down** put it back. `--check` reports the generated file up to date,
+  `hyprctl configerrors` clean, `config.json` byte-identical to the pre-test
+  backup. Hyprland's PID never changed.
+
+⚠ **Still [U]**, and this one genuinely needs the couch: everything above was
+IPC, and the acceptance criterion is explicitly "with the remote only". Also
+untested: survival across a **reboot**, and adding a program end-to-end (the
+add path is unit-tested but no added tile has been launched).
+
+**Deliberately not built**: adding or deleting a WORKSPACE from the menu, and
+show/hide. Reordering, renaming, icons and programs are what the user asked
+for; creating a workspace also needs an id allocator and a type picker, and
+deleting one needs to decide what happens to its windows. Worth its own ticket.
 
 **Dependencies**: T-078, T-079. T-080 and T-081 make it better but do not block.
 

@@ -94,6 +94,7 @@ Item {
         { key: "__hShell",  label: "Shell",        header: true },
         { key: "wallpaper", label: "Wallpaper" },
         { key: "typography", label: "Typography" },
+        { key: "workspaces", label: "Workspaces" },
         { key: "vpn",       label: "VPN" },
         { key: "system",    label: "System" },
         { key: "power",     label: "Power" }
@@ -175,7 +176,8 @@ Item {
     // state. `volume` is native Pipewire and `wallpaper`/`typography`/`ambience` reads nav directly,
     // so all are correct on the first frame.
     readonly property bool sectionNeedsBackend:
-        section !== "volume" && section !== "wallpaper" && section !== "typography" && section !== "ambience"
+        section !== "volume" && section !== "wallpaper" && section !== "typography"
+        && section !== "ambience" && section !== "workspaces"
 
     // ---- Audio: native, live ----
     PwObjectTracker {
@@ -494,6 +496,10 @@ Item {
             if (nav) { applyAmbienceAction(action); nav.saveConfig() }
             return
         }
+        // Workspaces are handled entirely in activateRow — every one of its
+        // actions rewrites the list and commits through nav.setWorkspaces(),
+        // which has its own guards. Nothing here reaches settings.sh.
+        if (section === "workspaces") return
 
         // One action at a time. Writing `running = false` over a live process
         // re-emits `exited`, whose handler clears `busy` — so a second action
@@ -521,6 +527,13 @@ Item {
     // a notice about a row you are no longer on.
     onSectionChanged: {
         rowIndex = 0; disarm(); notice = ""
+        // Rescan on entry rather than once at startup: an icon dropped into
+        // quickshell/icons/ while the shell is running should appear without a
+        // restart, which is the complaint T-080 existed to fix.
+        if (section === "workspaces") {
+            iconScanProc.running = false
+            iconScanProc.running = true
+        }
         // Only blank the page if there is genuinely nothing cached for the
         // section being entered — otherwise show the last known state and let
         // refresh() update it underneath.
@@ -532,6 +545,10 @@ Item {
     onColumnChanged: { disarm(); notice = ""; publishCursor() }
     onRowIndexChanged: { disarm(); notice = ""; publishCursor() }
     onVisibleChanged: if (visible) { refresh(); prefetchAll() }
+    // Rescan on every entry to the section rather than once at startup: an icon
+    // dropped into quickshell/icons/ while the shell is running should show up
+    // without a restart, which is the whole complaint T-080 was about.
+
     Component.onCompleted: { refresh(); publishCursor() }
 
     // Keep slow-changing sections refreshed while open. Wallpaper, typography, and
@@ -542,6 +559,7 @@ Item {
         running: root.visible && root.busy === ""
                  && root.section !== "volume" && root.section !== "power"
                  && root.section !== "wallpaper" && root.section !== "typography"
+                 && root.section !== "workspaces"
                  && root.section !== "ambience"
         repeat: true
         onTriggered: root.refresh()
@@ -571,8 +589,45 @@ Item {
             const out = [{ label: selectedItem ? selectedItem.label : "", kind: "header",
                            value: "", action: "" }]
             for (const a of acts) {
-                out.push({ kind: "action", label: a.label, value: "",
+                // `kind` and `value` pass through when the action supplies them
+                // (T-082 needs headers and current-value readouts inside an
+                // item page); everything that came before omits both and still
+                // gets the old {kind:"action", value:""}.
+                out.push({ kind: a.kind || "action", label: a.label,
+                           value: a.value !== undefined ? a.value : "",
                            action: a.action, arg: a.arg, confirm: a.confirm === true })
+            }
+            return out
+        }
+
+        // ---- Workspace editor pages (T-082) ----
+        if (panelPage === "wsTile") {
+            const list = (n && n.workspaces) ? n.workspaces : []
+            const wi = wsIndexById(list, selectedItem ? selectedItem.arg : -1)
+            const tiles = (wi >= 0 && list[wi].tiles) ? list[wi].tiles : []
+            const t = tiles[selectedTileIndex]
+            if (!t) return [{ label: "That program is gone", kind: "header", value: "", action: "" }]
+            return [
+                { label: t.label || t.id, kind: "header", value: "", action: "" },
+                { kind: "action", label: "Move earlier", value: selectedTileIndex === 0 ? "first" : "",
+                  action: "__tileUp" },
+                { kind: "action", label: "Move later",
+                  value: selectedTileIndex === tiles.length - 1 ? "last" : "", action: "__tileDown" },
+                { kind: "action", label: "Remove from this workspace", value: "",
+                  action: "__tileRemove", confirm: true }
+            ]
+        }
+
+        if (panelPage === "wsApps") {
+            const apps = appChoices
+            const out = [{ label: "Add a program", kind: "header", value: "", action: "" }]
+            if (!apps.length) {
+                out.push({ label: "No applications found", kind: "header", value: "", action: "" })
+                return out
+            }
+            for (let i = 0; i < apps.length; i++) {
+                out.push({ kind: "app", label: apps[i].name, value: "",
+                           action: "__addApp", arg: i })
             }
             return out
         }
@@ -674,6 +729,26 @@ Item {
                 )
             } else {
                 out.push({ label: "Image file", value: "dunes.jpg", action: "" })
+            }
+            return out
+        }
+        case "workspaces": {
+            const list = (n && n.workspaces) ? n.workspaces : []
+            const out = [{ label: "Order", kind: "header", value: "", action: "" }]
+            for (let i = 0; i < list.length; i++) {
+                const w = list[i]
+                const count = (w.tiles || []).length
+                // The POSITION is what this page edits, so it is what the row
+                // shows. The Hyprland id is deliberately not surfaced — it is
+                // plumbing, and showing it would invite someone to "fix" it.
+                out.push({
+                    kind: "workspace",
+                    label: w.label || w.key,
+                    value: (i + 1) + " · " + (w.type === "grid"
+                              ? (count + (count === 1 ? " program" : " programs"))
+                              : w.type),
+                    action: "__item", arg: w.id
+                })
             }
             return out
         }
@@ -905,6 +980,23 @@ Item {
         return 0
     }
 
+    // Coming back from a sub-page restores the row you left from, but the page
+    // underneath may have RESHAPED while you were away — a tile removed, a
+    // workspace moved — so the remembered index can now land on a header or
+    // past the end. Both leave the cursor somewhere Up/Down cannot escape,
+    // because seekRow only moves between selectable rows and returns `from`
+    // when there is nowhere to go. Search outward from the remembered spot.
+    function nearestSelectableRow(want) {
+        if (rows.length === 0) return 0
+        const start = Math.max(0, Math.min(want, rows.length - 1))
+        if (isSelectable(start)) return start
+        for (let d = 1; d < rows.length; d++) {
+            if (start - d >= 0 && isSelectable(start - d)) return start - d
+            if (start + d < rows.length && isSelectable(start + d)) return start + d
+        }
+        return firstSelectableRow()
+    }
+
     // ---- Per-item actions (column 2) ----
     //
     // Selecting a network or a device used to DO the one thing the row was
@@ -920,6 +1012,36 @@ Item {
     function itemActionsFor(it) {
         if (!it) return []
         const out = []
+
+        if (it.kind === "workspace") {
+            const list = (nav && nav.workspaces) ? nav.workspaces : []
+            const i = wsIndexById(list, it.arg)
+            if (i < 0) return []
+            const w = list[i]
+            const tiles = w.tiles || []
+            const out = []
+            out.push({ label: "Move up",   action: "__wsUp",
+                       value: i === 0 ? "first" : "" })
+            out.push({ label: "Move down", action: "__wsDown",
+                       value: i === list.length - 1 ? "last" : "" })
+            out.push({ label: "Rename",    action: "__wsRename", value: w.label || "" })
+            out.push({ label: "Icon",      action: "__wsIcon",   value: iconLabel(w.icon) })
+
+            // Only grid workspaces hold tiles. The settings, desktop and
+            // terminal pages build their own contents, so offering to add a
+            // program to one would promise something that cannot happen.
+            if (w.type === "grid") {
+                out.push({ label: "Programs", kind: "header" })
+                for (let t = 0; t < tiles.length; t++) {
+                    out.push({ label: tiles[t].label || tiles[t].id,
+                               action: "__wsTile", arg: t, value: String(t + 1) })
+                }
+                if (!tiles.length)
+                    out.push({ label: "None yet", kind: "header" })
+                out.push({ label: "Add a program…", action: "__wsApps" })
+            }
+            return out
+        }
 
         if (it.kind === "network") {
             if (it.value === "connected") {
@@ -969,6 +1091,173 @@ Item {
         return []
     }
 
+    // ---- Workspace editor (T-082) ----
+    //
+    // The whole point of T-077..T-081 was to make this safe to build: order is
+    // the array position, ids are never renumbered, the Hyprland side is
+    // generated, and behaviour hangs off `role` rather than a name. So this
+    // page only ever REORDERS the array and edits labels/icons/tiles — it never
+    // touches an id, and it never has to know a Hyprland workspace number.
+    //
+    // Every mutation goes through commitWorkspaces(), which is the only writer.
+
+    property int selectedTileIndex: -1
+
+    // Icons are SCANNED, not listed here — a fixed list would rot the moment
+    // someone drops a new svg in, which is the same class of mistake as the
+    // Theme.selectorIcon table T-080 deleted.
+    property var iconChoices: []
+
+    Process {
+        id: iconScanProc
+        command: ["sh", "-c",
+                  "cd /home/camelandpigeon/nuc-tv-shell/quickshell && "
+                  + "find icons -maxdepth 2 \\( -name '*.svg' -o -name '*.png' \\) | sort"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const list = String(text).trim().split("\n").filter(x => x.length > 0)
+                root.iconChoices = list
+                console.log("UtilWorkspace: scanned", list.length, "icons")
+            }
+        }
+    }
+
+    function iconLabel(path) {
+        if (!path) return "none"
+        const base = String(path).split("/").pop()
+        return base.replace(/\.(png|svg|jpe?g|webp)$/i, "")
+    }
+
+    // A deep copy, always. nav.workspaces is the live config object; mutating
+    // it in place would change what is on screen before the guards in
+    // setWorkspaces() have had a chance to refuse the edit.
+    function wsListCopy() {
+        const list = (nav && nav.workspaces) ? nav.workspaces : []
+        return JSON.parse(JSON.stringify(list))
+    }
+
+    function wsIndexById(list, id) {
+        for (let i = 0; i < list.length; i++) if (list[i].id === id) return i
+        return -1
+    }
+
+    function commitWorkspaces(list) {
+        if (!nav) return false
+        const ok = nav.setWorkspaces(list)
+        if (!ok) notice = "That change was refused — it would leave no way back here"
+        return ok
+    }
+
+    // Move a workspace, or a tile within one, by one position. `delta` is -1/+1.
+    function moveWorkspace(id, delta) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, id)
+        if (i < 0) return
+        const j = i + delta
+        if (j < 0 || j >= list.length) { notice = delta < 0 ? "Already first" : "Already last"; return }
+        const w = list[i]
+        list.splice(i, 1)
+        list.splice(j, 0, w)
+        commitWorkspaces(list)
+    }
+
+    function moveTile(wsId, tileIndex, delta) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, wsId)
+        if (i < 0) return
+        const tiles = list[i].tiles || []
+        const j = tileIndex + delta
+        if (j < 0 || j >= tiles.length) { notice = delta < 0 ? "Already first" : "Already last"; return }
+        const t = tiles[tileIndex]
+        tiles.splice(tileIndex, 1)
+        tiles.splice(j, 0, t)
+        list[i].tiles = tiles
+        if (commitWorkspaces(list)) selectedTileIndex = j
+    }
+
+    function removeTile(wsId, tileIndex) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, wsId)
+        if (i < 0) return
+        const tiles = list[i].tiles || []
+        if (tileIndex < 0 || tileIndex >= tiles.length) return
+        tiles.splice(tileIndex, 1)
+        list[i].tiles = tiles
+        commitWorkspaces(list)
+    }
+
+    function renameWorkspace(id, label) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, id)
+        if (i < 0) return
+        list[i].label = label
+        commitWorkspaces(list)
+    }
+
+    function cycleWorkspaceIcon(id) {
+        if (!iconChoices.length) { notice = "No icons found"; return }
+        const list = wsListCopy()
+        const i = wsIndexById(list, id)
+        if (i < 0) return
+        const cur = iconChoices.indexOf(list[i].icon || "")
+        list[i].icon = iconChoices[(cur + 1) % iconChoices.length]
+        commitWorkspaces(list)
+    }
+
+    // Adding a program from the desktop-entry scan. The tile gets NO `match`
+    // list: we do not know the window class until the app has run once, and a
+    // guessed regex that silently matches nothing is worse than none — the
+    // window then simply opens on the workspace that launched it.
+    function addTileFromEntry(wsId, entry) {
+        if (!entry) return
+        const list = wsListCopy()
+        const i = wsIndexById(list, wsId)
+        if (i < 0) return
+        const id = String(entry.id || entry.name || "app").replace(/\.desktop$/, "")
+                     .replace(/[^A-Za-z0-9_-]/g, "-").toLowerCase()
+        const tiles = list[i].tiles || []
+        if (tiles.some(t => t.id === id)) { notice = "Already on this workspace"; return }
+        tiles.push({
+            id: id,
+            label: entry.name || id,
+            icon: "",                       // falls back to the tile placeholder
+            launch: { type: "app", command: entry.command }
+        })
+        list[i].tiles = tiles
+        if (commitWorkspaces(list)) notice = "Added " + (entry.name || id)
+    }
+
+    // The installed applications, same source PCWorkspace uses. Filtered and
+    // sorted here rather than reused from there because that file is dead
+    // (rofi replaced it) and reaching into it would resurrect a dependency.
+    readonly property var appChoices: {
+        const raw = DesktopEntries.applications.values || []
+        const out = []
+        for (let i = 0; i < raw.length; i++) {
+            const a = raw[i]
+            if (!a || a.noDisplay) continue
+            if (!a.name || a.name.trim().length === 0) continue
+            if (a.id && (a.id.includes("url-handler") || a.id.includes("open-with"))) continue
+            // A DesktopEntry exposes `command` (an argv array) and/or
+            // `execString` (the raw Exec line). The tile stores a SHELL string,
+            // because that is what commandForTile hands to `sh -c`.
+            //
+            // ⚠ Strip the Exec field codes. %U %f %i %c %k are placeholders the
+            // spec says the launcher substitutes; passed through verbatim they
+            // arrive as literal arguments and some apps refuse to start, which
+            // would look like "the tile does nothing".
+            let cmd = ""
+            if (a.execString && a.execString.length) cmd = a.execString
+            else if (a.command && a.command.length) cmd = a.command.join(" ")
+            else continue
+            cmd = cmd.replace(/%[UufFikcDdNnvm]/g, "").replace(/\s+/g, " ").trim()
+            if (!cmd.length) continue
+            out.push({ id: a.id || "", name: a.name, command: cmd })
+        }
+        out.sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: "base" }))
+        return out
+    }
+
     // ---- Page stack ----
     function pushPage(page) {
         if (page === "list") listReturnIndex = 0
@@ -979,11 +1268,20 @@ Item {
 
     function popPage() {
         disarm()
+        // Both editor sub-pages sit UNDER an item page (the selected
+        // workspace), so they pop back to it rather than to the section root —
+        // and selectedItem must survive, or the item page has nothing to show.
+        if (panelPage === "wsTile" || panelPage === "wsApps") {
+            panelPage = "item"
+            selectedTileIndex = -1
+            Qt.callLater(() => { rowIndex = nearestSelectableRow(listReturnIndex) })
+            return true
+        }
         if (panelPage === "item") {
             panelPage = itemReturnPage
             selectedItem = null
             // Back to the device you were looking at, not the top of the list.
-            Qt.callLater(() => { rowIndex = Math.min(listReturnIndex, Math.max(0, rows.length - 1)) })
+            Qt.callLater(() => { rowIndex = nearestSelectableRow(listReturnIndex) })
             return true
         }
         if (panelPage === "list" || panelPage === "scan") {
@@ -997,6 +1295,7 @@ Item {
     // Changing category always returns to that section's root.
     function resetPages() {
         panelPage = ""; selectedItem = null; listReturnIndex = 0; itemReturnPage = "list"
+        selectedTileIndex = -1
     }
 
     // ---- The confirm gate ----    // ---- The confirm gate ----
@@ -1061,6 +1360,55 @@ Item {
             pendingSsid = r.arg
             keyboard.reset()
             keyboardOpen = true
+            return
+        }
+
+        // ---- Workspace editor (T-082) ----
+        // None of these reach settings.sh; they rewrite the list and commit.
+        if (r.action === "__wsUp")   { disarm(); moveWorkspace(selectedItem.arg, -1); return }
+        if (r.action === "__wsDown") { disarm(); moveWorkspace(selectedItem.arg,  1); return }
+        if (r.action === "__wsIcon") { disarm(); cycleWorkspaceIcon(selectedItem.arg); return }
+
+        if (r.action === "__wsRename") {
+            disarm()
+            kbMode = "wsRename"
+            kbTarget = String(selectedItem.arg)
+            kbSubject = r.value || ""
+            keyboard.reset()
+            keyboardOpen = true
+            return
+        }
+
+        if (r.action === "__wsTile") {
+            disarm()
+            listReturnIndex = rowIndex
+            selectedTileIndex = r.arg
+            pushPage("wsTile")
+            return
+        }
+
+        if (r.action === "__wsApps") {
+            disarm()
+            listReturnIndex = rowIndex
+            pushPage("wsApps")
+            return
+        }
+
+        if (r.action === "__tileUp")   { disarm(); moveTile(selectedItem.arg, selectedTileIndex, -1); return }
+        if (r.action === "__tileDown") { disarm(); moveTile(selectedItem.arg, selectedTileIndex,  1); return }
+
+        if (r.action === "__tileRemove") {
+            if (armed !== r.action) { armed = r.action; armTimer.restart(); return }
+            disarm()
+            removeTile(selectedItem.arg, selectedTileIndex)
+            popPage()
+            return
+        }
+
+        if (r.action === "__addApp") {
+            disarm()
+            addTileFromEntry(selectedItem.arg, appChoices[r.arg])
+            popPage()
             return
         }
 
@@ -2006,8 +2354,9 @@ Item {
             id: kbTitle
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.contentTop
-            text: root.kbMode === "rename" ? ("Rename " + root.kbSubject)
-                                            : ("Join " + root.kbSubject)
+            text: root.kbMode === "wsRename" ? ("Rename " + root.kbSubject)
+                  : root.kbMode === "rename"  ? ("Rename " + root.kbSubject)
+                                              : ("Join " + root.kbSubject)
             color: Theme.bone
             font.family: Theme.fontPrimary
             font.pixelSize: Theme.sf(52)
@@ -2018,14 +2367,23 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: kbTitle.y + Theme.sf(96)
             width: Math.min(parent.width - 2 * root.padX, Theme.sf(1900))
-            prompt: root.kbMode === "rename" ? "new name" : "password"
-            doneLabel: root.kbMode === "rename" ? "rename" : "connect"
+            prompt: (root.kbMode === "rename" || root.kbMode === "wsRename")
+                    ? "new name" : "password"
+            doneLabel: (root.kbMode === "rename" || root.kbMode === "wsRename")
+                       ? "rename" : "connect"
 
             onAccepted: (value) => {
                 root.keyboardOpen = false
                 if (value.length === 0) {
-                    root.notice = root.kbMode === "rename" ? "No name entered"
-                                                           : "No password entered"
+                    root.notice = (root.kbMode === "rename" || root.kbMode === "wsRename")
+                                  ? "No name entered" : "No password entered"
+                    return
+                }
+                // A workspace rename is local — it never touches settings.sh,
+                // and it must NOT pop the page: the user is standing in the
+                // workspace's own menu and expects to still be there.
+                if (root.kbMode === "wsRename") {
+                    root.renameWorkspace(Number(root.kbTarget), value)
                     return
                 }
                 // Both of these carry a SECOND argument to the backend, which
