@@ -34,160 +34,84 @@
 -- Hyprland version adds support, verify it with a throwaway window first —
 -- silent no-ops are the failure mode.
 --
--- Maps apps to their designated workspaces per CLAUDE.md architecture:
---   Workspace 1: Media (Kodi, Chromium kiosk YouTube/Channel 4/Mubi)
---   Workspace 2: Audio (Mixxx, Nicotine+)
---   Workspace 3: Gaming (Steam, Steam Big Picture, games, PCSX2, Dolphin,
---                GeForce NOW)
---   Workspace 4: Util (settings menu, no windows of its own)
---   Workspace 5: PC (Apps & desktop mode, normal tiling/floating)
---   Workspace 6: Terminal (one kitty, spawned by autostart.lua)
+-- ---- WORKSPACE PLACEMENT IS NOT IN THIS FILE ANY MORE (T-079) ----
 --
--- Reordered 2026-08-20 (T-064): Util 6->4, PC 4->5, and the 3-pane Terminal
--- workspace that was 5 is gone — the ws7 "dev" scratch took its key and moved
--- to the end. NOTE that no rule below targets 4, 5 or 6: Util has no windows,
--- and PC/Terminal windows are placed by the workspace they are launched from,
--- not by class. That is why this reorder touches only this comment — but the
--- comment is load-bearing, it is the only map of the numbering in this file.
--- If these numbers change again they must move in lockstep with
--- quickshell/config.json and hyprland/config/variables.lua.
-
-------------------------------------------
--- Workspace 1: Media
-------------------------------------------
--- Kodi
--- Class confirmed live on-hardware 2026-08-14 via `hyprctl clients`:
--- class == initialClass == "Kodi" (exact, native Wayland, not XWayland).
--- Fullscreen comes from `kodi -fs` in apps/launch-kodi.sh, NOT from here —
--- see the header. An earlier `fullscreen_state = 2` on this rule was believed
--- to have fixed a race where Kodi tiled at 3838x1858 under the bar; that was
--- a misattribution, the property never did anything and Kodi was fullscreen
--- purely because of its own flag. If the tiling race recurs, fix it on the
--- Kodi side, not here.
-hl.window_rule({
-    match = { class = "^([Kk]odi.*)$" },
-    workspace = "1",
-})
-
--- Chromium kiosk web apps (YouTube TV, Channel 4, Mubi)
--- Fullscreen comes from `--kiosk` in apps/launch-*.sh.
-hl.window_rule({
-    match = { class = "^(chrome-www\\.youtube\\.com.*|chrome-www\\.channel4\\.com.*|chrome-mubi\\.com.*)$" },
-    workspace = "1",
-})
-
--- Fallback match for Chromium kiosk by window title
-hl.window_rule({
-    match = {
-        class = "^(Chromium|chromium.*|google-chrome)$",
-        title = "^(YouTube.*|Channel 4.*|MUBI.*|Mubi.*)$",
-    },
-    workspace = "1",
-})
-
-------------------------------------------
--- Workspace 2: Audio (formerly "DJ")
-------------------------------------------
--- Mixxx (DJ mixing software)
--- RE-CONFIRMED live 2026-08-16: class == initialClass == "org.mixxx.Mixxx",
--- native Wayland. Worth having checked, because the DESKTOP FILE disagrees:
--- /usr/share/applications/org.mixxx.Mixxx.desktop declares
--- `StartupWMClass=org.mixxx.mixxx`, all lowercase, which would NOT match the
--- regex below (class matching here is a real regex and case-sensitive). The
--- desktop hint is simply wrong/differently-cased; the live window is what the
--- compositor matches on, and it is capital-M. Do not "fix" this rule to
--- lowercase on the strength of the .desktop file.
--- CONFIRMED live on-hardware 2026-08-14 — and it uses TWO distinct classes:
---   main window        class = "org.mixxx.Mixxx"  title "Mixxx"
---   first-run/dialogs  class = "mixxx"            e.g. "Choose music library
---                                                 directory" (lowercase!)
--- Both are matched below so dialogs land on ws2 alongside the main window.
--- Fullscreen comes from `mixxx --full-screen` in apps/launch-mixxx.sh, which
--- correctly applies to the main window only and leaves dialogs alone — the
--- outcome the old (non-functional) title-scoped fullscreen rule was aiming for.
-hl.window_rule({
-    match = { class = "^(org\\.mixxx\\.Mixxx|mixxx)$" },
-    workspace = "2",
-})
-
--- Nicotine+ (Soulseek client)
--- CONFIRMED live 2026-08-16: class == initialClass == "org.nicotine_plus.Nicotine",
--- native Wayland (xwayland: false). The lowercase "nicotine" alternative has
--- never been observed and is kept only as a cheap safety net.
-hl.window_rule({
-    match = { class = "^(org\\.nicotine_plus\\.Nicotine|nicotine)$" },
-    workspace = "2",
-})
-
-------------------------------------------
--- Workspace 3: Gaming (was workspace 4 before the 2026-08-15 reorder)
-------------------------------------------
--- Steam / Games / Gamescope
-local gamingApps = "^(steam|steamwebhelper|steam_app.*|gamescope)$"
-
-hl.window_rule({
-    match = { class = gamingApps },
-    workspace = "3",
-})
-
--- PCSX2 (PS2 emulator, Flatpak net.pcsx2.PCSX2) and Dolphin (GC/Wii
--- emulator, native package dolphin-emu — NOT /usr/bin/dolphin, that's KDE's
--- file manager). Classes CONFIRMED live on-hardware 2026-08-15 via
--- `hyprctl clients`, same as Kodi's Flatpak reporting "Kodi" rather than its
--- Flatpak app id: PCSX2-Qt's window is lowercase "pcsx2-qt" (xwayland:
--- false), Dolphin's is "dolphin-emu" (xwayland: true, unlike native Kodi).
--- GOTCHA hit while writing this rule: `match.class` here is a real regex
--- (see `\\.` used for a literal dot elsewhere in this file), NOT a Lua
--- pattern — a first attempt at `pcsx2%-qt` (Lua-pattern-style hyphen escape)
--- silently matched nothing and the window sat on the launching workspace
--- with no error anywhere (`hyprctl configerrors` stayed clean, same silent
--- failure shape as the fullscreen properties above). A literal `-` needs no
--- escaping in regex outside a character class — just write `-`.
-local emulatorApps = "^(pcsx2-qt.*|dolphin-emu.*)$"
-
-hl.window_rule({
-    match = { class = emulatorApps },
-    workspace = "3",
-})
-
--- GeForce NOW (apps/launch-geforcenow.sh, NVIDIA's official Flatpak
--- `com.nvidia.geforcenow`, a CEF/Chromium-Embedded-Framework app — not a
--- browser kiosk). UNVERIFIED live, same as the emulatorApps note above:
--- neither the Flatpak app id nor its binary name (`GeForceNOW`) is
--- guaranteed to be the live window class Hyprland reports — Kodi's Flatpak
--- reports plain "Kodi", PCSX2's reports "pcsx2-qt", not their Flatpak ids,
--- so this is a best guess pending an actual `hyprctl clients` check. The
--- title fallback below is the safety net if the class guess is wrong.
-local geforceNowApp = "^([Gg]e[Ff]orce[Nn][Oo][Ww].*)$"
-
-hl.window_rule({
-    match = { class = geforceNowApp },
-    workspace = "3",
-})
-
-hl.window_rule({
-    match = { title = "^(GeForce NOW.*)$" },
-    workspace = "3",
-})
-
--- No fullscreen rules here — see the header, they don't work on this build.
--- Steam Big Picture fullscreens itself via `steam -bigpicture`, and games
--- generally set their own fullscreen. PCSX2/Dolphin fullscreen comes from
--- their own launch flags in apps/launch-pcsx2.sh and apps/launch-dolphin.sh.
+-- The per-app "this class goes to workspace N" rules are GENERATED into
+-- config/workspaces_generated.lua from each tile's `match` list in
+-- quickshell/config.json. A tile's window lands on the workspace the tile sits
+-- on, so the placement and the launcher are now one fact in one place.
 --
--- Steam CONFIRMED live 2026-08-16 (T-007), which is what this comment used to
--- say was still outstanding: class == initialClass == "steam", and
--- **xwayland: true** — unlike Kodi, Mixxx and Nicotine+, which are all native
--- Wayland. The `^(steam|...)$` regex above matches it.
+-- They were removed from here because they keyed by NUMBER while config.json
+-- keyed by position, which made a reorder a renumber and a missed renumber a
+-- silent misplacement. See T-077.
 --
--- `steamwebhelper` was NOT observed, because Steam was not signed in — the only
--- window it mapped was the "Sign in to Steam" dialog, also class "steam". The
--- helper windows appear once logged in, so that alternative in the regex stays
--- as a safety net rather than something verified. Re-check after a login if a
--- Steam window ever escapes to the wrong workspace.
+-- To move an app to a different page: move its TILE in quickshell/config.json,
+-- then run ./system/generate-hyprland-workspaces.sh. Do not re-add a workspace
+-- rule here — it would be a second opinion on the same question, which is
+-- exactly what went wrong before.
 --
--- `steam_app.*` and `gamescope` remain unverified — they need an actual game
--- running, which needs the login first.
+-- Everything below is placement-independent and stays hand-maintained: the
+-- Steam popup floats, the modal dialog list, and suppress-maximize.
+--
+--
+-- ---- WHAT WE KNOW ABOUT THESE WINDOW CLASSES ----
+--
+-- The regexes moved to config.json, but the evidence for them did not, and it
+-- is the expensive part. Each was confirmed live via `hyprctl clients` on the
+-- date given. Do not "tidy" a regex in config.json without re-checking against
+-- a real window — every failure mode in this file is silent.
+--
+-- Kodi — 2026-08-14. class == initialClass == "Kodi", exact, native Wayland
+--   (not XWayland). The Flatpak reports plain "Kodi", NOT its Flatpak app id.
+--   Fullscreen comes from `kodi -fs`; an old `fullscreen_state = 2` on this
+--   rule was believed to have fixed a tiling race and never did anything —
+--   Kodi was fullscreen purely because of its own flag.
+--
+-- Chromium kiosks — class is derived from the URL, e.g.
+--   "chrome-www.youtube.com". The title-based fallbacks exist because that
+--   derivation is not guaranteed; each kiosk tile carries both. Fullscreen
+--   comes from `--kiosk`.
+--
+-- Mixxx — 2026-08-16, re-confirmed. class == initialClass == "org.mixxx.Mixxx",
+--   native Wayland, capital M. ⚠ The DESKTOP FILE DISAGREES:
+--   /usr/share/applications/org.mixxx.Mixxx.desktop declares
+--   `StartupWMClass=org.mixxx.mixxx`, all lowercase, which would NOT match —
+--   class matching is a real regex and case-sensitive. The desktop hint is
+--   simply wrong. Do not "fix" the regex to lowercase on its strength.
+--   It also uses TWO classes: the main window is "org.mixxx.Mixxx", while
+--   first-run dialogs are lowercase "mixxx" (e.g. "Choose music library
+--   directory"). Both are in the tile's regex so dialogs follow the app.
+--
+-- Nicotine+ — 2026-08-16. class == initialClass ==
+--   "org.nicotine_plus.Nicotine", native Wayland (xwayland: false). The
+--   lowercase "nicotine" alternative has never been observed and is kept only
+--   as a cheap safety net.
+--
+-- Steam — 2026-08-16. class == initialClass == "steam", and **xwayland: true**,
+--   unlike Kodi/Mixxx/Nicotine+ which are all native Wayland. `steamwebhelper`
+--   was NOT observed because Steam was not signed in — the only window it
+--   mapped was the "Sign in to Steam" dialog, also class "steam". `steam_app.*`
+--   and `gamescope` remain UNVERIFIED; they need a game running, which needs
+--   the login. Re-check if a Steam window escapes to the wrong workspace.
+--
+-- PCSX2 / Dolphin — 2026-08-15. PCSX2-Qt is lowercase "pcsx2-qt"
+--   (xwayland: false); Dolphin is "dolphin-emu" (xwayland: TRUE, unlike Kodi).
+--   Dolphin here is dolphin-emu, NOT /usr/bin/dolphin, which is KDE's file
+--   manager. ⚠ GOTCHA, hit while writing the original rule: `match.class` is a
+--   REGEX, not a Lua pattern. A first attempt at `pcsx2%-qt` (Lua-style hyphen
+--   escape) silently matched nothing, the window sat on the launching
+--   workspace, and `hyprctl configerrors` stayed clean. A literal `-` needs no
+--   escaping in a regex outside a character class.
+--
+-- GeForce NOW — UNVERIFIED. NVIDIA's Flatpak `com.nvidia.geforcenow`, a CEF
+--   app, not a browser kiosk. Neither the Flatpak app id nor the binary name
+--   (`GeForceNOW`) is guaranteed to be the live class — Kodi and PCSX2 both
+--   report something other than their Flatpak ids. The title fallback on that
+--   tile is the safety net if the class guess is wrong.
+--
+-- No rule targets Util, PC or Terminal: Util has no windows of its own, and
+-- PC/Terminal windows are placed by the workspace they are launched from
+-- rather than by class.
 
 -- Float Steam auxiliary popups / friends / settings
 hl.window_rule({

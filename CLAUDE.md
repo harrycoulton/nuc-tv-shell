@@ -84,14 +84,34 @@ one kitty from `autostart.lua`). `system/terminal-layout.sh` and
 because the user asked to drop that workspace "for now". Don't delete them as
 dead code, and don't wire them back up without a ticket.
 
-The ids live in three places that must move together: `quickshell/config.json`
-(the `workspaces` array — ids must stay contiguous and in array order),
-`hyprland/config/variables.lua` (`WORKSPACE_NAMES`), and
-`hyprland/config/windowrules.lua`. **QML must never hardcode a workspace id** —
-branch on the stable `key` (`media`/`audio`/`gaming`/`pc`/`terminal`/`util`)
-via `nav.isPCWorkspace` and friends, so a reorder needs no QML change. The
-Left/Right clamp reads `workspaces.length`, not a literal — it was `7` until
-T-064 and that is exactly the kind of thing a reorder silently breaks.
+**`quickshell/config.json` is the single source of truth** (T-079). To reorder,
+add a workspace, or move an app to another page: edit that file, then run
+
+    ./system/generate-hyprland-workspaces.sh
+
+which writes `hyprland/config/workspaces_generated.lua` — NUM_WPM,
+WORKSPACE_NAMES, WORKSPACE_IDS, WORKSPACE_ID_BY_KEY, TERMINAL_WORKSPACE, the
+persistent-workspace rules and the per-app placement rules. **Never hand-edit
+that file**; it is a build product. `hyprland/config/workspaces.lua` is gone.
+
+**ORDER IS THE ARRAY POSITION** in `config.json` (T-078). `id` is the Hyprland
+workspace number and NOTHING else — stable for the life of a workspace, not
+required to be contiguous, ascending or 1-based. **Never renumber ids to
+reorder**; that was the old trap and it is what silently desynced the Lua.
+Nothing may do arithmetic on an id: use `nav.idForStep()`, `nav.indexForId()`,
+`nav.workspaceIdForKey()`.
+
+**Window placement lives on the tile** — each tile's `match` list (Hyprland
+regexes, NOT Lua patterns) places its window on whatever workspace the tile sits
+on. `windowrules.lua` keeps only placement-independent rules (floats, modals,
+suppress-maximize) plus the evidence for every window class.
+
+**QML must never hardcode a workspace id** — branch on the stable `key` via
+`nav.isPCWorkspace` and friends, so a reorder needs no QML change.
+
+Verify with `system/testing/test-workspace-order.sh` (nav maths) and
+`test-hyprland-config.sh` (loads the Lua under a stub `hl`). Both headless,
+both safe with the shell up.
 
 ## The UI model
 

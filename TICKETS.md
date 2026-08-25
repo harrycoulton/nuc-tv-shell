@@ -580,7 +580,7 @@ to do nothing.
 **Dependencies**: T-077. Blocks T-079, T-082.
 
 ---
-### [ ] T-079: Generate the Hyprland workspace config from config.json
+### [U] T-079: Generate the Hyprland workspace config from config.json
 
 Raised 2026-08-25. The de-duplication. After this, `config.json` is the single
 source of truth and the Lua is a build product.
@@ -621,6 +621,65 @@ save.
 **Acceptance**: move Gaming above Media in `config.json`, save, and Steam still
 opens on the Gaming page. Nothing in `hyprland/config/` edited by hand. `hyprctl
 workspacerules` matches the config. `hyprctl configerrors` clean.
+
+**Built 2026-08-25.**
+
+- `system/generate-hyprland-workspaces.sh` → `hyprland/config/workspaces_generated.lua`.
+  Deterministic (no timestamps), so an unchanged config gives an empty
+  `git diff`; `--check` exits 1 when the file is stale. Refuses to write on
+  invalid JSON, an empty workspace list, or duplicate ids/keys, and syntax-checks
+  the Lua with `lua -e loadfile` before installing it.
+  ⚠ The output is `workspaces_generated.lua`, not `workspaces.generated.lua` —
+  Lua's `require` maps dots to path separators, so a dot in the name breaks it.
+- Each tile carries a `match` list; the generator emits the placement rule for
+  whatever workspace the tile sits on. The combined regexes were split per tile
+  (9 hand rules → 14 generated), so the Chromium title fallbacks now belong to
+  their own service instead of matching three at once.
+- `NUM_WPM`/`WORKSPACE_NAMES` out of `variables.lua`; `workspaces.lua` deleted;
+  the ws1/2/3 placement rules out of `windowrules.lua`. Added `WORKSPACE_IDS`
+  (bar order), `WORKSPACE_ID_BY_KEY`, `TERMINAL_WORKSPACE`.
+- `binds.lua` and `autostart.lua` take `TERMINAL_WORKSPACE` instead of a literal
+  6, both guarded for a config with no terminal workspace. Super+6 stays the
+  keystroke — it is muscle memory for the escape hatch and needn't equal the id.
+- `hyprland.lua` requires the generated file right after `variables` (it needs
+  MONITOR1, and binds/autostart need TERMINAL_WORKSPACE from it).
+
+⚠ **The class evidence was kept.** `windowrules.lua`'s comments recorded which
+classes were confirmed live and when, which regex the Mixxx `.desktop` file gets
+wrong, and the Lua-pattern-vs-regex gotcha that made `pcsx2%-qt` match nothing.
+The rules moved; that evidence stayed, as a reference block. Do not "tidy" a
+regex in `config.json` without re-reading it.
+
+**Test**: `system/testing/test-hyprland-config.sh` — loads every file in
+`hyprland.lua`'s real require order under a stub `hl`, outside the compositor,
+and prints the rules it would install. Catches what `lua -e loadfile` cannot: a
+nil global, a bad index, a `require` ordering mistake — exactly the risk this
+ticket introduced by moving `TERMINAL_WORKSPACE` into a generated file that
+`binds.lua` and `autostart.lua` consume. 6 assertions, all pass.
+
+⚠ The stub must **invoke** function arguments, because the whole of
+`autostart.lua` lives inside `hl.on("hyprland.start", function() … end)`. The
+first version did not, so it tested an empty block and failed a correct config.
+
+**Hardware verification** — `hyprctl reload`, config errors clean, Hyprland and
+Quickshell PIDs unchanged, the live Claude session's kitty untouched on ws6:
+
+1. A throwaway window (`kitty --title nuc-wstest`) with its tile on **Gaming**
+   landed on **ws 3**.
+2. Tile moved to **Media** in `config.json`, regenerate + reload → the same
+   window landed on **ws 1**. Placement follows the tile.
+3. **Gaming moved to the front of the bar, id left at 3** → the window still
+   landed on **ws 3**, and the shell's own left/right agreed Gaming was first.
+   One config edit, both halves in step, nothing renumbered.
+4. Incidental: a real Kodi window opened from the couch mid-test landed on ws 1
+   via the generated rule.
+
+Config restored afterwards and confirmed identical to the pre-test backup.
+
+⚠ **Still [U]**: Steam, PCSX2, Dolphin, GeForce NOW and the three kiosks have
+**not** been launched against the generated rules — the throwaway proves the
+mechanism, not each regex. GeForce NOW's class was already flagged UNVERIFIED
+before this ticket and still is. Open each app once and check it lands right.
 
 **Dependencies**: T-078. Blocks T-082.
 

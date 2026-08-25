@@ -3,9 +3,9 @@
   "background": {
     "type": "animated",
     "variant": "Drape",
-    "ink": "Heatmap",
-    "pitch": 1.5,
-    "speed": 0.25,
+    "ink": "Sand",
+    "pitch": 2,
+    "speed": 1,
     "grain": 1,
     "brightness": 0.5,
     "warp": 0.16,
@@ -25,7 +25,7 @@
   "//ambience": "Background audio / music configuration. Tracks stored in /home/camelandpigeon/nuc-tv-shell/audio/ambience/",
   "ambience": {
     "enabled": true,
-    "track": "Manami - Grounded 010.mp3",
+    "track": "Raica - Relaxing Experimental Ambient Mix Vol. 3.mp3",
     "volume": 0.5
   },
   "//wallpaper": "Static backdrop image for the shell when type is set to \"image\". Absolute path or file:// URL.",
@@ -44,6 +44,7 @@
     "deepOrange": "#C4753B",
     "duskPurple": "#6B4D8A"
   },
+  "//workspaces": "Workspace and tile definitions. ORDER IS THE ARRAY POSITION (T-078) - `id` is only the Hyprland workspace number and must not be renumbered to reorder. A tile's `match` list places its window: system/generate-hyprland-workspaces.sh turns it into Hyprland window rules for whichever workspace the tile sits in (T-079). Regexes here are Hyprland's, not Lua patterns.",
   "workspaces": [
     {
       "id": 1,
@@ -58,7 +59,12 @@
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-kodi.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^([Kk]odi.*)$"
+            }
+          ]
         },
         {
           "id": "youtube",
@@ -67,7 +73,16 @@
           "launch": {
             "type": "kiosk",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-youtube.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(chrome-www\\.youtube\\.com.*)$"
+            },
+            {
+              "class": "^(Chromium|chromium.*|google-chrome)$",
+              "title": "^(YouTube.*)$"
+            }
+          ]
         },
         {
           "id": "channel4",
@@ -76,7 +91,16 @@
           "launch": {
             "type": "kiosk",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-channel4.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(chrome-www\\.channel4\\.com.*)$"
+            },
+            {
+              "class": "^(Chromium|chromium.*|google-chrome)$",
+              "title": "^(Channel 4.*)$"
+            }
+          ]
         },
         {
           "id": "mubi",
@@ -85,7 +109,16 @@
           "launch": {
             "type": "kiosk",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mubi.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(chrome-mubi\\.com.*)$"
+            },
+            {
+              "class": "^(Chromium|chromium.*|google-chrome)$",
+              "title": "^(MUBI.*|Mubi.*)$"
+            }
+          ]
         }
       ]
     },
@@ -102,7 +135,12 @@
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-mixxx.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(org\\.mixxx\\.Mixxx|mixxx)$"
+            }
+          ]
         },
         {
           "id": "soulseek",
@@ -111,7 +149,12 @@
           "launch": {
             "type": "app",
             "command": "nicotine"
-          }
+          },
+          "match": [
+            {
+              "class": "^(org\\.nicotine_plus\\.Nicotine|nicotine)$"
+            }
+          ]
         }
       ]
     },
@@ -128,7 +171,12 @@
           "launch": {
             "type": "app",
             "command": "steam -bigpicture"
-          }
+          },
+          "match": [
+            {
+              "class": "^(steam|steamwebhelper|steam_app.*|gamescope)$"
+            }
+          ]
         },
         {
           "id": "pcsx2",
@@ -137,7 +185,12 @@
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-pcsx2.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(pcsx2-qt.*)$"
+            }
+          ]
         },
         {
           "id": "dolphin",
@@ -146,7 +199,12 @@
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-dolphin.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^(dolphin-emu.*)$"
+            }
+          ]
         },
         {
           "id": "geforcenow",
@@ -155,7 +213,15 @@
           "launch": {
             "type": "app",
             "command": "/home/camelandpigeon/nuc-tv-shell/apps/launch-geforcenow.sh"
-          }
+          },
+          "match": [
+            {
+              "class": "^([Gg]e[Ff]orce[Nn][Oo][Ww].*)$"
+            },
+            {
+              "title": "^(GeForce NOW.*)$"
+            }
+          ]
         }
       ]
     },

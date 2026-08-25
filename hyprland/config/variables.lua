@@ -13,29 +13,18 @@ MONITOR2 = ""
 MONITOR3 = ""
 PRIMARY_MONITOR = MONITOR1
 
--- Workspaces — the canonical order. Six, contiguous, no scratch workspace.
---   1 Media    (Kodi, Chromium kiosks)
---   2 Audio    (Mixxx, Nicotine+)
---   3 Gaming   (Steam, PCSX2, Dolphin, GeForce NOW)
---   4 Util     (settings menu, no windows of its own)
---   5 PC       (full desktop mode / escape hatch)
---   6 Terminal (a single kitty — see autostart.lua)
-NUM_WPM = 6
-
--- Reordered 2026-08-20 (T-064): Util 6->4, PC 4->5, and the old 3-pane
--- Terminal workspace at 5 was REMOVED outright. The ws7 "dev" scratch took
--- its key and its place at the end, so `dev` no longer exists as a workspace
--- or as a key — nothing may branch on it.
+-- ---- Workspaces ----
 --
--- These names are display-only on the Hyprland side (Hyprland has no concept
--- of a named numeric workspace here — see workspaces.lua); the selector bar
--- gets its labels from quickshell/config.json, which must stay in step, as
--- must windowrules.lua. All three move together or none do.
-WORKSPACE_NAMES = {
-    [1] = "Media",
-    [2] = "Audio",
-    [3] = "Gaming",
-    [4] = "Util",
-    [5] = "PC",
-    [6] = "Terminal",
-}
+-- NOT HERE ANY MORE (T-079). NUM_WPM and WORKSPACE_NAMES are generated into
+-- config/workspaces_generated.lua from quickshell/config.json, along with
+-- WORKSPACE_IDS, WORKSPACE_ID_BY_KEY and TERMINAL_WORKSPACE.
+--
+-- They lived here as a hand-maintained copy of a list that also existed in
+-- config.json, windowrules.lua, autostart.lua and binds.lua. The comment that
+-- used to sit at this spot said "All three move together or none do", which is
+-- an accurate description of a bug rather than a design. Three of the five
+-- copies keyed by NUMBER, so a reorder was a renumber and a missed renumber
+-- put windows on the wrong page with no error anywhere. See T-077.
+--
+-- To change the workspace order or add one: edit quickshell/config.json, then
+-- run ./system/generate-hyprland-workspaces.sh.

@@ -27,11 +27,22 @@
 
 local mainMod = "SUPER"
 
--- Workspace 6 ("terminal") — separate from the T-020-removal loop above.
+-- The terminal workspace — separate from the T-020-removal loop above.
 -- Quickshell CAN reach this one (unlike the old ws7 scratch it replaced,
 -- T-064), so this is no longer the only way in — it is the way in when the
 -- shell is the thing that is broken. Keep it.
-hl.bind(mainMod .. " + 6", hl.dsp.focus({ workspace = 6 }))
+--
+-- TERMINAL_WORKSPACE comes from config/workspaces_generated.lua (T-079). It was
+-- a literal 6 here, and the bind key is still Super+6 deliberately: the digit is
+-- muscle memory for the escape hatch and is NOT required to equal the workspace
+-- number. If the terminal workspace moves, this bind follows it without the
+-- keystroke changing.
+--
+-- Guarded because a config.json with no terminal-layout workspace is a legal
+-- config, and hl.dsp.focus({workspace = nil}) would be a startup error.
+if TERMINAL_WORKSPACE then
+    hl.bind(mainMod .. " + 6", hl.dsp.focus({ workspace = TERMINAL_WORKSPACE }))
+end
 
 -- Core window management
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())

@@ -30,7 +30,7 @@ hl.on("hyprland.start", function()
     -- script's header before reaching for ext-idle-notify here.
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/controller-idle.py")
 
-    -- The Terminal workspace (6) gets its single kitty here, on every Hyprland
+    -- The Terminal workspace gets its single kitty here, on every Hyprland
     -- start, so it is always there to fall back on — `Super+6` reaches it even
     -- when Quickshell is the thing that is broken (see binds.lua).
     --
@@ -42,5 +42,14 @@ hl.on("hyprland.start", function()
     --
     -- The old ws5 3-pane layout that used to be built here as well is GONE
     -- (T-064). `system/terminal-layout.sh` still exists but nothing calls it.
-    hl.dispatch(hl.dsp.exec_cmd("[workspace 6 silent] " .. TERMINAL .. " --title nuc-terminal"))
+    -- TERMINAL_WORKSPACE, not a literal 6 (T-079) — it comes from
+    -- config/workspaces_generated.lua, which is generated from config.json, so
+    -- moving the terminal workspace no longer needs an edit here. Guarded: a
+    -- config with no terminal-layout workspace is legal, and "[workspace nil
+    -- silent]" would spawn the terminal on whatever is focused instead.
+    if TERMINAL_WORKSPACE then
+        hl.dispatch(hl.dsp.exec_cmd("[workspace " .. TERMINAL_WORKSPACE
+                                    .. " silent] " .. TERMINAL
+                                    .. " --title nuc-terminal"))
+    end
 end)
