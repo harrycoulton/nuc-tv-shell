@@ -426,3 +426,332 @@ were written against "consistent 60fps on the Intel Iris Plus 640 at 1080p".
 **Dependencies**: none. Blocks T-070, T-030.
 
 ---
+### [ ] T-077: Workspace order is a number, in five files at once
+
+Raised 2026-08-25. Umbrella diagnosis for T-078..T-081. The user's report:
+"rearranging workspaces and adding programs is clunky and hard to change,
+I'm thinking there's a lot of hardcoded values rather than clean software."
+
+The diagnosis came back slightly different from that. `config.json` is already
+a reasonable data model and the QML already reads it. The problem is that the
+**same workspace list exists in five places, and three of them key by NUMBER**:
+
+| File | Holds | Keyed by |
+|---|---|---|
+| `quickshell/config.json` | order, key, label, type, tiles | `id` (number) |
+| `hyprland/config/variables.lua:33` | `NUM_WPM`, `WORKSPACE_NAMES` | number |
+| `hyprland/config/windowrules.lua` | app class -> workspace, 9 rules | **number** |
+| `hyprland/config/autostart.lua:45` | `[workspace 6 silent] kitty` | **number** |
+| `hyprland/config/binds.lua:34` | `SUPER+6` -> terminal | **number** |
+| `quickshell/Theme.qml:327` | workspace key -> selector icon | key |
+
+`variables.lua:30` already documents the hazard — *"All three move together or
+none do"*. That comment is the ticket. A reorder that misses `windowrules.lua`
+does not fail loudly; Kodi just opens on the wrong page, which is exactly the
+silent breakage `workspaceIdForKey` was introduced to stop and only ever fixed
+on the QML side.
+
+**Root cause, stated once**: `id` in `config.json` simultaneously means the
+Hyprland workspace number, the array position, and the sort order.
+`NavigationController.qml:1800-1804` walks left/right with `activeWorkspace ± 1`
+clamped to `[1, workspaces.length]`, and `:749` validates against the same
+assumption. So ids must be contiguous 1..N **in array order** — which means a
+reorder forces a renumber, and a renumber is precisely what desyncs the Lua.
+
+**Not doing here**: anything. This ticket is the write-up. The work is:
+
+- **T-078** — split identity from order (unblocks everything)
+- **T-079** — generate the Hyprland Lua from `config.json`
+- **T-080** — workspace icons + capability roles, kill the magic keys
+- **T-081** — generic kiosk launcher
+- **T-082** — the Util settings page (what the user actually asked for)
+
+T-082 is near-worthless before T-078 and T-079: a reorder from the UI would
+desync the Lua exactly the way a hand edit does today, only faster and more
+often.
+
+**Dependencies**: none. Blocks T-078..T-082.
+
+---
+### [U] T-078: Split workspace identity from workspace order
+
+Raised 2026-08-25. First real step of T-077. **No visible change** — this is
+the enabling refactor, and it should ship invisible.
+
+Today `id` is overloaded three ways (see T-077). Split it:
+
+- **Order** is the array position in `config.json.workspaces`. Nothing else.
+- **`id`** stays the Hyprland workspace number. Stable for the life of a
+  workspace, allocated once, never edited to reorder.
+- **`key`** stays the stable semantic name. Unchanged.
+
+**Changes**:
+
+1. `NavigationController.qml:1800-1804` — `handleSelectorKey` steps the array
+   **index**, not `activeWorkspace ± 1`. Left/right walk the list; the id comes
+   out of the entry at that index.
+2. `NavigationController.qml:749` — the `wsId >= 1 && wsId <= workspaces.length`
+   guard becomes "is there an entry with this id", not a range check.
+3. Add `indexForId()` / `idForIndex()` next to the existing `workspaceIdForKey`,
+   and route every id<->position question through them. No arithmetic on ids
+   anywhere.
+4. `SelectorBar.qml:58` and `ContentGrid.qml:335` already scan for
+   `id === activeWorkspace` — correct as written, leave them, but they become
+   the pattern rather than the exception.
+
+**Acceptance**: with ids left at 1..6 the shell behaves **identically** —
+left/right through all six, tiles launch, Hyprland follows. Then, as the actual
+test, swap two entries in `config.json` **without touching their ids** and
+confirm the bar reorders, arrows walk the new order, and each page still shows
+its own tiles. (Window *placement* will still be wrong at this stage — that is
+T-079, not a regression.)
+
+⚠ Do not renumber anything in this ticket. The point is that renumbering stops
+being necessary.
+
+**Progress 2026-08-25** — code done, static verification done, **hardware UAT
+outstanding**:
+
+- `NavigationController.qml` — added `indexForId()`, `idForIndex()` and
+  `idForStep(delta)` beside `workspaceIdForKey()`. The clamp now lives in
+  `idForStep` once, and clamps the INDEX, which is the genuinely bounded thing.
+- `handleSelectorKey` left/right go through `idForStep(∓1)`. No arithmetic on
+  ids anywhere in the tree — grepped, none left.
+- `syncWorkspace`'s `1 <= id <= count` range guard is now `indexForId(id) >= 0`.
+- `restoreApp`'s last-resort literal `1` is now `homeWorkspaceId()`; with ids
+  decoupled from position there may be no workspace numbered 1 at all.
+- `shell.qml`'s `gotoWorkspace` IPC now refuses an unknown id instead of parking
+  `activeWorkspace` on a workspace that does not exist — this is the harness the
+  reorder gets driven through, so it has to fail out loud.
+- `homeWorkspaceId()` already read `list[0].id` and needed no change.
+
+**Test**: `./system/testing/test-workspace-order.sh` — 25 assertions, ALL PASS.
+Extracts the five functions verbatim from the QML by brace-matching and runs
+them under Qt's own JS engine, so it cannot drift from the source. Headless
+(`QT_QPA_PLATFORM=offscreen`), takes no keyboard grab, safe to run with the
+shell up. Covers the live 1..6 config, a reorder with ids untouched, sparse ids,
+empty/single-entry configs, and a stale `activeWorkspace`.
+
+⚠ That test proves the **navigation maths**, not the compositor.
+
+**Hardware verification 2026-08-25** — driven through the `nav` IPC harness
+against the live shell, with Gaming temporarily moved to the front of
+`config.json` and **its id left at 3**:
+
+| From | Key | Expected | Got |
+|---|---|---|---|
+| gaming (3), now first | left | 3 (clamp) | 3 |
+| gaming (3) | right | 1 (media) | 1 |
+| media (1) | left | 3 (back to gaming) | 3 |
+| media (1) | right | 2 (audio) | 2 |
+| audio (2) | right | 4 (util) | 4 |
+
+Config restored afterwards and confirmed semantically identical to the
+pre-test backup.
+
+⚠ **Still [U], not [x]**: this was IPC, and IPC passing is not evidence the
+physical remote works — the standing rule. Needs one walk left/right along the
+bar with the Rii in hand.
+
+**Found and fixed on the way: config.json live-reload never worked.**
+
+The reorder was correct on disk and the new navigation code was correct, and the
+shell still walked the OLD order until it was restarted. Cause: `FileView`'s
+`watchChanges` emits `fileChanged` but does **not** refresh the cached content.
+`reloadConfig()` called `configFile.text()` with no `configFile.reload()` first,
+so it re-read the copy loaded at startup for the life of the process.
+
+This hid for as long as it did because the only thing editing `config.json` was
+the util menu, and every one of those paths goes through
+`setBackground()`/`setFont()`/`setAmbience()` — which set the QML properties
+directly and write the file as a **side effect**. The live UI was updating from
+the property write, never from the file reload. So every section with a mutator
+looked fine, and the one part with no mutator — `workspaces` — was unreachable
+without a restart.
+
+Fixed by calling `configFile.reload()` in `onFileChanged` before the debounce.
+Verified live: with the shell started on one order, rewriting `config.json`
+externally now re-orders navigation **with no restart**.
+
+⚠ This was a hard blocker on T-082 that was not visible from reading the code —
+a settings page that writes `workspaces` would have saved correctly and appeared
+to do nothing.
+
+**Dependencies**: T-077. Blocks T-079, T-082.
+
+---
+### [ ] T-079: Generate the Hyprland workspace config from config.json
+
+Raised 2026-08-25. The de-duplication. After this, `config.json` is the single
+source of truth and the Lua is a build product.
+
+    config.json ──► system/generate-hyprland-workspaces.sh ──► hyprland/config/workspaces.generated.lua
+
+**What gets generated**: `NUM_WPM`, `WORKSPACE_NAMES`, the persistent
+`workspace_rule` loop, the per-workspace gaps, the autostart line for the
+terminal workspace, and the window rules.
+
+**Window placement moves onto the tile.** Today `windowrules.lua:69` binds Kodi
+to workspace `"1"` while the Kodi *tile* already lives in the Media workspace —
+the same fact in two languages, one positional. Add to each tile:
+
+    "match": { "class": "^([Kk]odi.*)$" }
+
+and let the generator emit the rule from the workspace the tile sits in. The
+regexes are all already written in `windowrules.lua` — this is a move, not an
+authoring job. Keep the title-based Chromium fallback rule; it matches three
+apps at once and does not belong to a single tile.
+
+⚠ `windowrules.lua`'s header records that **unknown window-rule keys are
+silently accepted and dropped** on this build. The generator must therefore emit
+only keys already proven to work in the current file, and the acceptance test
+has to be a real window landing on a real workspace — `hyprctl` state, not the
+generator's own output. (Hard rule 3.)
+
+⚠ Do not generate over `windowrules.lua` wholesale. It carries non-workspace
+rules and a lot of hard-won commentary about what silently does nothing on this
+build. Generate a **separate** file and leave the rest hand-maintained.
+
+**Reload path**: saving `config.json` must run the generator and `hyprctl
+reload`, or the two halves desync until the next restart. Note that a live
+Claude Code session may be on the Terminal workspace (hard rule 2) — verify
+that `hyprctl reload` does not disturb it before wiring this to an automatic
+save.
+
+**Acceptance**: move Gaming above Media in `config.json`, save, and Steam still
+opens on the Gaming page. Nothing in `hyprland/config/` edited by hand. `hyprctl
+workspacerules` matches the config. `hyprctl configerrors` clean.
+
+**Dependencies**: T-078. Blocks T-082.
+
+---
+### [ ] T-080: Workspace icons in config, and roles instead of magic keys
+
+Raised 2026-08-25. Two hardcoded tables, same fix.
+
+**1. Workspace icons.** Tile icons are already config-driven — `icon: "kodi"`
+resolves `icons/<name>.svg` at `Tile.qml:203`. Workspace icons are not: they go
+through `Theme.selectorIcon` (`Theme.qml:327`), a literal six-entry key->name
+map into `icons/skin/*.png`. Adding a workspace means editing `Theme.qml`.
+Its own comment calls it "the seam between the two" — it should be a field.
+
+- Add `"icon"` to the workspace object in `config.json`.
+- Delete `Theme.selectorIcon`. Keep `iconFor()` as the resolver, with a
+  fallback glyph for a missing file so a bad icon name degrades instead of
+  rendering nothing.
+
+**2. Magic keys.** Beyond the `type` enum, specific key *strings* carry
+behaviour: `isPCWorkspace`, `isUtilWorkspace`, `isMainTerminalWorkspace`
+(`NavigationController.qml:1593-1602`), `ContentGrid.qml:72` testing
+`key === "util"`, `VpnStatusIndicator.qml:177` jumping to `"util"`. You can add
+a grid workspace freely today; you cannot rename `util`.
+
+Replace with a `role` field — `"settings"`, `"desktop"`, `"terminal"` — and test
+the role. `key` goes back to being an identifier and nothing else. Keep
+`switchToKey()`; add `switchToRole()` for the jumps that mean "wherever settings
+lives" rather than "the workspace called util".
+
+**3. Dead enum values.** `type === "apps"` is tested in three places
+(`NavigationController.qml:1606`, `:1611`, `:1822`) and appears in no config.
+Remove it, or if it is a deliberate alias for `app-launcher`, say so once.
+
+**4. Delete the placeholder workspace files.** `MediaWorkspace.qml`,
+`GamingWorkspace.qml` and `DJWorkspace.qml` are 5-line empty `Item {}` stubs
+from a per-workspace-file design that was abandoned for config-driven grids.
+They imply a new workspace needs a new QML file. It does not. (`DJWorkspace`
+is doubly stale — `dj` stopped being a key at T-064.)
+
+**Acceptance**: add a seventh workspace with a new icon by editing only
+`config.json`. Rename `util` to something else and the settings page still
+works and the VPN readout still reaches it.
+
+**Dependencies**: T-078.
+
+---
+### [ ] T-081: One kiosk launcher instead of a script per streaming service
+
+Raised 2026-08-25. `apps/launch-youtube.sh`, `launch-channel4.sh` and
+`launch-mubi.sh` are the same Chromium flag block three times over. They differ
+in four things: the URL, the `--user-data-dir` profile, whether a TV user-agent
+is spoofed (YouTube only), and whether the VPN exception wrapper is sourced
+(Mubi only). Everything else — the Vaapi feature list, the h264 extension path,
+the autoplay policy, `--kiosk --app=` — is identical.
+
+So adding a streaming service today is: copy a script, add a class regex to
+`windowrules.lua`, source an SVG, add a `config.json` entry. Four files for
+what is really one row of data.
+
+Replace with `apps/launch-kiosk.sh` taking the four variables, driven from the
+tile:
+
+    { "id": "mubi", "label": "Mubi", "icon": "mubi",
+      "launch": { "type": "kiosk", "url": "https://mubi.com",
+                  "profile": "mubi", "vpnException": true } }
+
+⚠ The `--user-data-dir` paths are live Chromium profiles with **the user's
+logins in them**. `~/.config/chromium-youtube`, `-channel4`, `-mubi`. The
+generic launcher must derive exactly those same paths from `profile`, or every
+service silently logs out and the user has to sign in to all three again on the
+TV. Verify the derived path against the existing directories before deleting
+the old scripts.
+
+Keep the three old scripts until the generic one is confirmed on hardware —
+they are the rollback.
+
+**Acceptance**: all three services launch, **still logged in**, still kiosk,
+still hardware-decoding. Mubi still gets its VPN exception. Then add a fourth
+service (ITVX — the icon is already in `quickshell/icons/`) with a config entry
+and no new script.
+
+**Dependencies**: T-079 for the window rule half.
+
+---
+### [ ] T-082: Workspace editor in the Util settings menu
+
+Raised 2026-08-25. What the user actually asked for. Everything above exists to
+make this safe to build.
+
+Add `{ key: "workspaces", label: "Workspaces" }` to `UtilWorkspace.qml`'s
+`categories` (`:85`), in the SHELL group next to Wallpaper and Typography.
+
+The write path already exists and is proven: `saveConfig()`
+(`NavigationController.qml:246`) plus the `setBackground()`/`setFont()`/
+`setAmbience()` mutator pattern. Add `setWorkspaces()` in the same shape.
+
+⚠ That mutator pattern is load-bearing for a reason discovered under T-078: the
+live UI updates from the **property write**, not from re-reading the file. Until
+T-078 added the missing `FileView.reload()`, a page that only wrote
+`config.json` would have saved correctly and changed nothing on screen. Write
+`setWorkspaces()` to set the property AND save, like the other three — do not
+rely on the file watcher alone.
+
+**What the page does**:
+
+- Reorder workspaces — left/right on a focused row
+- Rename, and pick an icon (scan `quickshell/icons/` rather than a fixed list)
+- Show/hide a workspace without deleting it
+- Add / remove / reorder tiles within a workspace
+- Pick a tile's app from the `.desktop` scan `PCWorkspace.qml` already does
+
+**Arrow-key only.** No mouse, no text entry beyond what the on-screen keyboard
+(`components/OnScreenKeyboard.qml`) already provides for renames.
+
+⚠ **Every save must run the T-079 generator and reload Hyprland**, or the UI
+becomes a faster way to produce the exact desync this whole workstream exists to
+remove.
+
+⚠ **Never let the editor renumber `id`.** Order is array position (T-078). A UI
+that rewrites ids to match position rebuilds the original bug inside the tool
+meant to fix it.
+
+⚠ An empty workspace list, or deleting the workspace holding the settings page,
+must not be reachable — that strands the user with no way back on a machine
+with no keyboard shortcut out. Guard both.
+
+**Acceptance**: from the couch, with the remote only — reorder two workspaces,
+add a tile to Gaming, change a workspace icon, and have all three survive a
+reboot with windows still landing on the right pages.
+
+**Dependencies**: T-078, T-079. T-080 and T-081 make it better but do not block.
+
+---
