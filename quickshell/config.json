@@ -234,6 +234,14 @@
       ]
     },
     {
+      "id": 7,
+      "key": "models",
+      "label": "models",
+      "icon": "icons/uk-vpn.svg",
+      "type": "grid",
+      "tiles": []
+    },
+    {
       "id": 4,
       "key": "util",
       "label": "Util",

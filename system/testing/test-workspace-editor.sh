@@ -50,9 +50,10 @@ parts  = [grab(nav, "setWorkspaces")]
 parts += [grab(util, n) for n in
           ["iconLabel", "wsListCopy", "wsIndexById", "commitWorkspaces",
            "moveWorkspace", "moveTile", "removeTile", "renameWorkspace",
-           "cycleWorkspaceIcon", "addTileFromEntry"]]
+           "cycleWorkspaceIcon", "addTileFromEntry", "nextWorkspaceId",
+           "addWorkspace", "deleteWorkspace", "setWorkspaceIcon"]]
 io.open(out, "w", encoding="utf-8").write("\n\n".join(parts))
-print("extracted setWorkspaces() + 9 editor helpers")
+print("extracted setWorkspaces() + 13 editor helpers")
 PY
 
 {
@@ -221,6 +222,63 @@ cat <<'BODY'
         nav.setWorkspaces([{ id: 1, key: "x", label: "X" }])   // refused: no settings role
         eq("a refused edit leaves the live list alone", live[0].key, "media")
 
+        // ---- creating a workspace (T-083) ----
+        seed()
+        const newId = addWorkspace("Films")
+        eq("new workspace appended", order(), "media,audio,util,terminal,films")
+        eq("id is max+1, never a reused gap", newId, 7)
+        eq("ids stay as they were", ids(), "1,2,4,6,7")
+        eq("key is slugified from the name", nav.workspaces[4].key, "films")
+        eq("type defaults to grid", nav.workspaces[4].type, "grid")
+        eq("starts with no programs", nav.workspaces[4].tiles.length, 0)
+        eq("gets an icon straight away", nav.workspaces[4].icon, "icons/skin/media.png")
+        eq("carries NO role", nav.workspaces[4].role, undefined)
+
+        // max+1, not smallest-free: a freed id can still be live in Hyprland.
+        seed()
+        nav.config.workspaces.splice(1, 1)          // drop id 2, leaving a gap
+        eq("the gap is not reused", nextWorkspaceId(nav.workspaces), 7)
+
+        seed()
+        addWorkspace("Media")
+        eq("a clashing key is made unique", nav.workspaces[4].key, "media-2")
+        eq("but the label is what was typed", nav.workspaces[4].label, "Media")
+        addWorkspace("Media")
+        eq("and again", nav.workspaces[5].key, "media-3")
+
+        seed()
+        addWorkspace("   ")
+        eq("a blank name still produces a usable key", nav.workspaces[4].key, "new")
+        seed()
+        addWorkspace("!!!")
+        eq("a name with no usable characters falls back", nav.workspaces[4].key, "ws")
+
+        // ---- deleting ----
+        seed()
+        addWorkspace("Films")
+        eq("delete removes it", deleteWorkspace(7), true)
+        eq("and the rest are untouched", order(), "media,audio,util,terminal")
+
+        seed()
+        eq("the settings workspace cannot be deleted", deleteWorkspace(4), false)
+        eq("and it says why", nav.notice, "Cannot delete the settings workspace")
+        eq("the terminal workspace cannot be deleted", deleteWorkspace(6), false)
+        eq("nothing was removed", order(), "media,audio,util,terminal")
+
+        seed()
+        eq("a workspace with programs is not deleted by accident", deleteWorkspace(1), false)
+        eq("and it says why", nav.notice, "Remove its programs first")
+        eq("still there", order(), "media,audio,util,terminal")
+
+        seed()
+        eq("deleting something that is not there is refused", deleteWorkspace(99), false)
+
+        // ---- picking an icon directly ----
+        seed()
+        setWorkspaceIcon(1, "icons/a.svg")
+        eq("icon set directly", nav.workspaces[0].icon, "icons/a.svg")
+        eq("and nothing else moved", order(), "media,audio,util,terminal")
+
         console.log(nav.failures === 0 ? "\nALL PASS" : "\n" + nav.failures + " FAILURE(S)")
         Qt.exit(nav.failures === 0 ? 0 : 1)
     }
@@ -228,6 +286,22 @@ cat <<'BODY'
 BODY
 } > "$TMP/harness.qml"
 
-QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES='qt.*=false' QT_ASSUME_STDERR_HAS_CONSOLE=1 \
-    "$QML" "$TMP/harness.qml" 2>&1 | sed 's/^qml: //'
-exit "${PIPESTATUS[0]}"
+# ⚠ TIMEOUT, NOT OPTIONAL. A ReferenceError inside Component.onCompleted aborts
+# it before Qt.exit() is reached, so the engine keeps running with no output and
+# the test hangs rather than failing. That is not hypothetical: this list of
+# extracted names fell out of step with the helpers once and cost a wedged run.
+out="$(QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES='qt.*=false' \
+       QT_ASSUME_STDERR_HAS_CONSOLE=1 timeout 60 "$QML" "$TMP/harness.qml" 2>&1)"
+rc=$?
+echo "$out" | sed 's/^qml: //'
+if [ $rc -eq 124 ]; then
+    echo "FAIL: the harness never exited — look for a ReferenceError above," >&2
+    echo "      usually a helper that was renamed but not added to the extract list." >&2
+    exit 1
+fi
+# An uncaught error leaves rc 0 with the run incomplete, so check for it too.
+if echo "$out" | grep -q "ReferenceError\|TypeError\|SyntaxError"; then
+    echo "FAIL: the harness raised — see above" >&2
+    exit 1
+fi
+exit $rc

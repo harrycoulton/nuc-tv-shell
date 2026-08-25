@@ -618,6 +618,24 @@ Item {
             ]
         }
 
+        if (panelPage === "wsIcon") {
+            const list = (n && n.workspaces) ? n.workspaces : []
+            const wi = wsIndexById(list, selectedItem ? selectedItem.arg : -1)
+            const cur = wi >= 0 ? (list[wi].icon || "") : ""
+            const out = [{ label: "Icon", kind: "header", value: "", action: "" }]
+            if (!iconChoices.length) {
+                out.push({ label: "No icons found in quickshell/icons/",
+                           kind: "header", value: "", action: "" })
+                return out
+            }
+            for (let i = 0; i < iconChoices.length; i++) {
+                out.push({ kind: "icon", label: iconLabel(iconChoices[i]),
+                           value: iconChoices[i] === cur ? "current" : "",
+                           action: "__pickIcon", arg: i })
+            }
+            return out
+        }
+
         if (panelPage === "wsApps") {
             const apps = appChoices
             const out = [{ label: "Add a program", kind: "header", value: "", action: "" }]
@@ -750,6 +768,8 @@ Item {
                     action: "__item", arg: w.id
                 })
             }
+            out.push({ kind: "action", label: "Add a workspace…", value: "",
+                       action: "__wsAdd" })
             return out
         }
         case "typography": {
@@ -1025,6 +1045,9 @@ Item {
             out.push({ label: "Move down", action: "__wsDown",
                        value: i === list.length - 1 ? "last" : "" })
             out.push({ label: "Rename",    action: "__wsRename", value: w.label || "" })
+            // A DRILL, not a cycle. There are ~50 icons on this box; stepping
+            // through them one activate at a time to find the one you want is
+            // not something anyone does twice from a sofa.
             out.push({ label: "Icon",      action: "__wsIcon",   value: iconLabel(w.icon) })
 
             // Only grid workspaces hold tiles. The settings, desktop and
@@ -1040,6 +1063,14 @@ Item {
                     out.push({ label: "None yet", kind: "header" })
                 out.push({ label: "Add a program…", action: "__wsApps" })
             }
+            // Roles carry behaviour the shell cannot do without, and a
+            // workspace still holding programs is almost certainly a misfire.
+            // Both are refused in deleteWorkspace(); shown here so the reason
+            // is visible before the press rather than after it.
+            out.push({ label: "Delete this workspace",
+                       value: w.role ? ("the " + w.role + " page")
+                                     : (tiles.length ? "remove programs first" : ""),
+                       action: "__wsDelete", confirm: true })
             return out
         }
 
@@ -1227,6 +1258,79 @@ Item {
         if (commitWorkspaces(list)) notice = "Added " + (entry.name || id)
     }
 
+    // ---- Creating a workspace (T-083) ----
+    //
+    // The id is the Hyprland workspace number and is allocated ONCE, here. It
+    // is deliberately max+1 rather than the smallest free number: a freed id
+    // can still be sitting in Hyprland's own state (a persistent rule, a window
+    // that outlived the config edit), and handing it straight back out would
+    // silently adopt whatever is left there. Ids are cheap; collisions are not.
+    function nextWorkspaceId(list) {
+        let max = 0
+        for (let i = 0; i < list.length; i++) if (list[i].id > max) max = list[i].id
+        return max + 1
+    }
+
+    function addWorkspace(label) {
+        const list = wsListCopy()
+        const name = String(label || "").trim() || "New"
+        const id = nextWorkspaceId(list)
+        // A key has to be unique — workspaceIdForKey returns the first match,
+        // so a duplicate would make the second unreachable by key forever.
+        let key = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+        if (!key.length) key = "ws"
+        let candidate = key, n = 2
+        while (list.some(w => w.key === candidate)) { candidate = key + "-" + n; n++ }
+
+        list.push({
+            id: id,
+            key: candidate,
+            label: name,
+            // First scanned icon rather than none, so the bar has something to
+            // draw the moment the workspace exists. The user changes it from
+            // the Icon page, which is one press away.
+            icon: iconChoices.length ? iconChoices[0] : "",
+            type: "grid",
+            tiles: []
+            // No `role`. Roles are behaviour (settings/desktop/terminal) and a
+            // second one would shadow the first — workspaceIdForRole returns
+            // the first match. A new page is an ordinary page.
+        })
+        if (commitWorkspaces(list)) {
+            notice = "Added " + name
+            return id
+        }
+        return -1
+    }
+
+    // Creating without deleting would make every mistake permanent from a sofa.
+    function deleteWorkspace(id) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, id)
+        if (i < 0) return false
+        if (list[i].role) {
+            // setWorkspaces would refuse a settings delete anyway, but the other
+            // roles matter too: losing the desktop role strands the launcher and
+            // losing the terminal role strands the escape hatch.
+            notice = "Cannot delete the " + list[i].role + " workspace"
+            return false
+        }
+        if ((list[i].tiles || []).length > 0) {
+            notice = "Remove its programs first"
+            return false
+        }
+        list.splice(i, 1)
+        return commitWorkspaces(list)
+    }
+
+    function setWorkspaceIcon(id, icon) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, id)
+        if (i < 0) return
+        list[i].icon = icon
+        commitWorkspaces(list)
+    }
+
     // The installed applications, same source PCWorkspace uses. Filtered and
     // sorted here rather than reused from there because that file is dead
     // (rofi replaced it) and reaching into it would resurrect a dependency.
@@ -1271,7 +1375,7 @@ Item {
         // Both editor sub-pages sit UNDER an item page (the selected
         // workspace), so they pop back to it rather than to the section root —
         // and selectedItem must survive, or the item page has nothing to show.
-        if (panelPage === "wsTile" || panelPage === "wsApps") {
+        if (panelPage === "wsTile" || panelPage === "wsApps" || panelPage === "wsIcon") {
             panelPage = "item"
             selectedTileIndex = -1
             Qt.callLater(() => { rowIndex = nearestSelectableRow(listReturnIndex) })
@@ -1367,7 +1471,39 @@ Item {
         // None of these reach settings.sh; they rewrite the list and commit.
         if (r.action === "__wsUp")   { disarm(); moveWorkspace(selectedItem.arg, -1); return }
         if (r.action === "__wsDown") { disarm(); moveWorkspace(selectedItem.arg,  1); return }
-        if (r.action === "__wsIcon") { disarm(); cycleWorkspaceIcon(selectedItem.arg); return }
+        if (r.action === "__wsIcon") {
+            disarm()
+            listReturnIndex = rowIndex
+            pushPage("wsIcon")
+            return
+        }
+
+        if (r.action === "__pickIcon") {
+            disarm()
+            setWorkspaceIcon(selectedItem.arg, iconChoices[r.arg])
+            popPage()
+            return
+        }
+
+        // Naming it up front, rather than creating "New workspace" and making
+        // the user find the rename: the keyboard is already the slowest part of
+        // this page and asking twice doubles it.
+        if (r.action === "__wsAdd") {
+            disarm()
+            kbMode = "wsAdd"
+            kbTarget = ""
+            kbSubject = "workspace"
+            keyboard.reset()
+            keyboardOpen = true
+            return
+        }
+
+        if (r.action === "__wsDelete") {
+            if (armed !== r.action) { armed = r.action; armTimer.restart(); return }
+            disarm()
+            if (deleteWorkspace(selectedItem.arg)) popPage()
+            return
+        }
 
         if (r.action === "__wsRename") {
             disarm()
@@ -2354,9 +2490,10 @@ Item {
             id: kbTitle
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.contentTop
-            text: root.kbMode === "wsRename" ? ("Rename " + root.kbSubject)
-                  : root.kbMode === "rename"  ? ("Rename " + root.kbSubject)
-                                              : ("Join " + root.kbSubject)
+            text: root.kbMode === "wsAdd" ? "Name the new workspace"
+                  : root.kbMode === "wsRename" ? ("Rename " + root.kbSubject)
+                  : root.kbMode === "rename"   ? ("Rename " + root.kbSubject)
+                                               : ("Join " + root.kbSubject)
             color: Theme.bone
             font.family: Theme.fontPrimary
             font.pixelSize: Theme.sf(52)
@@ -2367,16 +2504,33 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: kbTitle.y + Theme.sf(96)
             width: Math.min(parent.width - 2 * root.padX, Theme.sf(1900))
-            prompt: (root.kbMode === "rename" || root.kbMode === "wsRename")
-                    ? "new name" : "password"
-            doneLabel: (root.kbMode === "rename" || root.kbMode === "wsRename")
-                       ? "rename" : "connect"
+            prompt: root.kbMode === "wsAdd" ? "workspace name"
+                    : (root.kbMode === "rename" || root.kbMode === "wsRename")
+                      ? "new name" : "password"
+            doneLabel: root.kbMode === "wsAdd" ? "create"
+                       : (root.kbMode === "rename" || root.kbMode === "wsRename")
+                         ? "rename" : "connect"
 
             onAccepted: (value) => {
                 root.keyboardOpen = false
                 if (value.length === 0) {
-                    root.notice = (root.kbMode === "rename" || root.kbMode === "wsRename")
+                    root.notice = (root.kbMode === "rename" || root.kbMode === "wsRename"
+                                   || root.kbMode === "wsAdd")
                                   ? "No name entered" : "No password entered"
+                    return
+                }
+                // Create, then walk straight into the new workspace's own page,
+                // where Icon and "Add a program" are one press away. Creating a
+                // page and dumping the user back at the list means they have to
+                // find it again to do the two things they obviously came for.
+                if (root.kbMode === "wsAdd") {
+                    const id = root.addWorkspace(value)
+                    if (id > 0) {
+                        root.selectedItem = { kind: "workspace",
+                                              label: value, arg: id }
+                        root.itemReturnPage = ""
+                        root.pushPage("item")
+                    }
                     return
                 }
                 // A workspace rename is local — it never touches settings.sh,

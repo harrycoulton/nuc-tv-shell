@@ -22,11 +22,12 @@
 --  1   media       Media        grid
 --  2   audio       Audio        grid
 --  3   gaming      Gaming       grid
+--  7   models      models       grid
 --  4   util        Util         widgets
 --  5   pc          PC           app-launcher
 --  6   terminal    Terminal     terminal-layout
 
-NUM_WPM = 6
+NUM_WPM = 7
 
 -- Display names, by Hyprland workspace number. Hyprland itself has no
 -- concept of a friendly name on a numbered workspace on this build (see the
@@ -37,6 +38,7 @@ WORKSPACE_NAMES = {
     [1] = "Media",
     [2] = "Audio",
     [3] = "Gaming",
+    [7] = "models",
     [4] = "Util",
     [5] = "PC",
     [6] = "Terminal",
@@ -44,13 +46,14 @@ WORKSPACE_NAMES = {
 
 -- Hyprland workspace numbers IN BAR ORDER. Iterate this, never `1, NUM_WPM`:
 -- ids are not required to be contiguous or ascending.
-WORKSPACE_IDS = { 1, 2, 3, 4, 5, 6 }
+WORKSPACE_IDS = { 1, 2, 3, 7, 4, 5, 6 }
 
 -- Stable semantic key -> Hyprland number. Ask by key, never by position.
 WORKSPACE_ID_BY_KEY = {
     ["media"] = 1,
     ["audio"] = 2,
     ["gaming"] = 3,
+    ["models"] = 7,
     ["util"] = 4,
     ["pc"] = 5,
     ["terminal"] = 6,

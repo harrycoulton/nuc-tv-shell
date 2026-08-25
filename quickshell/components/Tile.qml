@@ -200,7 +200,15 @@ Item {
             // twice without the icon following.
             width: Math.round(parent.width * 0.52)
             height: width
-            source: tile.icon ? Qt.resolvedUrl("../icons/" + tile.icon + ".svg") : ""
+            // Through Theme.iconFor (T-083), so a tile icon can be any file in
+            // quickshell/icons/ — including the PNGs under icons/skin/ — and not
+            // only a bare name that must resolve to icons/<name>.svg. That
+            // restriction is why the settings page could offer workspaces every
+            // scanned icon and tiles only a subset of them.
+            //
+            // Bare names still work: iconFor("kodi") is "icons/kodi.svg", which
+            // is exactly what this line used to build by hand.
+            source: tile.icon ? Qt.resolvedUrl("../" + Theme.iconFor(tile.icon)) : ""
             sourceSize.width: width * 2
             sourceSize.height: height * 2
             fillMode: Image.PreserveAspectFit

@@ -1012,3 +1012,52 @@ deleting one needs to decide what happens to its windows. Worth its own ticket.
 **Dependencies**: T-078, T-079. T-080 and T-081 make it better but do not block.
 
 ---
+### [~] T-083: Create a workspace, and pick icons from a list
+
+Raised 2026-08-25, on the user's request after T-082 shipped: "i want to be able
+to create a new ws and add an icon easily", then "icons for apps also plz".
+
+T-082 deliberately left creation out. Two things made that the wrong call:
+cycling ~50 icons one activate at a time to find the one you want is not
+something anyone does twice from a sofa, and a create with no delete makes every
+mistake permanent from the couch.
+
+**Done**
+
+- **Add a workspace…** on the section root. Names it through the on-screen
+  keyboard, then walks straight into the new workspace's own page, where Icon
+  and "Add a program" are one press away.
+  - id is **max+1, never the smallest free gap** — a freed id can still be live
+    in Hyprland (a persistent rule, a window that outlived the edit), and
+    handing it straight back out would silently adopt whatever is there.
+  - key is slugified from the name and **uniquified** (`media`, `media-2`, …);
+    `workspaceIdForKey` returns the first match, so a duplicate would make the
+    second unreachable by key forever.
+  - type `grid`, no tiles, first scanned icon, and **no `role`** — a second
+    workspace carrying a role would shadow the first.
+- **Delete this workspace**, confirm-gated. Refuses any workspace with a role
+  (settings strands this menu, desktop strands the launcher, terminal strands
+  the escape hatch) and any workspace still holding programs.
+- **Icon is now a drill-down picker**, not a cycle — a list of every file under
+  `quickshell/icons/`, with the current one marked.
+- `Tile.qml` resolves its icon through `Theme.iconFor` instead of hand-building
+  `icons/<name>.svg`, so a TILE can use any scanned file including the PNGs
+  under `icons/skin/`. Bare names still resolve exactly as before.
+
+**Test**: `test-workspace-editor.sh` extended to 44 → 71 assertions covering
+creation, id allocation, key uniquifying, blank/garbage names, and every delete
+guard. It also now **fails instead of hanging**: a `ReferenceError` inside
+`Component.onCompleted` aborts before `Qt.exit()`, so the engine idles forever
+with a partial pass list — which is what happened when the extract list fell out
+of step with the helpers. Timeout plus an error grep.
+
+**Still to do**
+
+- [ ] The tile icon PICKER UI. `Tile.qml` accepts any icon now, but the wsTile
+      page has no "Icon" row yet — this is the remaining half of "icons for apps".
+- [ ] Hardware UAT: create a workspace, pick its icon, delete it, all from the
+      remote.
+
+**Dependencies**: T-082.
+
+---
