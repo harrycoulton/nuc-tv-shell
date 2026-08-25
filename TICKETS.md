@@ -1012,7 +1012,7 @@ deleting one needs to decide what happens to its windows. Worth its own ticket.
 **Dependencies**: T-078, T-079. T-080 and T-081 make it better but do not block.
 
 ---
-### [~] T-083: Create a workspace, and pick icons from a list
+### [U] T-083: Create a workspace, and pick icons from a list
 
 Raised 2026-08-25, on the user's request after T-082 shipped: "i want to be able
 to create a new ws and add an icon easily", then "icons for apps also plz".
@@ -1051,12 +1051,45 @@ guard. It also now **fails instead of hanging**: a `ReferenceError` inside
 with a partial pass list — which is what happened when the extract list fell out
 of step with the helpers. Timeout plus an error grep.
 
+**Tile icons — the second half, done 2026-08-25**
+
+An `Icon` row on the tile page, drilling into the SAME picker the workspaces
+use. One rows block serves both: `panelPage === "tileIcon"` flips the subject
+and the pick action, because the list, the keys and the marking of the current
+one are identical and duplicating them is how two pickers drift apart.
+
+⚠ `popPage()` from `tileIcon` returns to `wsTile` and **must not clear
+`selectedTileIndex`**, unlike every other pop in this file — the tile page has
+no tile without it.
+
+`setTileIcon()` refuses an out-of-range tile index and an unknown workspace.
+
+**Hardware verification — the user did it themselves, from the remote**, while
+this was being written:
+
+- Created a workspace named "models" from **Add a workspace…**: got `id 7`
+  (max+1), `key models`, `type grid`, and picked `icons/power.svg` from the
+  picker.
+- Moved it to bar position 4 — so the order is Media, Audio, Gaming, **models**,
+  Util, PC, Terminal with **ids `1, 2, 3, 7, 4, 5, 6`**. A non-contiguous id
+  sitting mid-order, created and placed entirely from the couch.
+- The generator ran on its own, `workspaces_generated.lua` matched, Hyprland
+  had workspace 7 live, `hyprctl configerrors` clean.
+
+That is T-082's and T-083's acceptance met with the remote, not over IPC.
+
+Separately verified over IPC: the tile picker lists all 48 icons under
+`quickshell/icons/`, marks the current one, writes the picked path to the tile
+and pops back to it. Test residue (one tile icon) reverted; `config.json`
+byte-compared against the pre-test backup, and the user's new workspace was
+preserved.
+
 **Still to do**
 
-- [ ] The tile icon PICKER UI. `Tile.qml` accepts any icon now, but the wsTile
-      page has no "Icon" row yet — this is the remaining half of "icons for apps".
-- [ ] Hardware UAT: create a workspace, pick its icon, delete it, all from the
-      remote.
+- [ ] Confirm a tile with a newly picked icon RENDERS right on the TV — the
+      value is stored and `Tile.qml` resolves it, but nobody has looked at the
+      grid since.
+- [ ] Delete a workspace from the remote (create and icon are now confirmed).
 
 **Dependencies**: T-082.
 

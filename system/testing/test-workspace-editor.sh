@@ -51,7 +51,7 @@ parts += [grab(util, n) for n in
           ["iconLabel", "wsListCopy", "wsIndexById", "commitWorkspaces",
            "moveWorkspace", "moveTile", "removeTile", "renameWorkspace",
            "cycleWorkspaceIcon", "addTileFromEntry", "nextWorkspaceId",
-           "addWorkspace", "deleteWorkspace", "setWorkspaceIcon"]]
+           "addWorkspace", "deleteWorkspace", "setWorkspaceIcon", "setTileIcon"]]
 io.open(out, "w", encoding="utf-8").write("\n\n".join(parts))
 print("extracted setWorkspaces() + 13 editor helpers")
 PY
@@ -278,6 +278,29 @@ cat <<'BODY'
         setWorkspaceIcon(1, "icons/a.svg")
         eq("icon set directly", nav.workspaces[0].icon, "icons/a.svg")
         eq("and nothing else moved", order(), "media,audio,util,terminal")
+
+        // ---- tile icons (T-083, second half) ----
+        seed()
+        eq("tile icon set", setTileIcon(1, 0, "icons/skin/gaming.png"), true)
+        eq("and stored on the right tile",
+           nav.workspaces[0].tiles[0].icon, "icons/skin/gaming.png")
+        eq("the neighbouring tile is untouched",
+           nav.workspaces[0].tiles[1].icon, undefined)
+        eq("the tile's other fields survive", nav.workspaces[0].tiles[0].label, "Kodi")
+
+        seed()
+        eq("a tile index past the end is refused", setTileIcon(1, 99, "x"), false)
+        eq("a negative tile index is refused", setTileIcon(1, -1, "x"), false)
+        eq("a workspace that is not there is refused", setTileIcon(99, 0, "x"), false)
+        eq("nothing changed after three refusals",
+           nav.workspaces[0].tiles[0].icon, undefined)
+
+        // A PNG under icons/skin/ is the case that could not work before:
+        // Tile.qml used to hand-build "icons/<name>.svg".
+        seed()
+        setTileIcon(1, 1, "icons/skin/media.png")
+        eq("a skin PNG is a legal tile icon",
+           nav.workspaces[0].tiles[1].icon, "icons/skin/media.png")
 
         console.log(nav.failures === 0 ? "\nALL PASS" : "\n" + nav.failures + " FAILURE(S)")
         Qt.exit(nav.failures === 0 ? 0 : 1)

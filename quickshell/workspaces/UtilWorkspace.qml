@@ -609,6 +609,12 @@ Item {
             if (!t) return [{ label: "That program is gone", kind: "header", value: "", action: "" }]
             return [
                 { label: t.label || t.id, kind: "header", value: "", action: "" },
+                // Same picker the workspaces use. Tiles could not offer this
+                // before T-083 because Tile.qml hand-built "icons/<name>.svg"
+                // and so could only render a bare-named svg; it goes through
+                // Theme.iconFor now, so any scanned file works.
+                { kind: "action", label: "Icon", value: iconLabel(t.icon),
+                  action: "__tileIcon" },
                 { kind: "action", label: "Move earlier", value: selectedTileIndex === 0 ? "first" : "",
                   action: "__tileUp" },
                 { kind: "action", label: "Move later",
@@ -618,11 +624,22 @@ Item {
             ]
         }
 
-        if (panelPage === "wsIcon") {
+        // One picker, two subjects: the workspace on "wsIcon", the selected
+        // tile on "tileIcon". Same list, same keys, same marking of the current
+        // one — only the target of the pick differs, so it is one block.
+        if (panelPage === "wsIcon" || panelPage === "tileIcon") {
+            const forTile = (panelPage === "tileIcon")
             const list = (n && n.workspaces) ? n.workspaces : []
             const wi = wsIndexById(list, selectedItem ? selectedItem.arg : -1)
-            const cur = wi >= 0 ? (list[wi].icon || "") : ""
-            const out = [{ label: "Icon", kind: "header", value: "", action: "" }]
+            let cur = ""
+            if (forTile) {
+                const t2 = currentTile()
+                cur = t2 ? (t2.icon || "") : ""
+            } else {
+                cur = wi >= 0 ? (list[wi].icon || "") : ""
+            }
+            const out = [{ label: forTile ? "Program icon" : "Workspace icon",
+                           kind: "header", value: "", action: "" }]
             if (!iconChoices.length) {
                 out.push({ label: "No icons found in quickshell/icons/",
                            kind: "header", value: "", action: "" })
@@ -631,7 +648,8 @@ Item {
             for (let i = 0; i < iconChoices.length; i++) {
                 out.push({ kind: "icon", label: iconLabel(iconChoices[i]),
                            value: iconChoices[i] === cur ? "current" : "",
-                           action: "__pickIcon", arg: i })
+                           action: forTile ? "__pickTileIcon" : "__pickIcon",
+                           arg: i })
             }
             return out
         }
@@ -1323,6 +1341,28 @@ Item {
         return commitWorkspaces(list)
     }
 
+    function setTileIcon(wsId, tileIndex, icon) {
+        const list = wsListCopy()
+        const i = wsIndexById(list, wsId)
+        if (i < 0) return false
+        const tiles = list[i].tiles || []
+        if (tileIndex < 0 || tileIndex >= tiles.length) return false
+        tiles[tileIndex].icon = icon
+        list[i].tiles = tiles
+        return commitWorkspaces(list)
+    }
+
+    // The tile currently being edited, or null. Both the wsTile page and the
+    // tile icon picker need it, and reaching through selectedItem.arg plus
+    // selectedTileIndex at every use site is how the two drift apart.
+    function currentTile() {
+        const list = (nav && nav.workspaces) ? nav.workspaces : []
+        const i = wsIndexById(list, selectedItem ? selectedItem.arg : -1)
+        if (i < 0) return null
+        const tiles = list[i].tiles || []
+        return tiles[selectedTileIndex] || null
+    }
+
     function setWorkspaceIcon(id, icon) {
         const list = wsListCopy()
         const i = wsIndexById(list, id)
@@ -1375,6 +1415,13 @@ Item {
         // Both editor sub-pages sit UNDER an item page (the selected
         // workspace), so they pop back to it rather than to the section root —
         // and selectedItem must survive, or the item page has nothing to show.
+        // Back to the tile it was opened from — and selectedTileIndex must
+        // SURVIVE, unlike the pops below, or the tile page has no tile.
+        if (panelPage === "tileIcon") {
+            panelPage = "wsTile"
+            Qt.callLater(() => { rowIndex = nearestSelectableRow(listReturnIndex) })
+            return true
+        }
         if (panelPage === "wsTile" || panelPage === "wsApps" || panelPage === "wsIcon") {
             panelPage = "item"
             selectedTileIndex = -1
@@ -1527,6 +1574,20 @@ Item {
             disarm()
             listReturnIndex = rowIndex
             pushPage("wsApps")
+            return
+        }
+
+        if (r.action === "__tileIcon") {
+            disarm()
+            listReturnIndex = rowIndex
+            pushPage("tileIcon")
+            return
+        }
+
+        if (r.action === "__pickTileIcon") {
+            disarm()
+            setTileIcon(selectedItem.arg, selectedTileIndex, iconChoices[r.arg])
+            popPage()
             return
         }
 

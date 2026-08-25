@@ -237,7 +237,7 @@
       "id": 7,
       "key": "models",
       "label": "models",
-      "icon": "icons/uk-vpn.svg",
+      "icon": "icons/power.svg",
       "type": "grid",
       "tiles": []
     },
