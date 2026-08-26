@@ -21,6 +21,13 @@ hl.on("hyprland.start", function()
     -- restarts it. See system/quickshell-watchdog.sh for the full write-up.
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/quickshell-watchdog.sh")
 
+    -- Without this the Rii's power key suspends the box before the shell ever
+    -- sees it: logind opens the sleep button itself and acts on it whatever the
+    -- compositor binds (T-084). Holds a systemd inhibitor for the life of the
+    -- session — no root, and the key reverts to a plain suspend key if this is
+    -- not running, rather than going dead. See the script.
+    hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/system/power-key-inhibit.sh")
+
     hl.exec_cmd("/home/camelandpigeon/nuc-tv-shell/vpn/nord-monitor.sh")
 
     -- Drops a bluetooth controller once no gaming app is open and the pad

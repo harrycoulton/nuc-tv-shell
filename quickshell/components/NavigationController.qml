@@ -1025,6 +1025,119 @@ Item {
 
     // ---- State (T-010 spec) ----
     property string state: "selector"   // "selector" | "grid" | "app_running"
+
+    // ---- The power menu (T-084) ----
+    //
+    // Deliberately NOT a fourth value of `state`. `state` decides which surface
+    // holds the keyboard grab, whether the grid is mapped, and what Down means
+    // — the power menu changes none of that. It is an overlay that can appear
+    // on top of any of the three states and must return to exactly the one it
+    // interrupted, so it is a flag beside `state` rather than a value of it.
+    // Making it a state would mean every `state === "app_running"` test in this
+    // file (there are many) silently stopped being true while the menu was up.
+    property bool powerMenuOpen: false
+    property int  powerMenuIndex: 0      // 0 = Sleep, 1 = Reboot, 2 = Power off
+    // Must equal the length of PowerMenu.qml's `options` list — Left/Right
+    // clamp against this, so an option drawn there and not counted here would
+    // be on screen and unreachable.
+    readonly property int powerMenuCount: 3
+
+    // The one thing the menu DOES change about the grab: `taskbarWindow` drops
+    // it in `app_running`, so with an app up there is nobody to catch Escape.
+    // shell.qml's keyboardFocus binding therefore re-takes the grab while this
+    // is set. Still exactly one surface holding it, ever (hard rule 4).
+    // Double-tap the power key inside this window and the box sleeps outright,
+    // no menu and no confirmation — the user's call (2026-08-25). It is the
+    // everyday action, so it gets the fast gesture; the menu carries all three
+    // anyway, so a mistimed second press costs a keystroke rather than
+    // shutting the TV down. Wall-clock ms rather than a Timer: a Timer would
+    // have to be cancelled on every other path out of the menu, and getting
+    // that wrong leaves a live action armed.
+    property double lastPowerKeyMs: 0
+    readonly property int powerDoubleTapMs: 3000
+
+    function openPowerMenu() {
+        const now = Date.now()
+        const doubleTap = (now - lastPowerKeyMs) <= powerDoubleTapMs
+        lastPowerKeyMs = now
+
+        if (doubleTap) {
+            console.log("POWER-MENU: double tap inside " + powerDoubleTapMs + "ms -> suspend")
+            // Closed FIRST, for the reason powerMenuActivate() gives below:
+            // the box comes back from this one. The first tap will normally
+            // have opened the card, so shell.qml is holding the keyboard grab
+            // for it — left up, the TV resumes showing a power menu over
+            // whatever was playing, with every key going to it.
+            closePowerMenu()
+            runPowerAction("suspend")
+            return
+        }
+
+        if (powerMenuOpen) { closePowerMenu(); return }
+        powerMenuIndex = 0
+        powerMenuOpen = true
+        if (soundMgr) soundMgr.playNavTick()
+        console.log("POWER-MENU: opened over state=" + state)
+    }
+
+    function closePowerMenu() {
+        if (!powerMenuOpen) return
+        powerMenuOpen = false
+        if (soundMgr) soundMgr.playBack()
+        console.log("POWER-MENU: closed, back to state=" + state)
+    }
+
+    // `systemctl` needs no sudo here — polkit grants suspend/reboot/poweroff to
+    // the active local session, which is how the util page's Power section has
+    // worked since T-045. Note this is NOT affected by power-key-inhibit.sh:
+    // that blocks logind's handle-suspend-KEY handler only, never an explicit
+    // `systemctl suspend`.
+    function runPowerAction(action) {
+        console.log("POWER-MENU: running systemctl " + action)
+        powerProcess.command = ["systemctl", action]
+        powerProcess.running = true
+    }
+
+    function powerMenuActivate() {
+        if (powerMenuIndex === 1 || powerMenuIndex === 2) {
+            // Leave the card up. The box is going down and the shell is about
+            // to be torn down with it; closing it first would flash the desktop
+            // back for that moment, which reads as "nothing happened".
+            runPowerAction(powerMenuIndex === 1 ? "reboot" : "poweroff")
+            return
+        }
+
+        // Sleep is the one action the box RETURNS from, so the menu has to be
+        // closed on the way into it. Left open, it would still be holding the
+        // keyboard grab on resume (shell.qml grabs while `powerMenuOpen`), and
+        // the TV would come back from sleep showing a power menu over whatever
+        // was playing, with every key going to it.
+        closePowerMenu()
+        runPowerAction("suspend")
+    }
+
+    Process { id: powerProcess }
+
+    // Routed here from handleKeyEvent while the menu is open. Everything is
+    // swallowed — with an app running, an arrow key that fell through would
+    // reach the app behind the menu, which is exactly what a modal must not do.
+    function handlePowerMenuKey(key) {
+        if (key === Qt.Key_Left) {
+            if (powerMenuIndex > 0) {
+                powerMenuIndex--
+                if (soundMgr) soundMgr.playNavTick()
+            }
+        } else if (key === Qt.Key_Right) {
+            if (powerMenuIndex < powerMenuCount - 1) {
+                powerMenuIndex++
+                if (soundMgr) soundMgr.playNavTick()
+            }
+        } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+            powerMenuActivate()
+        } else if (key === Qt.Key_Escape || key === Qt.Key_Back) {
+            closePowerMenu()
+        }
+    }
     property int activeWorkspace: 1
     property int focusedTile: 0
     property int gridColumns: columnsForCount(currentTileCount())
@@ -1939,12 +2052,23 @@ Item {
     property bool keyboardReleased: false
 
     function releaseKeyboard() {
+        // T-084: shell.qml checks `powerMenuOpen` ABOVE `keyboardReleased` when
+        // deciding the grab, so a power menu left open here would keep the grab
+        // and defeat the one documented way out of a stuck one (CLAUDE.md hard
+        // rule 4 names Super+Shift+Escape as exactly that). The escape hatch has
+        // to beat every feature, this one included.
+        powerMenuOpen = false
         keyboardReleased = true
         console.log("KEYBOARD: grab released by user shortcut — press the focusbar bind to take it back")
     }
 
     function returnToBar() {
         if (soundMgr) soundMgr.playBack()
+        // Home means "put me back at the bar", so it takes the power menu down
+        // with it. It can only arrive here from a global shortcut while the
+        // menu is up — the menu swallows every key that comes through
+        // handleKeyEvent (T-084).
+        powerMenuOpen = false
         closeRofi()
         const from = state
         // Taking focus back implies un-releasing it, otherwise the bar would
@@ -1980,6 +2104,12 @@ Item {
     // ---- Key routing (called from shell.qml's Keys.onPressed) ----
     function handleKeyEvent(event) {
         userInteracted = true
+        // The power menu is modal over every state, so it gets first refusal on
+        // every key and swallows the lot (T-084). In particular Escape must NOT
+        // fall through to returnToBar() here — that closes every window on the
+        // active workspace, which is a spectacular thing for "close this menu"
+        // to do while the user is watching something.
+        if (powerMenuOpen) { handlePowerMenuKey(event.key); return }
         if (state === "selector") handleSelectorKey(event.key)
         else if (state === "grid") handleGridKeyEvent(event)
         else if (state === "app_running") handleAppRunningKey(event.key)

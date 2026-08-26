@@ -55,7 +55,13 @@ one closed is in the archive:
 - **VPN monitor crash recovery**:
   - Already handled by systemd `Restart=always` in T-004
   - Verify NordVPN kill switch stays active independent of the monitor daemon
-- **Hung app recovery**:
+- **Hung app recovery**: **see `docs/BACKLOG.md` T-085 first.** The design
+  below assumes SIGTERM works and that `Super+Escape` is free. Neither held
+  when Kodi actually hung on 2026-08-25: it ignored TERM because it was
+  already mid-shutdown, and `Super+Escape` is bound to `quickshell:focusbar`.
+  Worse: **the Rii i25 has no Super key**, so every `Super` chord here is
+  untypeable from the sofa. Any panic key must live on the i25's QWERTY face
+  (Ctrl/Alt/Shift + letter) or an `XF86*` cluster key.
   - In Quickshell, if Escape is pressed in APP_RUNNING and the app doesn't die within 5s:
     - Send SIGKILL
     - Show a brief "Force closing..." message

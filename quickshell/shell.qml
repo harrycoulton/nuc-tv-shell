@@ -265,6 +265,23 @@ Scope {
         }
     }
 
+    // The power key (T-084). Hyprland catches XF86Sleep and forwards it here as
+    // a global shortcut, exactly like focusbar/release — so it works in every
+    // nav state INCLUDING app_running, where this shell holds no keyboard grab
+    // at all and could not otherwise see a key. See binds.lua.
+    //
+    // The suspend that used to happen instead is stopped upstream of this by a
+    // systemd inhibitor (system/power-key-inhibit.sh); without that running,
+    // logind still suspends the box and this shortcut never gets its moment.
+    GlobalShortcut {
+        name: "powermenu"
+        description: "Open the power menu (power off / reboot)"
+        onPressed: {
+            console.log("[GlobalShortcut] powermenu triggered!")
+            nav.openPowerMenu()
+        }
+    }
+
     // ---- Wallpaper: true background layer, behind every normal window ----
     //
     // Until now nothing rendered below WlrLayer.Top, so a translucent kitty
@@ -997,10 +1014,23 @@ Scope {
         // The release conditions are UNCHANGED from the bar's. `launching` in
         // particular must keep dropping the grab BEFORE the app starts — that
         // is the Kodi black-screen fix, and it is load-bearing.
+        // T-084: the power menu is checked FIRST and wins over every release
+        // condition below it. The menu can be opened over a running app, and in
+        // `app_running` this surface has deliberately dropped the grab — so
+        // without this there is nobody to catch Escape or Enter and the menu
+        // would be a picture you cannot dismiss. The grab is still owned by
+        // exactly ONE surface (hard rule 4): the power menu's own surface never
+        // takes it, it stays keyboardFocus None and is painted-only.
+        //
+        // `launching` is still honoured whenever the menu is closed, so the
+        // Kodi black-screen fix is untouched — nothing opens the power menu on
+        // the launch path.
         WlrLayershell.keyboardFocus:
-            (nav.state === "app_running" || nav.keyboardReleased || nav.launching)
-                ? WlrKeyboardFocus.None
-                : WlrKeyboardFocus.Exclusive
+            nav.powerMenuOpen
+                ? WlrKeyboardFocus.Exclusive
+                : (nav.state === "app_running" || nav.keyboardReleased || nav.launching)
+                    ? WlrKeyboardFocus.None
+                    : WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "nuc-tv-shell-taskbar"
         WlrLayershell.exclusiveZone: 0
 
@@ -1060,6 +1090,53 @@ Scope {
             id: volumePopup
             rootWidth:  volumePopupWindow.width
             rootHeight: volumePopupWindow.height
+        }
+    }
+
+    // ---- Power menu: full-screen overlay, over anything and everything ----
+    //
+    // Permanently mapped and permanently click-through, like the notice and the
+    // volume OSD — "never unmap a layer surface to hide it" (CLAUDE.md). Only
+    // the painting inside it comes and goes.
+    //
+    // `WlrLayer.Overlay` puts it above every other surface this shell owns and
+    // above every normal window, which is the whole point: it has to be
+    // readable over a fullscreen Kodi or a game.
+    //
+    // `exclusionMode: Ignore` for the same reason gridWindow needs it — the
+    // bar reserves an exclusive zone, and without this the surface would be
+    // pushed down by it and the "centred" card would sit low by the bar's
+    // height. Its glass is hyprglass's, keyed on the namespace below.
+    //
+    // ⚠ And that is why there is NO `WlrLayershell.exclusiveZone: 0` here,
+    // unlike the notice and volume surfaces. STATE.md records it against
+    // gridWindow: writing `exclusiveZone` AT ALL switches the mode back to
+    // Normal and the offset comes straight back. This surface was first
+    // written with both, and `hyprctl layers` duly reported it at
+    // `0 173 1920 907` — pushed down by the bar's 173px zone — rather than
+    // the full 1920x1080. The two properties are alternatives, not partners.
+    //
+    // keyboardFocus stays None: keys reach the menu through taskbarWindow's
+    // grab and NavKeyCatcher, never through a second grabbing surface (T-053).
+    PanelWindow {
+        id: powerMenuWindow
+
+        visible: true
+        anchors { top: true; left: true; right: true; bottom: true }
+
+        color: "transparent"
+
+        Region { id: powerClickThrough }
+        mask: powerClickThrough
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "nuc-tv-shell-power"
+        exclusionMode: ExclusionMode.Ignore
+
+        PowerMenu {
+            id: powerMenu
+            nav: nav
         }
     }
 

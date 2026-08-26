@@ -151,6 +151,17 @@ hg.layer("rofi",                 { mask_threshold = 0.05 })
 hg.layer("nuc-tv-shell-notice",  { mask_threshold = 0.02 })
 hg.layer("nuc-tv-shell-volume",  { mask_threshold = 0.02 })
 
+-- The power menu (T-084) is the third of these, and the most dependent on it:
+-- it exists to be used over a running app, so a QML LiquidGlass would refract a
+-- wallpaper that is not on screen for its whole working life.
+--
+-- Same 0.02 threshold, same reason as the bar: a fullscreen, almost entirely
+-- transparent surface with one card floating in it. The threshold is what stops
+-- the empty area being treated as glass and frosting the whole screen — which is
+-- also why PowerMenu.qml deliberately has NO dimming scrim behind its card. If
+-- someone adds one, this threshold stops protecting anything.
+hg.layer("nuc-tv-shell-power",   { mask_threshold = 0.02 })
+
 -- Explicit excludes. Whitelisting via hg.layer() should already leave these
 -- out, but both of these would be actively bad if they ever got glassed —
 -- they are fullscreen and opaque, so the effect would frost the whole screen.

@@ -367,6 +367,117 @@ ignoring the cap, not the constants.
 
 ---
 
+### [ ] T-085: Killing a hung app needs to be one keypress, not a debugging session
+
+**Investigation, not a build ticket.** Answer the questions below before
+implementing T-029's "Hung app recovery" bullet, which assumes a simpler world
+than the one observed.
+
+**Why this exists**: on 2026-08-25 Kodi hung twice in one evening. Both times
+the only way out was an agent session finding PIDs by hand. There is no route
+from the remote, and the user is sitting in front of a TV with a Rii i25.
+
+**What actually happened** (`~/.var/app/tv.kodi.Kodi/data/temp/kodi.log`):
+
+- Kodi *accepted* the quit, then blocked in shutdown waiting on the Umbrella
+  addon's service thread:
+  `CPythonInvoker(4, .../plugin.video.umbrella/service.py): waiting on thread ...`
+  repeating two to three times a second for five minutes. An earlier run
+  logged `script didn't stop in 5 seconds - let's kill it`.
+- **SIGTERM was ignored both times.** The app was already mid-shutdown, so
+  there was nothing left to ask. Only SIGKILL moved it.
+- The Flatpak runs as *two* processes — the `/bin/sh /app/bin/kodi` wrapper and
+  `/app/lib/kodi/kodi.bin`. Killing one leaves the other.
+
+**Trap worth keeping**: `pkill -f 'kodi.bin|/app/bin/kodi'` **killed the
+invoking shell**, because `pkill -f` matches against its own command line,
+which contains the pattern. Never pattern-match a string that appears in the
+killing command itself. Use PIDs from `pgrep`, `pkill -x`, or
+`flatpak kill <app-id>`.
+
+**Hard constraint — the i25 has no Super key.** Confirmed by the user
+2026-08-25. Every `Super` chord in `hyprland/config/binds.lua` is therefore
+**unreachable from the remote**: the four focusbar binds (`Super+Space`,
+`Super+Escape`, `Super+H`, `Super+BackSpace`) and, more seriously,
+`Super+Shift+Escape` — the only documented way to hand a stuck Quickshell
+keyboard grab back to Hyprland. From the sofa, that escape hatch does not
+exist; the fallback is `pkill -x quickshell` from a terminal, which means a
+keyboard. The remote reaches the bar only via the `XF86*` cluster keys.
+
+Whatever this ticket lands on must be typeable on the i25's 45-key QWERTY
+face: Ctrl / Alt / Shift and letters, or an `XF86*` cluster key, or a
+long-press. It must also be hard to fire by accident — a bare key is wrong
+for something that SIGKILLs the focused app.
+
+**Conflict to resolve**: T-029 proposes `Super+Escape` as the panic key. That
+chord is both already taken (`quickshell:focusbar`) *and* untypeable on the
+remote. Note that this cuts the other way too: the four Super focusbar binds
+are dead weight from the sofa, and `Super+Shift+Escape` needs a
+remote-reachable equivalent regardless of what happens to the kill gesture.
+
+**Stopgap already in place** (2026-08-25, `hyprland/config/binds.lua`):
+`Ctrl+Alt+K` -> `hl.dsp.window.kill()` (forcekillactive) and `Ctrl+Alt+R` ->
+`quickshell:release`, both `locked`. That covers the common case from the
+remote. It does **not** close this ticket: `window.kill` needs a focused
+window, and the observed Kodi hang was mid-shutdown, where the process can
+outlive its surface. The process-level route is the open part.
+
+**What to investigate**:
+
+- **Right target, right signal.** Compare `flatpak kill tv.kodi.Kodi`, SIGKILL
+  to the process group (`kill -- -<pgid>`), and per-PID escalation. Establish
+  which one leaves nothing behind, including `bwrap`.
+- **Non-Flatpak apps.** PCSX2, Dolphin and Chrome are launched differently and
+  may need a different route; a fix that only works for Flatpaks is half a fix.
+- **Can the shell detect the hang itself?** Rather than making the user judge
+  it: a Wayland frame-callback timeout, or `/proc/<pid>/stat` state, may be
+  enough to mark a window "not responding" and offer the kill unprompted.
+- **Where the affordance lives.** Long-press on the remote's Back or Home, a
+  Util workspace entry, or an automatic prompt after N seconds. It has to be
+  reachable with the remote alone and hard to fire by accident.
+- **Whether the Kodi fault is separately fixable.** `plugin.video.umbrella`'s
+  service thread is the actual culprit here. Updating or disabling that addon
+  may remove the most common hang without any shell work — worth checking
+  before building machinery to survive it.
+
+**Acceptance criteria**:
+
+- [ ] One documented gesture on the Rii force-closes the focused app, with no
+      terminal and no agent session
+- [ ] Verified on a Flatpak app (Kodi) *and* a native one
+- [ ] Escalates TERM -> KILL on a timeout; never blocks waiting on a TERM that
+      will not be answered
+- [ ] No orphaned wrapper, `bwrap` or child processes afterwards
+- [ ] Shell returns to the selector bar in a clean navigable state
+- [ ] The `pkill -f` self-match trap is written down where the next person
+      will hit it, not just in this ticket
+
+**Tests**:
+
+```bash
+# A TERM-proof victim, so the escalation path can be tested without waiting
+# for Kodi to misbehave again.
+setsid sh -c 'trap "" TERM; exec sleep infinity' &
+VICTIM=$!
+kill -TERM $VICTIM; sleep 1; kill -0 $VICTIM && echo "OK: survived TERM, as intended"
+
+# Whatever the shell ends up invoking should still clear it:
+# <force-close command> $VICTIM
+kill -0 $VICTIM 2>/dev/null && echo "FAIL: still alive" || echo "OK: gone"
+
+# Flatpak two-process check - both must go.
+flatpak run tv.kodi.Kodi & sleep 20
+pgrep -a kodi          # expect the sh wrapper AND kodi.bin
+# <force-close>
+pgrep -a kodi || echo "OK: no survivors"
+pgrep -a bwrap | grep -i kodi || echo "OK: no orphaned sandbox"
+```
+
+**Dependencies**: none to start. **Blocks** the "Hung app recovery" bullet of
+T-029 — do not close that bullet without answering this.
+
+---
+
 ## Separate Project: Music Sorter (crate-dig)
 
 **This is a separate repo: `~/crate-dig`**
