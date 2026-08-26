@@ -271,10 +271,31 @@ more portable than it looks, and this was verified rather than assumed:
 MZVL8256HFJD, 238GB). Confirm the WO4's slot is also M.2 2280 NVMe before
 committing to this plan.
 
-⚠ **The old SSD is the rollback.** The WO4 ships with its own 512GB drive.
-Keep that drive aside and **do not wipe the Samsung** — if the transplant goes
-wrong the recovery is "put it back in the NUC", and that only works if nothing
-has touched it.
+⚠ **CORRECTED 2026-08-26: the WO4 is barebones — it ships with NO drive.**
+This ticket previously said it came with its own 512GB SSD and built the
+rollback story on that. It does not. Consequences:
+
+- **The Samsung is the only drive there is.** The transplant is therefore not
+  one option among several; it is the only way to have a working box on
+  arrival day without buying hardware first.
+- **The rollback is no longer "an untouched spare".** The Samsung *will* be
+  written to on first boot (journal, pacman, mkinitcpio). The rollback is
+  instead that **this install stays bootable on the NUC** — nothing in the
+  swap is NUC-specific-destructive, so putting the drive back in the NUC
+  recovers the working system.
+- ⚠ **That rollback has an expiry.** Once you run `mkinitcpio -P` on the WO4,
+  `autodetect` rebuilds the default image around AMD hardware and it will no
+  longer boot the NUC cleanly. **Keep the fallback entry (Part 1 step 1) until
+  you are certain you are not going back** — the fallback image is built with
+  `-S autodetect`, so it boots either machine.
+- **A clean install now costs money and a wait.** It would mean either buying
+  an SSD first, or wiping the Samsung — which destroys both the rollback and
+  the ~70GB of data the repo does not capture. Neither is an arrival-day
+  option.
+
+⚠ **Confirm the WO4 takes M.2 2280 NVMe before ordering anything else.** With
+no bundled drive there is no second chance here: if the slot is a different
+form factor, the box cannot boot at all until a matching drive arrives.
 
 ---
 
@@ -324,7 +345,7 @@ regenerate normally once it is up.
 
 **2. Install the AMD microcode and Vulkan driver.**
 
-    sudo pacman -S amd-ucode vulkan-radeon lib32-vulkan-radeon
+    sudo pacman -S amd-ucode vulkan-radeon lib32-vulkan-radeon radeontop
 
 Only `intel-ucode` and `vulkan-intel` are installed today. `vulkan-radeon` is
 not optional — **PCSX2 is on `Renderer = 14` (Vulkan)** and will not start
@@ -335,7 +356,57 @@ Leave the Intel packages installed; they cost nothing and preserve the rollback.
 
     sudo grub-mkconfig -o /boot/grub/grub.cfg
 
-**4. Disable Secure Boot in the WO4's firmware** before the first boot. This
+**4. Give the ESP a removable-media boot path — the NVRAM entry does not
+travel with the disk.** *(Added 2026-08-26. This was missing and is fatal on
+its own.)*
+
+`efibootmgr` shows this install's only entry is
+`Boot0001* cachyos  HD(1,GPT,038864e9-…)/\EFI\cachyos\grubx64.efi`. That
+variable lives in the **NUC's firmware**, not on the SSD, so it does not move
+with the drive. And the ESP has **664K used of 511M** — it holds
+`\EFI\cachyos\` and nothing else. With no `\EFI\BOOT\BOOTX64.EFI` there is
+no path for the WO4's AMI firmware to fall back to, and it reports **no
+bootable device** with the disk perfectly intact and the transplant blameless.
+
+    sudo grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+      --removable --recheck
+
+`--removable` writes `\EFI\BOOT\BOOTX64.EFI` and **does not touch NVRAM**, so
+`Boot0001` and the put-it-back-in-the-NUC rollback survive unchanged.
+
+⚠ Verify: `sudo ls -R /boot/efi/EFI` shows **both** `BOOT/BOOTX64.EFI` and
+`cachyos/grubx64.efi`.
+
+**5. Raise the GRUB timeout, or step 1's fallback entry cannot be selected.**
+*(Added 2026-08-26.)*
+
+`/etc/default/grub` has `GRUB_TIMEOUT=0` with `GRUB_TIMEOUT_STYLE=menu` — the
+menu is drawn for zero seconds and the default entry boots immediately. So the
+fallback image would exist, have a menu entry, and still be **unreachable on
+the new box** — which is the one boot it was built for.
+
+    sudo sed -i 's/^GRUB_TIMEOUT=0$/GRUB_TIMEOUT=10/' /etc/default/grub
+    sudo grub-mkconfig -o /boot/grub/grub.cfg
+
+Put it back to `0` once the WO4 boots clean; the 0 is deliberate, a menu on a
+TV is not wanted.
+
+**6. Drop NordVPN's autoconnect and kill switch — last thing before
+shutdown.** *(Added 2026-08-26.)* Confirmed live on the box: `Kill Switch:
+enabled`, `Auto-connect: enabled`, `Firewall: enabled`. On first boot the NIC
+has a new name and no profile; if the kill switch arms before anything is up,
+the box has no network and no way to fix it except the TV's own keyboard. This
+belongs in Part 1 because it is the same class as the rest — the new box
+cannot undo it from inside.
+
+    nordvpn set autoconnect off
+    nordvpn set killswitch off
+
+⚠ **This drops the link the session is attached to.** Run it from the TV's own
+keyboard, or accept losing the SSH/remote session at that moment — it is the
+last step before powering down anyway. Re-enable both once the WO4 has network.
+
+**7. Disable Secure Boot in the WO4's firmware** before the first boot. This
 install is not signed.
 
 ⚠ Per the project's hard rule, **hand every `sudo` line above to the user** —
@@ -413,7 +484,8 @@ do not run them.
       to be re-entered by hand — the repo redacts it)
 - [ ] Sustained-load clocks checked — a 45W H-part in a mini-PC chassis is a
       real thermal question, just a different one from the NUC's
-- [ ] The old Samsung SSD is intact and untouched as a rollback
+- [ ] The install still boots the NUC if the drive is put back (verified by
+      keeping the `-S autodetect` fallback entry until the WO4 is trusted)
 
 **Downstream**: **T-070 needs rewriting** — its whole premise is "GPU headroom
 the CPU cannot use", which inverts on a 6-core Zen 3 part. On the 5600H the
